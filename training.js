@@ -1,14 +1,14 @@
-// Anlernen: sammelt echte Vergleichsbilder für Glanz und Zustand. Alles bleibt im Arbeitsspeicher, bis es geteilt wird.
+// Anlernen: sammelt echte Vergleichsbilder für den Glanz. Alles bleibt im Arbeitsspeicher, bis es geteilt wird.
 import { homography, warp } from "./lib/vision.js";
 
-export const FINISHES = { normal: "Normal", holo: "Holo", reverse: "Reverse Holo" }, WEAR = { neu: "wie neu", benutzt: "benutzt" };
+export const FINISHES = { normal: "Normal", holo: "Holo", reverse: "Reverse Holo" };
 const W = 480, H = 672, TOP = 40, LIMIT = 20, AROUND = [-0.1, -0.1, 1.1, 1.1]; // etwas Rand, falls statt der Karte die Hülle erkannt wurde
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 
 export class Training {
   active = null; shots = [];
-  start(finish, wear) { this.active = { finish, wear }; }
+  start(finish) { this.active = { finish }; }
   stop() { this.active = null; }
   get isFull() { return this.shots.length >= LIMIT; }
   counts() { const n = {}; for (const s of this.shots) n[s.finish] = (n[s.finish] ?? 0) + 1; return n; }
@@ -31,7 +31,7 @@ export class Training {
     } finally { if (lit) await torch(false); }
     this.#put(x, sharp, 0, TOP, 2 * W, 2 * H);
     x.fillStyle = "#000"; x.font = "26px sans-serif";
-    x.fillText(`${id} | ${FINISHES[kind.finish]} | ${WEAR[kind.wear]} | Licht ${lit ? "Bild 3+4" : "nein"} | Breite ${Math.round(Math.hypot(sharp.quad[1][0] - sharp.quad[0][0], sharp.quad[1][1] - sharp.quad[0][1]))}`, 8, 29);
+    x.fillText(`${id} | ${FINISHES[kind.finish]} | Licht ${lit ? "Bild 3+4" : "nein"} | Breite ${Math.round(Math.hypot(sharp.quad[1][0] - sharp.quad[0][0], sharp.quad[1][1] - sharp.quad[0][1]))}`, 8, 29);
     const blob = await new Promise(r => sheet.toBlob(r, "image/jpeg", 0.88));
     if (!blob) return false;
     this.shots.push({ id, ...kind, blob });

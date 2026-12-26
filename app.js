@@ -3,7 +3,7 @@ import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
-import { FINISHES, Training, WEAR } from "./training.js";
+import { FINISHES, Training } from "./training.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
@@ -363,7 +363,7 @@ async function learn(card) {
 function showTraining() {
   const a = training.active;
   $("training").hidden = !a;
-  if (a) $("training").textContent = `Anlernen: ${FINISHES[a.finish]}, ${WEAR[a.wear]} · ${training.counts()[a.finish] ?? 0}`;
+  if (a) $("training").textContent = `Anlernen: ${FINISHES[a.finish]} · ${training.counts()[a.finish] ?? 0}`;
 }
 $("train").onclick = $("training").onclick = () => {
   if ($("settingsDialog").open) $("settingsDialog").close();
@@ -374,7 +374,7 @@ $("train").onclick = $("training").onclick = () => {
 };
 $("trainDialog").onclose = () => {
   const v = $("trainDialog").returnValue;
-  if (v === "start") training.start($("trainFinish").value, $("trainWear").value); else if (v === "stop") training.stop();
+  if (v === "start") training.start($("trainFinish").value); else if (v === "stop") training.stop();
   showTraining();
 };
 $("trainShare").onclick = async () => {
