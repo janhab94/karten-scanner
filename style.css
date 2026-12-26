@@ -11,7 +11,7 @@ button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 [hidden] { display: none !important; }
 
 #stage { position: relative; height: 66svh; overflow: hidden; background: #000; }
-#video { position: absolute; left: 50%; top: 50%; max-width: none; }
+#video, #preview { position: absolute; inset: 0; width: 100%; height: 100%; } #video { object-fit: cover; }
 #overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
 #guide { fill: none; stroke: #ffffffb0; stroke-width: 2; stroke-dasharray: 10 8; }
 #outline { fill: none; stroke: var(--dim); stroke-width: 4; stroke-linejoin: round; } #outline.good { stroke: var(--good); } #outline.warn { stroke: var(--warn); }

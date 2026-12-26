@@ -177,20 +177,26 @@ function layout() {
   if (!vw) { view = null; return; }
   const k = Math.max(W / vw, H / vh) * settings.zoom, w = Math.min(W * 0.76, H * 0.8 * ASPECT), h = w / ASPECT;
   const guide = { x: (W - w) / 2, y: (H - h) / 2, w, h };
-  Object.assign(video.style, { width: `${vw * k}px`, height: `${vh * k}px`, transform: "translate(-50%, -50%)" });
   for (const [name, value] of Object.entries({ x: guide.x, y: guide.y, width: w, height: h })) $("guide").setAttribute(name, value);
-  view = { k, W, H, guide, m: w * MARGIN, vw, vh };
-  measure();
+  const m = w * MARGIN, part = (x, y, w, h) => ({ x: (x - W / 2) / k + vw / 2, y: (y - H / 2) / k + vh / 2, w: w / k, h: h / k });
+  view = { k, W, H, guide, m, vw, vh, region: part(guide.x - m, guide.y - m, w + 2 * m, h + 2 * m), screen: part(0, 0, W, H) };
+  const f = Math.min(2, devicePixelRatio || 1), c = $("preview");
+  c.width = Math.round(W * f); c.height = Math.round(H * f);
 }
-/** Misst, wo Rahmen und Kamerabild wirklich auf dem Bildschirm liegen, statt es nur auszurechnen. So wird genau das gelesen, was im Rahmen zu sehen ist. */
-function measure() {
-  const frame = $("guide").getBoundingClientRect(), picture = video.getBoundingClientRect(), { vw, vh, W, H } = view;
-  if (!frame.width || !picture.width) return false;
-  // Breite über das Seitenverhältnis: Safari rechnet beim Rahmen je nach Fassung die Strichstärke mit.
-  const k = picture.width / vw, w = view.guide.w, h = view.guide.h, m = view.m, x = (frame.left + frame.right) / 2 - picture.left, y = (frame.top + frame.bottom) / 2 - picture.top;
-  view.k = k; view.region = { x: (x - w / 2 - m) / k, y: (y - h / 2 - m) / k, w: (w + 2 * m) / k, h: (h + 2 * m) / k };
-  return Math.abs(picture.height / vh / k - 1) < 0.02 && W === $("stage").clientWidth && H === $("stage").clientHeight;
+const isCurrent = () => view && view.vw === video.videoWidth && view.vh === video.videoHeight && view.W === $("stage").clientWidth && view.H === $("stage").clientHeight;
+
+/** Zeichnet die Vorschau selbst, mit derselben Rechnung wie beim Lesen. Das Videobild von Safari zeigte den Zoom nicht,
+ *  gelesen wurde aber gezoomt: Karten lagen richtig im Rahmen und trotzdem wurde nur ihre Mitte gelesen. */
+let previewAt = 0;
+function preview(now) {
+  requestAnimationFrame(preview);
+  if (document.hidden || video.readyState < 2 || now - previewAt < 30) return;
+  previewAt = now;
+  if (!isCurrent()) { layout(); if (!view) return; }
+  const { screen: r } = view, c = $("preview");
+  c.getContext("2d", { alpha: false }).drawImage(video, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
 }
+requestAnimationFrame(preview);
 addEventListener("resize", layout); video.addEventListener("resize", layout);
 
 const canvas = (w = 1, h = 1) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
@@ -231,7 +237,7 @@ function shotFor(found, attempt) {
     for (const c of findLargerCards(grab(smallContext, 420, wide), { x, y, w, h })) places.push(c.quad.map(([x, y]) => [wide.x + x / f, wide.y + y / f]));
   }
   // Der eingezeichnete Rahmen hat Vorrang. Erst wenn dort nichts zu lesen ist, zählt auch das Bild drumherum.
-  const loose = !places.length || attempt % 2 === (found ? 1 : 0), everything = loose && wide && attempt >= 2;
+  const loose = !places.length || attempt % 2 === (found ? 1 : 0), everything = loose && wide && attempt >= 2 && !engine.bottomSeen;
   const g = { x: region.x + view.m / k, y: region.y + view.m / k, w: guide.w / k, h: guide.h / k }, m = g.w * 0.08;
   const area = everything ? corners(wide) : corners({ x: g.x - m, y: g.y - m, w: g.w + 2 * m, h: g.h + 2 * m });
   if (!places.length) places.push(corners(g));
@@ -250,7 +256,7 @@ function loop() {
   if (document.hidden) return;
   watchWorker();
   if (!watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
-  if (!view || view.vw !== video.videoWidth || view.vh !== video.videoHeight || !measure()) { layout(); if (!view?.region) return; }
+  if (!isCurrent()) { layout(); if (!view) return; }
   const small = grab(smallContext, SMALL), guide = guideIn(SMALL), found = findCard(small, guide);
   // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
   const { hash, cells, contrast } = fingerprint(small, corners(guide)), change = lastCells ? cells.reduce((s, v, n) => s + Math.abs(v - lastCells[n]), 0) / cells.length : 255;

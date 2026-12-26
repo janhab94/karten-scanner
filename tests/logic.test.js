@@ -137,6 +137,11 @@ test("Bild und Text zusammen", () => {
   r = see("sv03-221", [L("TRAINER", .02), L("OBF DE 221/197", .95)]); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "sv03-221"]); // Name verdeckt
   r = see("base1-4", [L("Sterndu", .03), L("60 KP", .03), L("MEW DE 120/165", .95)]); assert.equal(r.kind, "ambiguous"); // Bild widerspricht dem Text
 });
+test("Promo ohne lesbares Sprachkürzel, verlesenes ©", () => { // echte Fotos mit Version 3.2
+  for (const text of ["SVP 081", "SVP081", "G SVPE 081", "SVPDE 081"]) { const e = parse([L(text, .95)]); assert.deepEqual([e.codes, e.numbers.map(n => n.number)], [["SVP"], ["81"]], text); }
+  for (const word of ["ENERGI", "ENER"]) { const e = parse([L(word, .04)]); assert.deepEqual([e.energy, e.names], [true, []], word); }
+  assert.equal(parse([L("02022", .97)]).year, 2022); assert.equal(parse([L("@2022 Pokémon", .97)]).year, 2022);
+});
 test("Energie: misslungene Aufnahmen kippen das Ergebnis nicht", () => { // echter Scan mit Version 3.1
   const a = new Accumulator(), good = parse([L("Basis-Energie", .04), L("ENERGIE", .04), L("Basis--Energie", .09), L("3", .1), L("SVEDE 008", .94), L("©2023 Pokémon/Nintendo/Creatures/GAME FREAK", .97)]);
   a.add(parse([])); a.add(good); a.add(parse([]));
