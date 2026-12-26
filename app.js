@@ -99,6 +99,22 @@ async function prepare() {
 
 let stream, wakeLock, audio;
 
+/** Dual- und Triple-Kameras wechseln beim iPhone selbst das Objektiv, dabei springt das Bild. Deshalb das einzelne Hauptobjektiv nehmen,
+ *  solange niemand in den Einstellungen etwas anderes gewählt hat. Es braucht mehr Abstand zum Scharfstellen, daher der größere Zoom. */
+async function fixedLens() {
+  const devices = await navigator.mediaDevices.enumerateDevices(), label = stream.getVideoTracks()[0].label;
+  const main = devices.find(d => d.kind === "videoinput" && /^(Rückseitige Kamera|Back Camera)$/i.test(d.label.trim()));
+  if (settings.pickedLens || !main || !/dual|triple/i.test(label)) return devices;
+  const before = settings.camera;
+  stream.getTracks().forEach(t => t.stop());
+  const open = id => navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 }, ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: "environment" } }) } });
+  try { stream = await open(main.deviceId); } catch { stream = await open(before); return devices; }
+  settings.camera = main.deviceId;
+  if (!settings.lensZoom) { settings.lensZoom = true; settings.zoom = Math.max(settings.zoom, 2.2); }
+  saveSettings();
+  return devices;
+}
+
 async function openCamera() {
   stream?.getTracks().forEach(t => t.stop());
   const size = { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } };
@@ -108,12 +124,13 @@ async function openCamera() {
     settings.camera = ""; saveSettings(); // gemerkte Kamera gibt es nicht mehr
     stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { ...size, facingMode: { ideal: "environment" } } });
   }
+  const devices = await fixedLens();
   const track = stream.getVideoTracks()[0], can = track.getCapabilities?.() ?? {};
   if (can.focusMode?.includes?.("continuous")) track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
   $("torch").hidden = !can.torch; $("torch").setAttribute("aria-pressed", "false");
   video.srcObject = stream;
   await video.play();
-  const cameras = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput"), current = track.getSettings().deviceId;
+  const cameras = devices.filter(d => d.kind === "videoinput"), current = track.getSettings().deviceId;
   $("camera").replaceChildren(...cameras.map((c, i) => new Option(c.label || `Kamera ${i + 1}`, c.deviceId, false, c.deviceId === current)));
   layout();
 }
@@ -431,7 +448,7 @@ const showZoom = () => { $("zoomText").textContent = `${settings.zoom.toFixed(1)
 $("settings").onclick = () => { $("zoom").value = settings.zoom; $("sound").checked = settings.sound; showZoom(); $("settingsDialog").showModal(); };
 $("zoom").oninput = () => { settings.zoom = +$("zoom").value; showZoom(); saveSettings(); layout(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
-$("camera").onchange = () => { settings.camera = $("camera").value; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
+$("camera").onchange = () => { settings.camera = $("camera").value; settings.pickedLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
 $("clear").onclick = () => { if (items.length && confirm(`${items.length} Ergebnisse endgültig löschen?`)) { items = []; save(); render(); } };
 $("torch").onclick = async () => {
   const on = $("torch").getAttribute("aria-pressed") !== "true";
