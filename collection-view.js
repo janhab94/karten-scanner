@@ -1,0 +1,215 @@
+// Oberfläche der Sammlung: Übersicht und Einzelansicht.
+import { Cards } from "./lib/cards.js";
+import { Collection, CONDITIONS, facts, priceOf, rarityOf, valueOf, variants } from "./lib/collection.js";
+import { key } from "./lib/text.js";
+
+const $ = id => document.getElementById(id);
+const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c != null)); return e; };
+const euro = v => v == null ? "–" : v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+const day = iso => iso ? iso.slice(0, 10).split("-").reverse().join(".") : "";
+const STORE = "sammlung";
+
+export class CollectionView {
+  /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
+  constructor(matcher, languages, photoOf, message) {
+    this.matcher = matcher; this.languages = languages; this.photoOf = photoOf; this.message = message;
+    this.cards = new Cards(matcher.byID); this.filter = "alle"; this.failed = 0; this.visible = false; this.limit = 120;
+    this.collection = new Collection();
+    this.readable = true;
+    try { const raw = localStorage.getItem(STORE); if (raw) this.collection = new Collection(Collection.parse(JSON.parse(raw)).slice()); } catch { this.readable = false; }
+    this.ready = this.cards.restore().then(() => { for (const id of new Set(this.collection.entries.map(e => e.card))) if (this.cards.info(id)) this.collection.settle(id, this.cards.info(id)); });
+    for (const b of document.querySelectorAll("#filters button")) b.onclick = () => { this.filter = b.dataset.filter; this.limit = 120; this.render(); };
+    $("find").oninput = $("sort").onchange = $("bySet").onchange = () => { this.limit = 120; this.render(); };
+    $("more").onclick = () => { this.limit += 240; this.render(); };
+    $("shiny").onclick = () => {
+      const open = () => this.collection.entries.filter(e => this.row(e).open).length, before = open();
+      if (!confirm("Alle Karten mit offener Ausführung als Holo oder Reverse Holo einordnen?")) return;
+      this.collection.markShiny(id => this.cards.info(id)); this.save(); this.render();
+      const left = open(); alert(`${before - left} eingetragen.${left ? ` Bei ${left} gibt es mehrere glänzende Ausführungen. Tippe sie an und wähle selbst.` : ""}`);
+    };
+    $("export").onclick = () => this.export(); $("import").onclick = () => $("importFile").click(); $("importFile").onchange = () => this.import();
+    $("detail").addEventListener("close", () => { this.open = null; this.render(); });
+  }
+
+  save() {
+    if (!this.readable) return this.message("Die gespeicherte Sammlung ist nicht lesbar und wird nicht überschrieben. Bitte melden.", "warn", 8);
+    try { localStorage.setItem(STORE, JSON.stringify(this.collection.export())); return true; } catch { this.message("Sammlung nicht gespeichert: Speicher voll", "warn", 8); }
+  }
+
+  // MARK: Vom Scanner
+
+  add(card, language, finish) {
+    const known = this.matcher.looks?.row.has(card), entry = this.collection.add({ card, language, finish, photo: known ? null : this.photoOf(card) });
+    this.cards.info(card) && this.collection.settle(card, this.cards.info(card));
+    this.save();
+    if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && this.collection.settle(card, info)) this.save(); if (this.visible) this.render(); }).catch(() => {});
+    return entry.id;
+  }
+  remove(id, card) { if (this.collection.remove(id, card)) this.save(); }
+
+  // MARK: Übersicht
+
+  async show() {
+    this.visible = true; await this.ready; this.render();
+    if (this.updating) return;
+    this.updating = true;
+    let last = 0;
+    try {
+      this.failed = await this.cards.refresh(this.collection.entries.map(e => e.card), (id, n, total) => {
+        const info = this.cards.info(id);
+        if (info && this.collection.settle(id, info)) this.save();
+        this.progress = `Preise werden geladen: ${n} von ${total}`;
+        if (performance.now() - last > 700 && this.visible) { last = performance.now(); this.render(); }
+      });
+    } finally { this.updating = false; this.progress = null; if (this.visible) this.render(); if (this.open) this.renderDetail(); }
+  }
+  hide() { this.visible = false; if ($("detail").open) $("detail").close(); }
+
+  card(id) { return this.matcher.byID.get(id) ?? { id, name: id, local: "", set: { name: "", official: 0, id: "" }, names: {} }; }
+  row(entry) {
+    const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry);
+    return { entry, card, info, price, options: variants(info), open: !entry.variant && variants(info).length > 1 };
+  }
+  picture(entry, info, large = false) {
+    const own = entry.photo ?? this.photoOf(entry.card), name = this.card(entry.card).name;
+    const fallback = () => own ? element("img", { src: own, alt: name }) : element("div", { className: "nopicture", textContent: name });
+    if (!info?.image) return fallback();
+    const img = element("img", { crossOrigin: "anonymous", loading: large ? "eager" : "lazy", alt: name });
+    img.onerror = () => img.replaceWith(fallback());
+    img.src = `${info.image}/${large ? "high" : "low"}.webp`;
+    return img;
+  }
+  variantName(r) { return r.entry.variant ? r.options.find(v => v.id === r.entry.variant)?.name ?? "Unbekannt" : r.open ? "Ausführung offen" : null; }
+
+  render() {
+    const all = this.collection.entries.map(e => this.row(e)), needle = key($("find").value), set = $("bySet").value;
+    const total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0), without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), vague = all.some(r => r.price.value != null && !r.price.exact);
+    const dates = all.map(r => r.info?.pricing?.cardmarket?.updated?.slice(0, 10) ?? r.options.find(v => v.market)?.market.updated?.slice(0, 10)).filter(Boolean).sort();
+    $("total").textContent = all.length ? `${vague ? "ab " : ""}${euro(total)}` : "Noch leer";
+    const different = new Set(all.map(r => r.entry.card)).size, count = this.collection.count;
+    $("summary").textContent = all.length ? [`${count} ${count === 1 ? "Karte" : "Karten"}, ${different} verschiedene`, dates.length && `Cardmarket-Preistrend, Stand ${dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} bis ${day(dates.at(-1))}`}`].filter(Boolean).join(" · ") : "Erkannte Karten landen automatisch hier.";
+    const notes = [this.progress, !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
+    $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t }))); $("notes").hidden = !notes.length;
+    $("collectionTools").hidden = !all.length;
+    const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
+    $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(s.name, s.id, false, s.id === set)));
+    const copies = new Map(); for (const e of this.collection.entries) copies.set(e.card, (copies.get(e.card) ?? 0) + e.count);
+    for (const b of document.querySelectorAll("#filters button")) b.setAttribute("aria-pressed", b.dataset.filter === this.filter);
+    const rows = all.filter(r => (this.filter !== "doppelt" || copies.get(r.entry.card) > 1) && (this.filter !== "offen" || r.open) && (!$("bySet").value || r.card.set.id === $("bySet").value)
+      && (!needle || [...Object.values(r.card.names), r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => key(t).includes(needle))));
+    const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => a.card.name.localeCompare(b.card.name, "de"), nummer: (a, b) => a.card.set.name.localeCompare(b.card.set.name, "de") || a.card.local.localeCompare(b.card.local, "de", { numeric: true }) }[$("sort").value];
+    rows.sort(order);
+    $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0; $("more").hidden = rows.length <= this.limit;
+    // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
+    const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
+    $("cards").replaceChildren(...rows.slice(0, this.limit).map(r => {
+      const variant = this.variantName(r), price = `${r.price.value != null && !r.price.exact ? "ab " : ""}${r.price.value == null ? "kein Preis" : euro(r.price.value)}`, state = [r.entry.count, variant, price, r.info?.image, r.card.name].join("|");
+      const before = old.get(r.entry.id);
+      if (before?.dataset.state === state) return before;
+      const li = element("li", {}, element("button", { type: "button", onclick: () => this.show1(r.entry.id) }, this.picture(r.entry, r.info), r.entry.count > 1 ? element("span", { className: "times", textContent: `×${r.entry.count}` }) : null,
+        element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), variant ? element("small", { className: r.open ? "open" : "", textContent: variant }) : null));
+      li.dataset.id = r.entry.id; li.dataset.state = state;
+      return li;
+    }));
+  }
+
+  // MARK: Einzelansicht
+
+  show1(id) {
+    this.open = id; this.renderDetail(); $("detail").showModal(); $("detail").scrollTop = 0;
+    const entry = this.collection.get(id), card = entry.card, again = () => { if (this.open && this.collection.get(this.open)?.card === card) this.renderDetail(); };
+    (async () => {
+      if (this.cards.isStale(card)) { const info = await this.cards.load(card); if (info && this.collection.settle(card, info)) this.save(); again(); }
+      const info = this.cards.info(card);
+      if (info && !this.cards.sets.has(info.set?.id)) { await this.cards.loadSet(info); again(); }
+    })().catch(() => {});
+  }
+
+  edit(values) {
+    const e = this.collection.change(this.open, values);
+    if (e) { this.open = e.id; this.save(); this.renderDetail(); }
+  }
+
+  renderDetail() {
+    const entry = this.collection.get(this.open);
+    if (!entry) { $("detail").close(); return; }
+    const r = this.row(entry), { card, info, options } = r, price = entry.variant ? priceOf(info, entry.variant) : null, set = this.cards.sets.get(info?.set?.id);
+    const line = (name, value, className = "") => element("div", { className: `fact ${className}` }, element("dt", { textContent: name }), element("dd", {}, value));
+    const select = (name, list, value, change) => element("label", { className: "fact" }, element("span", { textContent: name }), element("select", { ariaLabel: name, onchange: e => change(e.target.value) }, ...list.map(([v, t]) => new Option(t, v, false, v === (value ?? "")))));
+    const number = element("div", { className: "stepper" }, element("button", { type: "button", textContent: "−", ariaLabel: "Eine Karte weniger", onclick: () => {
+      if (entry.count === 1 && !confirm(`${card.name} aus der Sammlung entfernen?`)) return;
+      this.collection.setCount(entry.id, entry.count - 1); this.save(); this.renderDetail();
+    } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.setCount(entry.id, entry.count + 1); this.save(); this.renderDetail(); } }));
+    const parts = [element("div", { className: "large" }, this.picture(entry, info, true)), element("h2", { textContent: card.name }),
+      element("p", { className: "sub", textContent: [card.set.name, card.set.id !== "energie" && `${card.local}${card.set.official ? `/${card.set.official}` : ""}`].filter(Boolean).join(" · ") })];
+    const badges = [rarityOf(info), this.variantName(r)].filter(Boolean);
+    if (badges.length) parts.push(element("p", { className: "badges" }, ...badges.map(t => element("span", { textContent: t, className: t === "Ausführung offen" ? "open" : "" }))));
+
+    // Preis
+    if (price?.trend != null) parts.push(element("p", { className: "worth", textContent: euro(price.trend) }), element("p", { className: "sub", textContent: `Preistrend Cardmarket, Stand ${day(price.updated)}${entry.count > 1 ? ` · ${entry.count} Stück: ${euro(price.trend * entry.count)}` : ""}` }));
+    else if (r.price.value != null) parts.push(element("p", { className: "worth", textContent: r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value) }), element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." }));
+    else parts.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
+
+    // Mein Exemplar
+    const mine = [];
+    if (options.length) mine.push(select("Ausführung", [...(entry.variant ? [] : [["", "Bitte wählen"]]), ...options.map(v => [v.id, v.name])], entry.variant, v => v && this.edit({ variant: v })));
+    mine.push(select("Zustand", CONDITIONS, entry.condition, v => this.edit({ condition: v })));
+    const spoken = Object.keys(card.names).filter(l => this.languages[l]);
+    if (spoken.length) mine.push(select("Sprache", [...(entry.language ? [] : [["", "Nicht erkannt"]]), ...spoken.map(l => [l, this.languages[l]])], entry.language, v => v && this.edit({ language: v })));
+    mine.push(element("div", { className: "fact" }, element("span", { textContent: "Anzahl" }), number));
+    if (entry.count > 1 && options.length > 1) mine.push(element("button", { type: "button", textContent: "Ein Exemplar hat eine andere Ausführung", onclick: () => {
+      const other = $("other"); other.replaceChildren(...options.filter(v => v.id !== entry.variant).map(v => element("button", { type: "button", textContent: v.name, onclick: () => { const e = this.collection.split(entry.id, { variant: v.id }); if (e) { this.open = e.id; this.save(); this.renderDetail(); $("detail").scrollTop = 0; } } }))); other.hidden = false;
+    } }), element("div", { id: "other", hidden: true }));
+    parts.push(element("h3", { textContent: "Meine Karte" }), element("div", {}, ...mine));
+    if (r.price.value != null) parts.push(element("p", { className: "hint", textContent: "Der Preis gilt für alle Zustände und Sprachen zusammen. Cardmarket gibt ihn nicht getrennt heraus." }));
+
+    if (price) {
+      const rows = [["Günstigstes Angebot", price.low], ["Durchschnitt 1 Tag", price.avg1], ["Durchschnitt 7 Tage", price.avg7], ["Durchschnitt 30 Tage", price.avg30]].filter(([, v]) => v != null).map(([k, v]) => line(k, euro(v)));
+      if (price.us != null) rows.push(line("US-Markt (TCGplayer)", price.us.toLocaleString("de-DE", { style: "currency", currency: "USD" })));
+      if (price.product) rows.push(line("Cardmarket-Produktnummer", String(price.product)));
+      parts.push(element("h3", { textContent: "Preise" }), element("dl", {}, ...rows), element("h3", { textContent: "Wertverlauf" }), this.chart(entry));
+    }
+    const list = facts(info, set);
+    if (list.length) parts.push(element("h3", { textContent: "Karteninfos" }), element("dl", {}, ...list.map(([k, v]) => line(k, v))));
+    const moves = [...(info?.abilities ?? []).map(a => ({ kind: a.type ?? "Fähigkeit", ...a })), ...(info?.attacks ?? []).map(a => ({ kind: a.cost?.join(", "), ...a }))];
+    if (moves.length) parts.push(element("h3", { textContent: "Fähigkeiten und Attacken" }), ...moves.map(m => element("div", { className: "move" }, element("div", {}, element("strong", { textContent: m.name ?? "" }), m.damage != null ? element("b", { textContent: m.damage }) : null), m.kind ? element("small", { textContent: m.kind }) : null, m.effect ? element("p", { textContent: m.effect }) : null)));
+    if (info?.effect) parts.push(element("h3", { textContent: "Kartentext" }), element("p", { textContent: info.effect }));
+    if (info?.description) parts.push(element("h3", { textContent: "Beschreibung" }), element("p", { textContent: info.description }));
+    parts.push(element("p", { className: "hint", textContent: `Hinzugefügt am ${new Date(entry.added).toLocaleDateString("de-DE")}. Kartendaten und Preise: TCGdex.` }));
+
+    // Bild nicht neu laden, wenn sich nur Angaben ändern.
+    const body = $("detailBody"), before = body.querySelector(".large"), image = `${entry.card}|${info?.image}`;
+    if (before && body.dataset.image === image) parts[0] = before;
+    body.dataset.image = image; body.replaceChildren(...parts);
+  }
+
+  /** Nur echte, an verschiedenen Tagen gespeicherte Werte. */
+  chart(entry) {
+    const days = Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1);
+    if (days.length < 2) return element("p", { className: "sub", textContent: "Ab dem zweiten Tag siehst du hier eine Kurve. Jeder Tag, an dem du die Sammlung öffnest, wird gespeichert." });
+    const W = 340, H = 120, t = days.map(d => Date.parse(d[0])), v = days.map(d => d[1]), low = Math.min(...v), high = Math.max(...v), x = i => 6 + (t[i] - t[0]) / (t.at(-1) - t[0]) * (W - 12), y = i => high === low ? H / 2 : H - 10 - (v[i] - low) / (high - low) * (H - 20);
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), add = (tag, attributes) => { const e = document.createElementNS(svg.namespaceURI, tag); for (const [k, a] of Object.entries(attributes)) e.setAttribute(k, a); svg.append(e); };
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `Preis von ${euro(v[0])} am ${day(days[0][0])} bis ${euro(v.at(-1))} am ${day(days.at(-1)[0])}`);
+    add("polyline", { points: v.map((_, i) => `${x(i)},${y(i)}`).join(" ") }); v.forEach((_, i) => add("circle", { cx: x(i), cy: y(i), r: 3 }));
+    return element("figure", {}, svg, element("figcaption", {}, element("span", { textContent: `${day(days[0][0])}: ${euro(v[0])}` }), element("span", { textContent: `${day(days.at(-1)[0])}: ${euro(v.at(-1))}` })));
+  }
+
+  // MARK: Sicherung
+
+  async export() {
+    const file = new File([JSON.stringify(this.collection.export())], `sammlung-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
+    try {
+      if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
+      const url = URL.createObjectURL(file); element("a", { href: url, download: file.name }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+    } catch (error) { if (error.name !== "AbortError") alert(`Sichern nicht möglich: ${error.message}`); }
+  }
+  async import() {
+    const file = $("importFile").files[0]; $("importFile").value = "";
+    if (!file) return;
+    try {
+      const next = new Collection(Collection.parse(JSON.parse(await file.text())));
+      if (this.collection.count && !confirm(`Deine jetzige Sammlung (${this.collection.count} Karten) durch die Sicherung (${next.count} Karten) ersetzen?`)) return;
+      this.collection = next; this.readable = true; this.save(); this.show();
+    } catch (error) { alert(error instanceof SyntaxError ? "Das ist keine Sicherung dieser App." : error.message); }
+  }
+}

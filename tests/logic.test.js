@@ -162,3 +162,41 @@ test("spätes Ergebnis der vorigen Karte wird verworfen", () => {
   for (let i = 0; i < 10; i++) engine.observe(t += .1, at(bisasam));
   assert.equal(engine.finishedReading(parse(glurak.lines)), null);
 });
+
+// MARK: Sammlung
+const { Collection, addDay, facts, priceOf, settledVariant, valueOf, variants } = await import("../lib/collection.js");
+const M = (idProduct, trend, holo = 0) => ({ cardmarket: { updated: "2026-12-26T14:33:54.121Z", idProduct, trend, "trend-holo": holo, low: .02 } });
+const common = { variants_detailed: [{ type: "Normal", variantId: "n", pricing: M(1, .04, .11) }, { type: "Reverse", variantId: "r", pricing: M(1, .04, .11) }] };
+const elfun = { variants_detailed: [{ type: "Reverse", variantId: "r", pricing: M(1, .06, .07) }, { type: "Holo", variantId: "h", pricing: M(1, .06, .07) }, { type: "Reverse", foil: "Pokéball", variantId: "p", pricing: M(2, .68, .31) }] };
+test("Sammlung: Preis je Ausführung", () => {
+  assert.deepEqual(["n", "r"].map(v => priceOf(common, v).trend), [.04, .11]);
+  assert.deepEqual(["r", "h", "p"].map(v => priceOf(elfun, v).trend), [.07, .06, .68]); // eigenes Produkt: eigener Preis
+  assert.equal(priceOf({ variants_detailed: [{ type: "Holo", variantId: "a", pricing: M(1, 5) }, { type: "Holo", variantId: "b" }], pricing: M(1, 5) }, "b"), null); // nichts erfinden
+  assert.equal(priceOf({ variants_detailed: [{ type: "Normal", variantId: "n" }, { type: "Reverse", variantId: "r" }], pricing: M(1, .06, .12) }, "r").trend, .12);
+  assert.deepEqual(valueOf(common, { variant: null }), { value: .04, exact: false, top: .11 });
+  assert.equal(valueOf(null, { variant: null }).value, null);
+});
+test("Sammlung: Ausführung nur, wenn sie feststeht", () => {
+  assert.deepEqual([settledVariant(common), settledVariant(common, "glanz"), settledVariant(common, "normal")], [null, "r", "n"]);
+  assert.equal(settledVariant(elfun, "glanz"), null);
+  assert.equal(settledVariant({ variants_detailed: [{ type: "Holo", variantId: "h", size: "Standard" }, { type: "Holo", variantId: "j", size: "Jumbo" }] }), "h");
+});
+test("Sammlung: zählen, trennen, zusammenlegen, zurücknehmen", () => {
+  const c = new Collection(), a = c.add({ card: "x", language: "de" }); c.add({ card: "x", language: "de" }); c.add({ card: "x", language: "en" });
+  assert.deepEqual([c.count, c.entries.length, a.count], [3, 2, 2]);
+  const s = c.split(a.id, { variant: "r" }); assert.deepEqual([a.count, s.count, c.count], [1, 1, 3]);
+  const m = c.change(a.id, { variant: "r" }); assert.deepEqual([m.count, c.entries.length, c.count], [2, 2, 3]);
+  assert.ok(c.remove(s.id, "x")); assert.equal(c.count, 2); // zusammengelegter Eintrag
+  const d = new Collection([]); d.add({ card: "x", finish: "glanz" }); d.add({ card: "x" }); d.settle("x", common);
+  assert.deepEqual(d.entries.map(e => e.variant), ["r", null]);
+  d.markShiny(() => common); assert.deepEqual(d.entries.map(e => [e.variant, e.count]), [["r", 2]]);
+});
+test("Sammlung: Sicherung und Tagesstände", () => {
+  const c = new Collection(); c.add({ card: "x", language: "de" });
+  assert.deepEqual(Collection.parse(JSON.parse(JSON.stringify(c.export()))), c.entries);
+  for (const bad of [null, {}, { app: "karten-scanner", format: 1, entries: [{ id: "a", card: "b", count: -1 }] }]) assert.throws(() => Collection.parse(bad));
+  assert.deepEqual(addDay({ "2026-12-25": { n: .03 } }, common), { "2026-12-25": { n: .03 }, "2026-12-26": { n: .04, r: .11 } });
+  assert.deepEqual(addDay({}, null), {});
+  assert.deepEqual(facts({ ...common, rarity: "Double rare", category: "Trainer" }).slice(0, 3), [["Seltenheit", "Doppelselten"], ["Ausführungen", "Normal\nReverse Holo"], ["Kartenart", "Trainer"]]);
+  assert.equal(variants({ variants: { holo: true, normal: false } })[0].name, "Holo");
+});

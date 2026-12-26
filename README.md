@@ -22,3 +22,12 @@ Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kame
 **Grenzen:** Holo und Reverse Holo werden nicht unterschieden. Energien aus Trainer-Kits und alte Promos ohne Gesamtzahl landen in der Prüfung.
 
 **Herkunft:** Kartendaten [TCGdex](https://github.com/tcgdex/cards-database) (MIT), Texterkennung PP-OCRv6 über [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache 2.0), [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT). Kein offizielles Angebot von Pokémon, Nintendo oder Creatures.
+
+## Sammlung
+
+Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/collection.js`, Kartendaten und Preise in `lib/cards.js`, Oberfläche in `collection-view.js`.
+
+- Kartendaten und Cardmarket-Preise kommen von [TCGdex](https://tcgdex.dev) und werden höchstens alle 12 Stunden neu geladen. Es werden nur Karten-IDs angefragt, die Sammlung selbst bleibt auf dem Gerät.
+- Normal und Reverse Holo teilen sich bei Cardmarket oft ein Produkt; der Reverse-Preis steht dann in den Feldern mit `-holo`. Fehlt ein Preis, bleibt er leer.
+- Der Wertverlauf besteht nur aus Tagesständen, die auf dem Gerät gespeichert wurden.
+- Die Ausführung wird nur eingetragen, wenn nach den Angaben des Nutzers genau eine übrig bleibt. Sonst ist sie „offen“ und zählt mit dem niedrigsten möglichen Preis.

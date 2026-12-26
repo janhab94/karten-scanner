@@ -2,6 +2,7 @@
 import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
+import { CollectionView } from "./collection-view.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
@@ -12,7 +13,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", ...stored("einstellungen", {}) };
 let items = stored("ergebnisse", []);
 function saveSettings() { try { localStorage.setItem("einstellungen", JSON.stringify(settings)); } catch { /* privater Modus */ } }
 function save() {
@@ -27,7 +28,7 @@ function save() {
 
 // MARK: Start
 
-let matcher, engine, worker, threads = 1, isReady = false, nextID = 0;
+let collection, tab = "scan", matcher, engine, worker, threads = 1, isReady = false, nextID = 0;
 const waiting = new Map();
 
 function startWorker(count) {
@@ -85,6 +86,7 @@ async function prepare() {
     matcher = new Matcher(data);
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
     engine = new ScanEngine(matcher);
+    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); });
     isReady = true;
     navigator.storage?.persist?.();
     $("start").disabled = false; $("progress").hidden = true;
@@ -128,6 +130,7 @@ async function openCamera() {
   const track = stream.getVideoTracks()[0], can = track.getCapabilities?.() ?? {};
   if (can.focusMode?.includes?.("continuous")) track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
   $("torch").hidden = !can.torch; $("torch").setAttribute("aria-pressed", "false");
+  if (tab !== "scan") { stream.getTracks().forEach(t => t.stop()); return; } // inzwischen zur Sammlung gewechselt
   video.srcObject = stream;
   await video.play();
   const cameras = devices.filter(d => d.kind === "videoinput"), current = track.getSettings().deviceId;
@@ -153,10 +156,11 @@ $("start").onclick = async () => {
 };
 document.addEventListener("visibilitychange", () => {
   if (!stream) return;
-  if (document.hidden) { stream.getTracks().forEach(t => t.stop()); return; } // iOS hält sie sonst an und gibt sie nicht zurück
+  if (document.hidden) { stream.getTracks().forEach(t => t.stop()); return; }
+  if (tab !== "scan") return; // iOS hält sie sonst an und gibt sie nicht zurück
   restartCamera();
 });
-addEventListener("pageshow", e => { if (e.persisted && stream) restartCamera(); });
+addEventListener("pageshow", e => { if (e.persisted && stream && tab === "scan") restartCamera(); });
 
 $("version").textContent = `Version ${APP_VERSION.number} vom ${APP_VERSION.date}`;
 $("update").onclick = () => location.reload();
@@ -164,7 +168,7 @@ $("update").onclick = () => location.reload();
 let restarting = false, lastFrame = 0, lastTime = -1, failures = 0;
 /** Nach Rückkehr aus einer anderen App oder wenn kein Bild mehr kommt. Klappt es nicht, hilft ein Fingertipp auf den Knopf. */
 async function restartCamera() {
-  if (restarting || document.hidden) return;
+  if (restarting || document.hidden || tab !== "scan") return;
   restarting = true; setStatus("Kamera wird neu gestartet …", "", 10);
   let timer;
   try {
@@ -191,7 +195,7 @@ let view = null;
 /** Berechnet, welcher Ausschnitt des Kamerabilds zum Rahmen gehört. */
 function layout() {
   const W = $("stage").clientWidth, H = $("stage").clientHeight, vw = video.videoWidth, vh = video.videoHeight;
-  if (!vw) { view = null; return; }
+  if (!vw || !W) { view = null; return; }
   const k = Math.max(W / vw, H / vh) * settings.zoom, w = Math.min(W * 0.76, H * 0.8 * ASPECT), h = w / ASPECT;
   const guide = { x: (W - w) / 2, y: (H - h) / 2, w, h };
   for (const [name, value] of Object.entries({ x: guide.x, y: guide.y, width: w, height: h })) $("guide").setAttribute(name, value);
@@ -207,7 +211,7 @@ const isCurrent = () => view && view.vw === video.videoWidth && view.vh === vide
 let previewAt = 0;
 function preview(now) {
   requestAnimationFrame(preview);
-  if (document.hidden || video.readyState < 2 || now - previewAt < 30) return;
+  if (document.hidden || tab !== "scan" || video.readyState < 2 || now - previewAt < 30) return;
   previewAt = now;
   if (!isCurrent()) { layout(); if (!view) return; }
   const { screen: r } = view, c = $("preview");
@@ -272,7 +276,7 @@ function loop() {
   setTimeout(loop, 70);
   if (document.hidden) return;
   watchWorker();
-  if (!watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
+  if (tab !== "scan" || !watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
   if (!isCurrent()) { layout(); if (!view) return; }
   const small = grab(smallContext, SMALL), guide = guideIn(SMALL), found = findCard(small, guide);
   // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
@@ -327,10 +331,17 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k),
   });
-  if (!ok) takeProof(items[0].id);
+  if (ok) book(items[0]); else takeProof(items[0].id);
   save(); render();
   setStatus(ok ? `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   beep(ok ? (outcome.repeats ? "double" : "high") : "low");
+}
+
+/** Hält die Sammlung passend zur Scan-Liste: genau ein Exemplar je Scan, auch nach einer Korrektur. */
+function book(item) {
+  if (item.booked === item.card) return;
+  if (item.booked) collection.remove(item.entry, item.booked);
+  item.booked = item.card; item.entry = item.card ? collection.add(item.card, item.language, settings.finish) : null;
 }
 
 /** Merkt sich das Kamerabild der letzten Fehlschläge mit eingezeichnetem Rahmen. Nur im Arbeitsspeicher, geteilt wird es erst auf Knopfdruck. */
@@ -410,7 +421,8 @@ function choose(item) {
     return element("li", {}, element("button", { type: "button", onclick: () => {
       if (item.card && item.card !== c.id) item.wrong = item.card;
       item.card = c.id; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
-      save(); render(); $("pick").close("done");
+      if (!matcher.byID.get(c.id).names[item.language]) item.language = null;
+      book(item); save(); render(); $("pick").close("done");
     } }, name, element("small", { textContent: sub })));
   }));
   const suggestions = item.candidates.filter(id => id !== item.card).map(id => matcher.byID.get(id)).filter(Boolean);
@@ -420,7 +432,7 @@ function choose(item) {
   $("pick").returnValue = "";
   $("pick").onclose = () => {
     if ($("pick").returnValue !== "none") return;
-    item.wrong = item.card; item.card = null; item.verdict = "unbekannt"; save(); render();
+    item.wrong = item.card; item.card = null; item.verdict = "unbekannt"; book(item); save(); render();
   };
   $("pick").showModal();
 }
@@ -445,14 +457,33 @@ $("share").onclick = async () => {
 // MARK: Einstellungen
 
 const showZoom = () => { $("zoomText").textContent = `${settings.zoom.toFixed(1).replace(".", ",")}×`; };
-$("settings").onclick = () => { $("zoom").value = settings.zoom; $("sound").checked = settings.sound; showZoom(); $("settingsDialog").showModal(); };
+$("settings").onclick = () => { $("zoom").value = settings.zoom; $("sound").checked = settings.sound; $("finish").value = settings.finish; showZoom(); $("settingsDialog").showModal(); };
 $("zoom").oninput = () => { settings.zoom = +$("zoom").value; showZoom(); saveSettings(); layout(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
+$("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
 $("camera").onchange = () => { settings.camera = $("camera").value; settings.pickedLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
-$("clear").onclick = () => { if (items.length && confirm(`${items.length} Ergebnisse endgültig löschen?`)) { items = []; save(); render(); } };
+$("clear").onclick = () => { if (items.length && confirm(`${items.length} Scans aus der Liste löschen? Deine Sammlung bleibt erhalten.`)) { items = []; save(); render(); } };
 $("torch").onclick = async () => {
   const on = $("torch").getAttribute("aria-pressed") !== "true";
   try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); $("torch").setAttribute("aria-pressed", on); } catch { setStatus("Licht lässt sich nicht schalten", "warn", 3); }
 };
+
+// MARK: Bereiche
+
+for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => {
+  if (tab === b.dataset.tab) return;
+  if (!collection) { setStatus("Einen Moment, die Karten werden noch geladen", "", 3); return; }
+  tab = b.dataset.tab;
+  for (const o of document.querySelectorAll("#tabs button")) if (o === b) o.setAttribute("aria-current", "page"); else o.removeAttribute("aria-current");
+  $("scanView").hidden = tab !== "scan"; $("collectionView").hidden = tab !== "collection"; scrollTo(0, 0);
+  if (tab === "collection") { stream?.getTracks().forEach(t => t.stop()); offerOld(); collection.show(); } // Kamera aus, spart Akku
+  else { collection.hide(); if (stream) restartCamera(); }
+};
+/** Scans aus früheren Fassungen, die es noch ohne Sammlung gab. */
+function offerOld() {
+  const old = items.filter(i => i.card && !i.booked);
+  $("adopt").hidden = !old.length; $("adopt").textContent = old.length === 1 ? "1 früheren Scan übernehmen" : `${old.length} frühere Scans übernehmen`;
+  $("adopt").onclick = () => { [...old].reverse().forEach(book); save(); $("adopt").hidden = true; collection.show(); };
+}
 
 prepare().then(render);
