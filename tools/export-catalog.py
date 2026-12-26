@@ -13,7 +13,7 @@ for i, region, serie, official, total, date, abbr in db.execute("select id, regi
 names = {}
 for i, l, n in db.execute("select card_id, lang, name from card_names order by lang"):
     if l not in SKIP: names.setdefault(i, {}).setdefault(n, []).append(l)
-cards = [[index[s], local, hp, {n: ",".join(ls) for n, ls in names[i].items()}]
-         for i, s, local, hp in db.execute("select id, set_id, local_id, hp from cards order by set_id, local_id") if i in names]
+cards = [[index[s], local, hp, {n: ",".join(ls) for n, ls in names[i].items()}] + ([1] if category == "Energy" else [])  # 1 = Energiekarte
+         for i, s, local, hp, category in db.execute("select id, set_id, local_id, hp, category from cards order by set_id, local_id") if i in names]
 json.dump({"sets": sets, "cards": cards}, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, separators=(",", ":"))
 print(len(sets), "Sets,", len(cards), "Karten")

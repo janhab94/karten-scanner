@@ -41,6 +41,16 @@ test("typische Lesefehler echter Karten", () => {
   assert.deepEqual([parse([L("MEPOE 017", .95)]).codes[0], n("MEPOE 017")[0].number], ["MEP", "17"]);
   assert.equal(sure([{ text: "Guardevoir", x: .1, y: .06 }, { text: "VMAX", x: .5, y: .06 }, L("D 076/073 ★", .95)]).card.id, "swsh3.5-76");
 });
+test("Energien ohne aufgedruckte Art", () => {
+  const real = [L("ENERGIE", .05), L("Basis-Energie", .07), L("Basis--Energie", .12), L("SVED3 008", .95), L("©2023 Pokémon/Nintendo/Creatures/GAME FREAK", .98)]; // echter Scan
+  const m = sure(real); assert.deepEqual([m.card.id, m.language], ["sve-008", "de"]);
+  assert.equal(sure([L("ENERGIE", .05), L("75/83", .95)]).card.id, "g1-75");
+  assert.notEqual(matcher.recognize(parse([L("ENERGIE", .05), L("22/30", .95)])).kind, "confident"); // mehrere Trainer-Kits
+  assert.equal(parse([L("TRAINER", .03), L("Energiesuche", .07), L("90/102", .95)]).energy, false);
+  assert.notEqual(matcher.recognize(parse([L("ENERGIE", .05), L("4/102", .95)])).kind, "confident");
+  const s = stage(), out = s.show({ lines: real, hash: glurak.hash }, 2);
+  assert.deepEqual([ids(out), out[0].attempts], [["sve-008"], 2]);
+});
 test("falscher Name wird nie übernommen", () => {
   assert.notEqual(matcher.recognize(parse([L("Pikachu", .05), L("4/102", .97)])).kind, "confident");
   assert.notEqual(matcher.recognize(parse([L("Glurak", .05)])).kind, "confident");

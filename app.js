@@ -51,11 +51,25 @@ function read(shot) {
   });
 }
 
+let stuck = 0;
+/** Beendet iOS den Hintergrundprozess, bliebe der Scanner sonst für immer beim Lesen stehen. Zählt nur, solange die Seite sichtbar ist. */
+async function watchWorker() {
+  stuck = waiting.size && isReady ? stuck + 1 : 0;
+  if (stuck < 150) return; // rund 12 Sekunden
+  stuck = 0; isReady = false; setStatus("Texterkennung wird neu gestartet …", "warn", 10);
+  worker.terminate();
+  for (const w of waiting.values()) w.reject(new Error("keine Antwort"));
+  waiting.clear();
+  try { await startWorker(threads); isReady = true; } catch (error) { setStatus(`Bitte Seite neu laden: ${error.message}`, "warn", 60); }
+}
+
 async function prepare() {
   render();
   if ("serviceWorker" in navigator) {
     try {
-      await navigator.serviceWorker.register("./sw.js");
+      // Neue Fassung sofort zeigen, solange noch nicht gescannt wird.
+      if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { if (!stream) location.reload(); });
+      await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
       await navigator.serviceWorker.ready;
       // Einmal neu laden, damit die Seite offline läuft und mehrere Rechenkerne nutzen darf.
       if (!window.crossOriginIsolated && !sessionStorage.getItem("neu")) { sessionStorage.setItem("neu", "1"); location.reload(); return; }
@@ -110,7 +124,7 @@ $("start").onclick = async () => {
   try {
     if (!navigator.mediaDevices) throw new Error("Dieser Browser gibt die Kamera nicht frei. Öffne die Seite in Safari.");
     await openCamera();
-    $("intro").hidden = true; $("tools").hidden = false;
+    $("intro").hidden = true; $("tools").hidden = false; lastFrame = performance.now();
     keepAwake(); loop();
   } catch (error) {
     $("start").disabled = false;
@@ -118,10 +132,34 @@ $("start").onclick = async () => {
   }
 };
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden || !stream) return;
-  keepAwake(); audio?.resume();
-  if (stream.getVideoTracks()[0].readyState === "ended") openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn")); else video.play().catch(() => {});
+  if (!stream) return;
+  if (document.hidden) { stream.getTracks().forEach(t => t.stop()); return; } // iOS hält sie sonst an und gibt sie nicht zurück
+  restartCamera();
 });
+addEventListener("pageshow", e => { if (e.persisted && stream) restartCamera(); });
+
+let restarting = false, lastFrame = 0, lastTime = -1, failures = 0;
+/** Nach Rückkehr aus einer anderen App oder wenn kein Bild mehr kommt. Klappt es nicht, hilft ein Fingertipp auf den Knopf. */
+async function restartCamera() {
+  if (restarting || document.hidden) return;
+  restarting = true; setStatus("Kamera wird neu gestartet …", "", 10);
+  let timer;
+  try {
+    await Promise.race([openCamera(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("keine Antwort")), 8000); })]);
+    keepAwake(); audio?.resume(); $("again").hidden = true; setStatus("Kamera läuft wieder", "", 1);
+  } catch (error) {
+    failures++; $("again").hidden = false; setStatus(`Kamera startet nicht (${error.message})`, "warn", 5);
+  } finally { clearTimeout(timer); restarting = false; lastFrame = performance.now(); }
+}
+$("again").onclick = () => { failures = 0; restartCamera(); };
+
+/** Kommt trotz laufender Kamera kein neues Bild, wird sie neu gestartet (höchstens dreimal hintereinander von selbst). */
+function watchCamera() {
+  const now = performance.now(), track = stream.getVideoTracks()[0];
+  if (video.currentTime !== lastTime && !video.paused && track.readyState === "live" && !track.muted) { lastTime = video.currentTime; if (now - lastFrame < 500) failures = 0; lastFrame = now; return true; }
+  if (now - lastFrame > 2500 && !restarting && failures < 3) { failures++; restartCamera(); }
+  return now - lastFrame < 500;
+}
 
 // MARK: Bild und Rahmen
 
@@ -168,7 +206,9 @@ function setStatus(text, style = "", seconds = 0) { $("status").textContent = te
 
 function loop() {
   setTimeout(loop, 70);
-  if (document.hidden || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
+  if (document.hidden) return;
+  watchWorker();
+  if (!watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
   if (!view || view.vw !== video.videoWidth) { layout(); if (!view) return; }
   const small = grab(smallContext, SMALL), found = findCard(small, guideIn(SMALL));
   let card = null;
@@ -200,7 +240,7 @@ async function recognize(shot) {
 
 function conclude(outcome, { lines, thumb, ms }, total) {
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
-  if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length) {
+  if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
     outcomeStyle = "warn"; setStatus("Kein Text lesbar. Näher ran, mehr Licht oder Zoom ändern", "warn", 4); beep("low"); return;
   }
   const best = outcome.matches[0], ok = outcome.type === "accepted";
@@ -293,7 +333,7 @@ function choose(item) {
 
 function report() {
   const n = v => items.filter(v).length;
-  const head = [`Karten-Scanner Protokoll ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}`,
+  const head = [`Karten-Scanner Protokoll (Fassung 2) ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
     `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
