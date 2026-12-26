@@ -108,8 +108,8 @@ async function fixedLens() {
   const devices = await navigator.mediaDevices.enumerateDevices(), label = stream.getVideoTracks()[0].label;
   // Der Name des Hauptobjektivs ist je nach iOS-Fassung verschieden, deshalb nach Ausschluss suchen.
   const single = devices.filter(d => d.kind === "videoinput" && /rück|back|rear|haupt/i.test(d.label) && !/dual|triple|ultra|tele|front|vorder|true|desk|schreibtisch/i.test(d.label)), main = single[0];
-  lensNote = `${settings.pickedLens ? "von Hand gewählt, " : ""}vorhanden: ${devices.filter(d => d.kind === "videoinput").map(d => d.label || "ohne Namen").join(" / ")}`;
-  if (settings.pickedLens || !main || !/dual|triple/i.test(label)) return devices;
+  lensNote = `${settings.ownLens ? "von Hand gewählt, " : ""}vorhanden: ${devices.filter(d => d.kind === "videoinput").map(d => d.label || "ohne Namen").join(" / ")}`;
+  if (settings.ownLens || !main || !/dual|triple/i.test(label)) return devices;
   const before = settings.camera;
   stream.getTracks().forEach(t => t.stop());
   const open = id => navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 }, ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: "environment" } }) } });
@@ -327,7 +327,8 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
   }
   if (outcome.type !== "accepted" && lines.length >= 4 && !outcome.evidence.numbers.length && !outcome.matches.length) outcome.reason = cutOff;
   const best = outcome.matches[0], ok = outcome.type === "accepted";
-  if (training.active) { if (ok) setTimeout(learn, 0, best.card); else { outcomeStyle = "warn"; setStatus("Nicht erkannt. Karte kurz wegnehmen und neu hinlegen", "warn", 3); beep("low"); } return; }
+  // Beim Anlernen zählt das Bild. Auch eine unsicher gelesene Karte wird gespeichert, statt sie noch einmal zu verlangen.
+  if (training.active) { setTimeout(learn, 0, best?.card, ok); return; }
   outcomeStyle = ok ? "good" : "warn";
   items.unshift({
     id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, candidates: outcome.matches.map(m => m.card.id),
@@ -344,22 +345,22 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
 // MARK: Anlernen
 
 const training = new Training();
-/** Aktuelle Aufnahme mit sicher erkannten Kartenkanten. */
+/** Aktuelle Aufnahme der Karte. Sind die Kanten nicht klar, zählt der eingezeichnete Rahmen mit etwas Rand: lieber ein loser Ausschnitt als gar keiner. */
 function lookAtCard() {
-  const found = findCard(grab(smallContext, SMALL), guideIn(SMALL));
-  if (!found || found.support < 0.85) return null;
-  const { region } = view, width = Math.round(Math.min(1500, region.w)), f = width / SMALL;
-  return { image: grab(largeContext, width), quad: found.quad.map(p => p.map(v => v * f)) };
+  const guide = guideIn(SMALL), found = findCard(grab(smallContext, SMALL), guide), m = guide.w * 0.04;
+  const quad = found?.support >= 0.85 ? found.quad : corners({ x: guide.x - m, y: guide.y - m, w: guide.w + 2 * m, h: guide.h + 2 * m });
+  const width = Math.round(Math.min(1500, view.region.w)), f = width / SMALL;
+  return { image: grab(largeContext, width), quad: quad.map(p => p.map(v => v * f)) };
 }
-async function setTorch(on) { try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); return true; } catch { return false; } }
-async function learn(card) {
+async function learn(card, sure) {
   if (isManual) return;
   if (training.isFull) { setStatus("Genug Karten. Tippe oben und teile die Bilder", "good", 5); return; }
   isManual = true; outcomeStyle = "good"; setStatus("Karte liegen lassen …", "", 10);
   let ok = false;
-  try { ok = await training.capture(card.id, lookAtCard, stream.getVideoTracks()[0].getCapabilities?.().torch ? setTorch : null); } catch { /* wird unten gemeldet */ }
+  const light = $("torch").getAttribute("aria-pressed") === "true";
+  try { ok = await training.capture(card?.id ?? "unbekannt", lookAtCard, sure, `Licht ${light ? "an" : "aus"} | ${APP_VERSION.number} | ${stream.getVideoTracks()[0].label} | Zoom ${settings.zoom}`); } catch { /* wird unten gemeldet */ }
   isManual = false;
-  if (ok) { beep("high"); setStatus(`${card.name} gespeichert. Nächste Karte`, "good", 3); } else { beep("low"); setStatus("Kanten nicht klar zu sehen. Karte kurz wegnehmen und neu hinlegen", "warn", 4); }
+  if (ok) { beep("high"); setStatus(`${sure ? card.name : "Karte"} gespeichert. Nächste Karte`, "good", 3); } else { beep("low"); setStatus("Bild ließ sich nicht speichern. Karte neu hinlegen", "warn", 4); }
   showTraining();
 }
 function showTraining() {
@@ -376,7 +377,7 @@ $("train").onclick = $("training").onclick = () => {
 };
 $("trainDialog").onclose = () => {
   const v = $("trainDialog").returnValue;
-  if (v === "start") training.start($("trainFinish").value); else if (v === "stop") training.stop();
+  if (v === "start") { training.start($("trainFinish").value); if ($("torch").getAttribute("aria-pressed") === "true") $("torch").click(); } else if (v === "stop") training.stop();
   showTraining();
 };
 $("trainShare").onclick = async () => {
@@ -511,7 +512,7 @@ $("settings").onclick = () => { $("zoom").value = settings.zoom; $("sound").chec
 $("zoom").oninput = () => { settings.zoom = +$("zoom").value; showZoom(); saveSettings(); layout(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
-$("camera").onchange = () => { settings.camera = $("camera").value; settings.pickedLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
+$("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
 $("clear").onclick = () => { if (items.length && confirm(`${items.length} Scans aus der Liste löschen? Deine Sammlung bleibt erhalten.`)) { items = []; save(); render(); } };
 $("torch").onclick = async () => {
   const on = $("torch").getAttribute("aria-pressed") !== "true";

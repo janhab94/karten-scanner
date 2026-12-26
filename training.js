@@ -13,25 +13,21 @@ export class Training {
   get isFull() { return this.shots.length >= LIMIT; }
   counts() { const n = {}; for (const s of this.shots) n[s.finish] = (n[s.finish] ?? 0) + 1; return n; }
 
-  /** Vier Bilder der ausgerichteten Karte, die letzten zwei mit Licht, wenn das Gerät es erlaubt. Eins davon zusätzlich groß für Kanten und Ecken.
-   *  @param look liefert { image, quad } der aktuellen Kameraaufnahme oder null, wenn gerade keine Karte sicher zu sehen ist */
-  async capture(id, look, torch) {
+  /** Vier Bilder der Karte, eins davon zusätzlich groß. Ohne Licht: Der Lichtfleck der Lampe sieht auch auf normalen Karten wie Glanz aus.
+   *  @param look liefert { image, quad } der aktuellen Kameraaufnahme @param sure Karte sicher erkannt? @param note kurze Angabe zu Kamera und Fassung */
+  async capture(id, look, sure, note) {
     const sheet = canvas(4 * W, 2 * H + TOP), x = sheet.getContext("2d"), kind = this.active;
-    let lit = false, sharp = null;
+    let sharp = null;
     x.fillStyle = "#fff"; x.fillRect(0, 0, sheet.width, sheet.height);
-    try {
-      for (let i = 0; i < 4; i++) {
-        if (i === 2 && torch) { lit = await torch(true); await pause(450); } else if (i) await pause(220);
-        let shot = null;
-        for (let n = 0; n < 12 && !(shot = look()); n++) await pause(80);
-        if (!shot) return false;
-        if (i === 1) sharp = shot;
-        this.#put(x, shot, 2 * W + i % 2 * W, TOP + (i >> 1) * H, W, H);
-      }
-    } finally { if (lit) await torch(false); }
+    for (let i = 0; i < 4; i++) {
+      if (i) await pause(150);
+      const shot = look();
+      if (i === 1) sharp = shot;
+      this.#put(x, shot, 2 * W + i % 2 * W, TOP + (i >> 1) * H, W, H);
+    }
     this.#put(x, sharp, 0, TOP, 2 * W, 2 * H);
     x.fillStyle = "#000"; x.font = "26px sans-serif";
-    x.fillText(`${id} | ${FINISHES[kind.finish]} | Licht ${lit ? "Bild 3+4" : "nein"} | Breite ${Math.round(Math.hypot(sharp.quad[1][0] - sharp.quad[0][0], sharp.quad[1][1] - sharp.quad[0][1]))}`, 8, 29);
+    x.fillText(`${id}${sure ? "" : " (unsicher)"} | ${FINISHES[kind.finish]} | ${note}`, 8, 29);
     const blob = await new Promise(r => sheet.toBlob(r, "image/jpeg", 0.88));
     if (!blob) return false;
     this.shots.push({ id, ...kind, blob });
