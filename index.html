@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Karten-Scanner</title>
+<meta name="theme-color" content="#10141a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="robots" content="noindex">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<section id="stage" aria-label="Kamera">
+  <video id="video" playsinline muted autoplay></video>
+  <svg id="overlay" aria-hidden="true"><polygon id="outline"/><rect id="guide" rx="14"/></svg>
+  <div id="top"><span id="count"><b>0</b> Karten</span><span id="open"></span></div>
+  <div id="status" role="status">Wird vorbereitet …</div>
+  <div id="intro">
+    <h1>Karten-Scanner</h1>
+    <p>Leg eine Pokémon-Karte in den Rahmen. Sie wird von selbst erkannt.</p>
+    <ul><li>Einfarbiger Untergrund, der sich vom Kartenrand abhebt</li><li>Gutes Licht, keine Spiegelung</li><li>Karte ohne dicke Hülle</li></ul>
+    <button id="start" class="main" disabled>Kamera starten</button>
+    <progress id="progress" max="1" value="0"></progress>
+    <small id="loadinfo">Beim ersten Mal werden rund 50 MB geladen, am besten im WLAN. Alles bleibt auf deinem Gerät.</small>
+  </div>
+</section>
+<nav id="tools" hidden>
+  <button id="read">Jetzt lesen</button>
+  <button id="torch" hidden aria-pressed="false">Licht</button>
+  <button id="settings">Einstellungen</button>
+</nav>
+<main>
+  <header><h2>Ergebnisse</h2><button id="share" disabled>Protokoll teilen</button></header>
+  <p id="empty">Noch nichts gescannt. Tippe später bei jeder Karte auf <b>Richtig</b> oder <b>Falsch</b>, dann lässt sich die Erkennung verbessern.</p>
+  <ol id="list"></ol>
+</main>
+
+<dialog id="settingsDialog">
+  <form method="dialog">
+    <h2>Einstellungen</h2>
+    <label>Kamera<select id="camera"></select></label>
+    <label>Zoom <output id="zoomText"></output><input id="zoom" type="range" min="1" max="4" step="0.1"></label>
+    <p class="hint">Wird die Karte aus der Nähe unscharf, halte das iPhone weiter weg und stelle den Zoom höher.</p>
+    <label class="row">Töne <input id="sound" type="checkbox"></label>
+    <button type="button" id="clear" class="danger">Alle Ergebnisse löschen</button>
+    <button class="main">Fertig</button>
+  </form>
+</dialog>
+<dialog id="pick">
+  <form method="dialog">
+    <h2>Welche Karte ist es?</h2>
+    <input id="search" type="search" placeholder="Name und Nummer, z. B. Glurak 4" autocomplete="off" enterkeyhint="search">
+    <ul id="options"></ul>
+    <button value="none">Nicht dabei</button>
+    <button class="main" value="cancel">Abbrechen</button>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>
