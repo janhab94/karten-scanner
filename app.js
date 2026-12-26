@@ -100,18 +100,20 @@ async function prepare() {
 
 // MARK: Kamera
 
-let stream, wakeLock, audio;
+let stream, wakeLock, audio, lensNote = "";
 
 /** Dual- und Triple-Kameras wechseln beim iPhone selbst das Objektiv, dabei springt das Bild. Deshalb das einzelne Hauptobjektiv nehmen,
  *  solange niemand in den Einstellungen etwas anderes gewählt hat. Es braucht mehr Abstand zum Scharfstellen, daher der größere Zoom. */
 async function fixedLens() {
   const devices = await navigator.mediaDevices.enumerateDevices(), label = stream.getVideoTracks()[0].label;
-  const main = devices.find(d => d.kind === "videoinput" && /^(Rückseitige Kamera|Back Camera)$/i.test(d.label.trim()));
+  // Der Name des Hauptobjektivs ist je nach iOS-Fassung verschieden, deshalb nach Ausschluss suchen.
+  const single = devices.filter(d => d.kind === "videoinput" && /rück|back|rear|haupt/i.test(d.label) && !/dual|triple|ultra|tele|front|vorder|true|desk|schreibtisch/i.test(d.label)), main = single[0];
+  lensNote = `${settings.pickedLens ? "von Hand gewählt, " : ""}vorhanden: ${devices.filter(d => d.kind === "videoinput").map(d => d.label || "ohne Namen").join(" / ")}`;
   if (settings.pickedLens || !main || !/dual|triple/i.test(label)) return devices;
   const before = settings.camera;
   stream.getTracks().forEach(t => t.stop());
   const open = id => navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 }, ...(id ? { deviceId: { exact: id } } : { facingMode: { ideal: "environment" } }) } });
-  try { stream = await open(main.deviceId); } catch { stream = await open(before); return devices; }
+  try { stream = await open(main.deviceId); } catch (error) { lensNote += `, Hauptobjektiv nicht nutzbar: ${error.name}`; stream = await open(before); return devices; }
   settings.camera = main.deviceId;
   if (!settings.lensZoom) { settings.lensZoom = true; settings.zoom = Math.max(settings.zoom, 2.2); }
   saveSettings();
@@ -487,7 +489,7 @@ function choose(item) {
 
 function report() {
   const n = v => items.filter(v).length;
-  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`,
+  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Objektive: ${lensNote || "–"}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
     `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");

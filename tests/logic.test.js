@@ -200,3 +200,11 @@ test("Sammlung: Sicherung und Tagesstände", () => {
   assert.deepEqual(facts({ ...common, rarity: "Double rare", category: "Trainer" }).slice(0, 3), [["Seltenheit", "Doppelselten"], ["Ausführungen", "Normal\nReverse Holo"], ["Kartenart", "Trainer"]]);
   assert.equal(variants({ variants: { holo: true, normal: false } })[0].name, "Holo");
 });
+
+const { shineOf, describeShine } = await import("../lib/foil.js");
+test("Glanz: Bereich und Muster je Ausführung", () => {
+  const info = { category: "Pokémon", rarity: "Selten" }, look = (i, v) => Object.values(shineOf(i, v)).join("/");
+  assert.deepEqual([look(info, { type: "normal" }), look(info, { type: "holo" }), look(info, { type: "reverse", foil: "Pokéball" }), look(info, { type: "reverse", foil: "Meisterball" }), look({ ...info, rarity: "Selten, besondere Illustration" }, { type: "holo" }), look({ category: "Trainer", rarity: "Hyperselten" }, { type: "holo", foil: "Gold" }), look(info, undefined)],
+    ["/", "bild/", "rahmen/pokeball", "rahmen/meisterball", "ganz/", "ganz/gold", "/"]);
+  assert.match(describeShine(shineOf(info, { type: "holo", foil: "Neu" }), "Neu"), /Nur das Bild.*Muster: Neu/);
+});

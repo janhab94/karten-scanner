@@ -1,6 +1,7 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
 import { Collection, CONDITIONS, facts, priceOf, rarityOf, valueOf, variants } from "./lib/collection.js";
+import { describeShine, shineOf } from "./lib/foil.js";
 import { key } from "./lib/text.js";
 
 const $ = id => document.getElementById(id);
@@ -70,6 +71,12 @@ export class CollectionView {
     const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry);
     return { entry, card, info, price, options: variants(info), open: !entry.variant && variants(info).length > 1 };
   }
+  /** Bild mit nachgestelltem Glanz der Ausführung. */
+  shiny(entry, info, variant, large = false) {
+    const box = element("div", { className: "foil" }, this.picture(entry, info, large)), { area, pattern } = shineOf(info, variant);
+    if (area) box.append(element("i", { className: `shine ${area} ${pattern}` }));
+    return box;
+  }
   picture(entry, info, large = false) {
     const own = entry.photo ?? this.photoOf(entry.card), name = this.card(entry.card).name;
     const fallback = () => own ? element("img", { src: own, alt: name }) : element("div", { className: "nopicture", textContent: name });
@@ -106,7 +113,7 @@ export class CollectionView {
       const variant = this.variantName(r), price = `${r.price.value != null && !r.price.exact ? "ab " : ""}${r.price.value == null ? "kein Preis" : euro(r.price.value)}`, state = [r.entry.count, variant, price, r.info?.image, r.card.name].join("|");
       const before = old.get(r.entry.id);
       if (before?.dataset.state === state) return before;
-      const li = element("li", {}, element("button", { type: "button", onclick: () => this.show1(r.entry.id) }, this.picture(r.entry, r.info), r.entry.count > 1 ? element("span", { className: "times", textContent: `×${r.entry.count}` }) : null,
+      const li = element("li", {}, element("button", { type: "button", onclick: () => this.show1(r.entry.id) }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), r.entry.count > 1 ? element("span", { className: "times", textContent: `×${r.entry.count}` }) : null,
         element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), variant ? element("small", { className: r.open ? "open" : "", textContent: variant }) : null));
       li.dataset.id = r.entry.id; li.dataset.state = state;
       return li;
@@ -140,7 +147,7 @@ export class CollectionView {
       if (entry.count === 1 && !confirm(`${card.name} aus der Sammlung entfernen?`)) return;
       this.collection.setCount(entry.id, entry.count - 1); this.save(); this.renderDetail();
     } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.setCount(entry.id, entry.count + 1); this.save(); this.renderDetail(); } }));
-    const parts = [element("div", { className: "large" }, this.picture(entry, info, true)), element("h2", { textContent: card.name }),
+    const parts = [element("div", { className: "large" }, this.shiny(entry, info, options.find(v => v.id === entry.variant), true)), element("h2", { textContent: card.name }),
       element("p", { className: "sub", textContent: [card.set.name, card.set.id !== "energie" && `${card.local}${card.set.official ? `/${card.set.official}` : ""}`].filter(Boolean).join(" · ") })];
     const badges = [rarityOf(info), this.variantName(r)].filter(Boolean);
     if (badges.length) parts.push(element("p", { className: "badges" }, ...badges.map(t => element("span", { textContent: t, className: t === "Ausführung offen" ? "open" : "" }))));
@@ -163,6 +170,9 @@ export class CollectionView {
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", {}, ...mine));
     if (r.price.value != null) parts.push(element("p", { className: "hint", textContent: "Der Preis gilt für alle Zustände und Sprachen zusammen. Cardmarket gibt ihn nicht getrennt heraus." }));
 
+    if (options.length) parts.push(element("h3", { textContent: "So sehen die Ausführungen aus" }), element("div", { className: "looks" }, ...options.map(v => element("figure", {}, this.shiny(entry, info, v), element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("p", { textContent: describeShine(shineOf(info, v), v.foil) }))))),
+      element("p", { className: "hint", textContent: "Der Glanz ist nachgestellt, das sind keine Fotos der Ausführungen. Echter Glanz sieht je nach Licht anders aus." }));
+
     if (price) {
       const rows = [["Günstigstes Angebot", price.low], ["Durchschnitt 1 Tag", price.avg1], ["Durchschnitt 7 Tage", price.avg7], ["Durchschnitt 30 Tage", price.avg30]].filter(([, v]) => v != null).map(([k, v]) => line(k, euro(v)));
       if (price.us != null) rows.push(line("US-Markt (TCGplayer)", price.us.toLocaleString("de-DE", { style: "currency", currency: "USD" })));
@@ -178,7 +188,7 @@ export class CollectionView {
     parts.push(element("p", { className: "hint", textContent: `Hinzugefügt am ${new Date(entry.added).toLocaleDateString("de-DE")}. Kartendaten und Preise: TCGdex.` }));
 
     // Bild nicht neu laden, wenn sich nur Angaben ändern.
-    const body = $("detailBody"), before = body.querySelector(".large"), image = `${entry.card}|${info?.image}`;
+    const body = $("detailBody"), before = body.querySelector(".large"), image = `${entry.card}|${info?.image}|${entry.variant}`;
     if (before && body.dataset.image === image) parts[0] = before;
     body.dataset.image = image; body.replaceChildren(...parts);
   }
