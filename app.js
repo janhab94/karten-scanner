@@ -3,6 +3,7 @@ import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
+import { FINISHES, Training, WEAR } from "./training.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
@@ -324,6 +325,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
   }
   if (outcome.type !== "accepted" && lines.length >= 4 && !outcome.evidence.numbers.length && !outcome.matches.length) outcome.reason = cutOff;
   const best = outcome.matches[0], ok = outcome.type === "accepted";
+  if (training.active) { if (ok) setTimeout(learn, 0, best.card); else { outcomeStyle = "warn"; setStatus("Nicht erkannt. Karte kurz wegnehmen und neu hinlegen", "warn", 3); beep("low"); } return; }
   outcomeStyle = ok ? "good" : "warn";
   items.unshift({
     id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, candidates: outcome.matches.map(m => m.card.id),
@@ -336,6 +338,52 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
   setStatus(ok ? `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   beep(ok ? (outcome.repeats ? "double" : "high") : "low");
 }
+
+// MARK: Anlernen
+
+const training = new Training();
+/** Aktuelle Aufnahme mit sicher erkannten Kartenkanten. */
+function lookAtCard() {
+  const found = findCard(grab(smallContext, SMALL), guideIn(SMALL));
+  if (!found || found.support < 0.85) return null;
+  const { region } = view, width = Math.round(Math.min(1500, region.w)), f = width / SMALL;
+  return { image: grab(largeContext, width), quad: found.quad.map(p => p.map(v => v * f)) };
+}
+async function setTorch(on) { try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); return true; } catch { return false; } }
+async function learn(card) {
+  if (isManual) return;
+  if (training.isFull) { setStatus("Genug Karten. Tippe oben und teile die Bilder", "good", 5); return; }
+  isManual = true; outcomeStyle = "good"; setStatus("Karte liegen lassen …", "", 10);
+  let ok = false;
+  try { ok = await training.capture(card.id, lookAtCard, stream.getVideoTracks()[0].getCapabilities?.().torch ? setTorch : null); } catch { /* wird unten gemeldet */ }
+  isManual = false;
+  if (ok) { beep("high"); setStatus(`${card.name} gespeichert. Nächste Karte`, "good", 3); } else { beep("low"); setStatus("Kanten nicht klar zu sehen. Karte kurz wegnehmen und neu hinlegen", "warn", 4); }
+  showTraining();
+}
+function showTraining() {
+  const a = training.active;
+  $("training").hidden = !a;
+  if (a) $("training").textContent = `Anlernen: ${FINISHES[a.finish]}, ${WEAR[a.wear]} · ${training.counts()[a.finish] ?? 0}`;
+}
+$("train").onclick = $("training").onclick = () => {
+  if ($("settingsDialog").open) $("settingsDialog").close();
+  const n = training.counts();
+  $("trainCount").textContent = `Bisher gesammelt: ${Object.entries(FINISHES).map(([k, t]) => `${n[k] ?? 0} ${t}`).join(", ")}. Die Bilder gehen beim Neuladen der Seite verloren.`;
+  $("trainShare").hidden = !training.shots.length; $("trainShare").textContent = `${training.shots.length} Bilder teilen`;
+  $("trainDialog").returnValue = ""; $("trainDialog").showModal();
+};
+$("trainDialog").onclose = () => {
+  const v = $("trainDialog").returnValue;
+  if (v === "start") training.start($("trainFinish").value, $("trainWear").value); else if (v === "stop") training.stop();
+  showTraining();
+};
+$("trainShare").onclick = async () => {
+  try {
+    const trainFiles = training.files();
+    if (navigator.canShare?.({ files: trainFiles })) await navigator.share({ files: trainFiles });
+    else for (const f of trainFiles) { const url = URL.createObjectURL(f); element("a", { href: url, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(url), 10000); await new Promise(r => setTimeout(r, 200)); }
+  } catch (error) { if (error.name !== "AbortError") $("trainCount").textContent = `Teilen nicht möglich: ${error.message}`; }
+};
 
 /** Hält die Sammlung passend zur Scan-Liste: genau ein Exemplar je Scan, auch nach einer Korrektur. */
 function book(item) {

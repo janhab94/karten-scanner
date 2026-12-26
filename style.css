@@ -19,6 +19,7 @@ button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 #top span:not(:empty), #status { background: #10141ad9; border-radius: 99px; padding: 6px 14px; font-size: 15px; }
 #top b { font-size: 18px; } #open { color: var(--warn); }
 #update { position: absolute; top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 1; border-radius: 99px; background: var(--accent); border-color: var(--accent); color: #221a00; font-weight: 650; white-space: nowrap; }
+#training { position: absolute; top: calc(54px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); border-radius: 99px; background: #10141ae6; border-color: var(--accent); color: var(--accent); white-space: nowrap; }
 #version { color: var(--dim); text-align: center; }
 #status { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); max-width: calc(100% - 24px); width: max-content; text-align: center; border-radius: 16px; font-weight: 600; }
 #status.good { background: #123c27; color: #b9f5d4; } #status.warn { background: #46300c; color: #ffe0b0; }
