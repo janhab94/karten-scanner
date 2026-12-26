@@ -3,7 +3,7 @@ import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { parse } from "./lib/text.js";
-import { ASPECT, findCard, findSmallerCards, fingerprint } from "./lib/vision.js";
+import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
 const $ = id => document.getElementById(id), video = $("video");
 const languages = { de: "Deutsch", en: "Englisch", fr: "Französisch", it: "Italienisch", es: "Spanisch", "es-mx": "Spanisch", pt: "Portugiesisch", ja: "Japanisch", ko: "Koreanisch", "zh-tw": "Chinesisch", "zh-cn": "Chinesisch", nl: "Niederländisch", pl: "Polnisch", ru: "Russisch" };
@@ -48,7 +48,7 @@ function startWorker(count) {
 function read(shot) {
   return new Promise((resolve, reject) => {
     const id = nextID++;
-    waiting.set(id, { resolve, reject });
+    waiting.set(id, { resolve: r => resolve({ ...r, size: r.size / shot.scale }), reject });
     worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose }, [shot.image.data.buffer]);
   });
 }
@@ -186,19 +186,14 @@ addEventListener("resize", layout); video.addEventListener("resize", layout);
 
 const canvas = (w = 1, h = 1) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 const smallContext = canvas().getContext("2d", { willReadFrequently: true }), largeContext = canvas().getContext("2d", { willReadFrequently: true });
-function grab(context, width) {
-  const { region } = view, w = Math.round(width), h = Math.round(width * region.h / region.w), c = context.canvas;
+function grab(context, width, region = view.region) {
+  const w = Math.round(width), h = Math.round(width * region.h / region.w), c = context.canvas;
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
   context.drawImage(video, region.x, region.y, region.w, region.h, 0, 0, w, h);
   return context.getImageData(0, 0, w, h);
 }
 const SMALL = 300;
 const guideIn = width => { const s = width / (view.guide.w + 2 * view.m); return { x: view.m * s, y: view.m * s, w: view.guide.w * s, h: view.guide.h * s }; };
-function takeShot(quad) {
-  const width = Math.min(1500, view.region.w), f = width / SMALL;
-  return { image: grab(largeContext, width), quad: quad.map(p => p.map(v => v * f)) };
-}
-
 function draw(quad, style = "") {
   const s = (view.guide.w + 2 * view.m) / SMALL;
   $("outline").setAttribute("points", quad ? quad.map(([x, y]) => `${view.guide.x - view.m + x * s},${view.guide.y - view.m + y * s}`).join(" ") : "");
@@ -209,14 +204,32 @@ function draw(quad, style = "") {
 
 const MOVING = 8;
 const corners = r => [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
-/** Mit klarer Kante zuerst genau lesen. Ohne Kante oder wenn das nicht reicht, abwechselnd nach dem Text im ganzen Rahmen richten. */
+/** Fast das ganze Kamerabild rund um den Rahmen, auch was auf dem Bildschirm nicht zu sehen ist. */
+function wideRegion() {
+  const { region: r, vw, vh, k, guide } = view, w = Math.min(vw, guide.w / k * 2.4), h = Math.min(vh, guide.h / k * 2.4), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
+  return { x: Math.min(Math.max(cx - w / 2, 0), vw - w), y: Math.min(Math.max(cy - h / 2, 0), vh - h), w, h };
+}
+/** Stellt eine Aufnahme zusammen: das Bild und alle Stellen, an denen die Karte liegen könnte. Der Hintergrundprozess wählt die,
+ *  die einer Katalogkarte am ähnlichsten sieht. Jede zweite Aufnahme richtet sich stattdessen nach dem Text. */
 function shotFor(found, attempt) {
-  // Größere Hüllen haben selbst eine klare Kante; ab der zweiten Aufnahme wird deshalb auch weiter innen gesucht.
-  const g = guideIn(SMALL), m = g.w * 0.08, smaller = found && attempt === 0 ? [] : findSmallerCards(grab(smallContext, SMALL), g);
-  const places = [found, ...smaller].filter(Boolean).map(c => c.quad), exact = found ?? smaller[0];
-  const shot = exact && attempt % 2 === 0 ? takeShot(exact.quad) : { ...takeShot(corners({ x: g.x - m, y: g.y - m, w: g.w + 2 * m, h: g.h + 2 * m })), loose: true };
-  const f = shot.image.width / SMALL;
-  return { ...shot, places: (places.length ? places : [corners(g)]).map(q => q.map(p => p.map(v => v * f))) };
+  const { region, k, guide } = view, px = SMALL / region.w, toCamera = quad => quad.map(([x, y]) => [region.x + x / px, region.y + y / px]);
+  const places = found ? [toCamera(found.quad)] : [];
+  let wide = null;
+  if (!found || attempt > 0 || found.support < 0.88) { // unklare Kante: vielleicht nur eine Linie im Inneren einer zu nahen Karte
+    wide = wideRegion();
+    for (const c of findSmallerCards(grab(smallContext, SMALL), guideIn(SMALL))) places.push(toCamera(c.quad));
+    const f = 420 / wide.w, w = guide.w / k * f, h = guide.h / k * f, x = (region.x + region.w / 2 - wide.x) * f - w / 2, y = (region.y + region.h / 2 - wide.y) * f - h / 2;
+    for (const c of findLargerCards(grab(smallContext, 420, wide), { x, y, w, h })) places.push(c.quad.map(([x, y]) => [wide.x + x / f, wide.y + y / f]));
+  }
+  const loose = !places.length || attempt % 2 === 1, everything = loose && wide && (places.length ? attempt % 4 === 3 : attempt % 2 === 1);
+  const g = { x: region.x + view.m / k, y: region.y + view.m / k, w: guide.w / k, h: guide.h / k }, m = g.w * 0.08;
+  const area = everything ? corners(wide) : corners({ x: g.x - m, y: g.y - m, w: g.w + 2 * m, h: g.h + 2 * m });
+  if (!places.length) places.push(corners(g));
+  // Nur so viel Bild übertragen, wie gebraucht wird.
+  const used = [...places, ...(loose ? [area] : [])].flat(), x0 = Math.max(0, Math.floor(Math.min(...used.map(p => p[0])) - 8)), y0 = Math.max(0, Math.floor(Math.min(...used.map(p => p[1])) - 8));
+  const cut = { x: x0, y: y0, w: Math.min(view.vw, Math.max(...used.map(p => p[0])) + 8) - x0, h: Math.min(view.vh, Math.max(...used.map(p => p[1])) + 8) - y0 };
+  const width = Math.round(Math.min(1800, cut.w)), f = width / cut.w, local = quad => quad.map(([x, y]) => [(x - cut.x) * f, (y - cut.y) * f]);
+  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, scale: f };
 }
 
 let lastCells = null, lastHash = [0, 0], outcomeStyle = "", isManual = false, statusUntil = 0;
@@ -247,6 +260,7 @@ function loop() {
 }
 
 const evidenceOf = ({ lines, looks, types }) => ({ ...parse(lines), looks, types });
+const cutOff = "Karte nicht ganz im Bild. Etwas weiter weg halten";
 
 /** Unterscheidet eine Karte von Muster oder Schrift auf dem Untergrund. */
 function looksLikeCard(e) {
@@ -259,22 +273,23 @@ async function recognize(shot, hasEdges) {
   if (engine.phase === "reading" && !started) started = performance.now();
   try {
     const result = await read(shot), evidence = evidenceOf(result);
-    if (!hasEdges && !looksLikeCard(evidence) && engine.attempts === 0) { engine.markEmpty(); return; }
+    if (!hasEdges && !looksLikeCard(evidence) && engine.attempts >= 2) { engine.markEmpty(); return; }
     const outcome = engine.finishedReading(evidence);
     if (outcome) { conclude(outcome, result, performance.now() - started); started = 0; }
   } catch (error) { engine.abortReading(); setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
 }
 
-function conclude(outcome, { lines, thumb, ms, loose }, total) {
+function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
   if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
     outcomeStyle = "warn"; setStatus("Kein Text lesbar. Näher ran, mehr Licht oder Zoom ändern", "warn", 4); beep("low"); return;
   }
+  if (outcome.type !== "accepted" && lines.length >= 4 && !outcome.evidence.numbers.length && !outcome.matches.length) outcome.reason = cutOff;
   const best = outcome.matches[0], ok = outcome.type === "accepted";
   outcomeStyle = ok ? "good" : "warn";
   items.unshift({
     id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, candidates: outcome.matches.map(m => m.card.id),
-    reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
+    reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, size: Math.round(size / (view.guide.w / view.k) * 100), attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k),
   });
@@ -368,10 +383,10 @@ function choose(item) {
 
 function report() {
   const n = v => items.filter(v).length;
-  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}`,
+  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
-    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
+    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
 }
 $("share").onclick = async () => {
   const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" });

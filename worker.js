@@ -33,6 +33,12 @@ function shrink({ data, width, height }, target) {
   return { data: out, width: w, height: h };
 }
 
+function compare(image, places) {
+  const small = shrink(image, 330), f = small.width / image.width, scaled = places.map(q => q.map(p => p.map(v => v * f)));
+  const { scores, place } = looks.locate(small, scaled);
+  return { scores, place, types: looks.energies(small, scaled[place]) };
+}
+
 async function init({ threads, sizes }) {
   ort.env.wasm.wasmPaths = new URL("./vendor/", import.meta.url).href;
   ort.env.wasm.numThreads = threads;
@@ -49,10 +55,9 @@ onmessage = async ({ data }) => {
   try {
     if (data.type === "init") { await init(data); postMessage({ type: "ready" }); return; }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
-    // Ohne sichere Kante mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
-    const small = shrink(image, 330), f = small.width / image.width, places = data.places.map(q => q.map(p => p.map(v => v * f)));
-    const { scores, place } = looks.locate(small, places), types = looks.energies(small, places[place]);
-    const lines = await (data.loose ? reader.readLoose(image, data.quad) : reader.read(image, data.quad)), thumb = warp(image, homography(data.places[place]), [0, 0, 1, 1], 189, 264);
-    postMessage({ type: "lines", id: data.id, lines, looks: scores, types, loose: !!data.loose, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    // Mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
+    const { scores, place, types } = compare(image, data.places), quad = data.places[place];
+    const lines = await (data.loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
+    postMessage({ type: "lines", id: data.id, lines, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!data.loose, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };
