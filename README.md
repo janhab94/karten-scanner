@@ -12,7 +12,9 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `worker.js`, `lib/ocr.js` | Texterkennung im Hintergrund |
 | `lib/vision.js` | Kartenkanten finden, entzerren |
 | `lib/text.js`, `lib/matcher.js`, `lib/engine.js` | Text auswerten, Karte zuordnen, Massenscan |
-| `sw.js` | Offline-Speicher, mehrere Rechenkerne. **Bei jeder Änderung `VERSION` erhöhen**, bei neuen Modellen auch `BIG` |
+| `sw.js` | Offline-Speicher, mehrere Rechenkerne. Liest die Nummer aus `version.js`; bei neuen Modellen zusätzlich `BIG` erhöhen |
+| `version.js` | **Versionsnummer, bei jeder Änderung erhöhen.** Steht in den Einstellungen und im Protokoll |
+| `lib/looks.js`, `data/looks.bin` | Bildvergleich der ganzen Karte mit rund 29.000 Katalogbildern (je 64 Zahlen, gebaut mit `tools/build-looks.py` aus den Vorschaubildern von TCGdex) und Symbol der Basis-Energien |
 | `tools/export-catalog.py` | Kartenkatalog neu erzeugen |
 
 Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kamera braucht HTTPS oder localhost).

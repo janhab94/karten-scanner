@@ -18,14 +18,15 @@
   <video id="video" playsinline muted autoplay></video>
   <svg id="overlay" aria-hidden="true"><polygon id="outline"/><rect id="guide" rx="14"/></svg>
   <div id="top"><span id="count"><b>0</b> Karten</span><span id="open"></span></div>
+  <button id="update" type="button" hidden>Neue Version da – hier tippen</button>
   <div id="status" role="status">Wird vorbereitet …</div>
   <div id="intro">
     <h1>Karten-Scanner</h1>
     <p>Leg eine Pokémon-Karte in den Rahmen. Sie wird von selbst erkannt.</p>
-    <ul><li>Einfarbiger Untergrund, der sich vom Kartenrand abhebt</li><li>Gutes Licht, keine Spiegelung</li><li>Karte ohne dicke Hülle</li></ul>
+    <ul><li>Einfarbiger Untergrund, der sich vom Kartenrand abhebt</li><li>Gutes Licht, keine Spiegelung</li><li>Hüllen sind in Ordnung, solange nichts spiegelt</li></ul>
     <button id="start" class="main" disabled>Kamera starten</button>
     <progress id="progress" max="1" value="0"></progress>
-    <small id="loadinfo">Beim ersten Mal werden rund 50 MB geladen, am besten im WLAN. Alles bleibt auf deinem Gerät.</small>
+    <small id="loadinfo">Beim ersten Mal werden rund 52 MB geladen, am besten im WLAN. Alles bleibt auf deinem Gerät.</small>
   </div>
 </section>
 <nav id="tools" hidden>
@@ -49,6 +50,7 @@
     <label class="row">Töne <input id="sound" type="checkbox"></label>
     <button type="button" id="clear" class="danger">Alle Ergebnisse löschen</button>
     <button class="main">Fertig</button>
+    <small id="version"></small>
   </form>
 </dialog>
 <dialog id="pick">
@@ -60,6 +62,7 @@
     <button class="main" value="cancel">Abbrechen</button>
   </form>
 </dialog>
+<script src="version.js"></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

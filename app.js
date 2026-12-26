@@ -1,7 +1,9 @@
+/* global APP_VERSION: aus version.js */
+import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
-import { ScanEngine } from "./lib/engine.js";
+import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { parse } from "./lib/text.js";
-import { ASPECT, findCard, fingerprint } from "./lib/vision.js";
+import { ASPECT, findCard, findSmallerCards, fingerprint } from "./lib/vision.js";
 
 const $ = id => document.getElementById(id), video = $("video");
 const languages = { de: "Deutsch", en: "Englisch", fr: "Französisch", it: "Italienisch", es: "Spanisch", "es-mx": "Spanisch", pt: "Portugiesisch", ja: "Japanisch", ko: "Koreanisch", "zh-tw": "Chinesisch", "zh-cn": "Chinesisch", nl: "Niederländisch", pl: "Polnisch", ru: "Russisch" };
@@ -47,7 +49,7 @@ function read(shot) {
   return new Promise((resolve, reject) => {
     const id = nextID++;
     waiting.set(id, { resolve, reject });
-    worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad }, [shot.image.data.buffer]);
+    worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose }, [shot.image.data.buffer]);
   });
 }
 
@@ -68,7 +70,7 @@ async function prepare() {
   if ("serviceWorker" in navigator) {
     try {
       // Neue Fassung sofort zeigen, solange noch nicht gescannt wird.
-      if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { if (!stream) location.reload(); });
+      if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener("controllerchange", () => { if (!stream) location.reload(); else $("update").hidden = false; });
       await navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" });
       await navigator.serviceWorker.ready;
       // Einmal neu laden, damit die Seite offline läuft und mehrere Rechenkerne nutzen darf.
@@ -81,6 +83,7 @@ async function prepare() {
     const start = window.crossOriginIsolated && wanted > 1 ? startWorker(wanted).catch(() => { worker.terminate(); return startWorker(1); }) : startWorker(1);
     const [data] = await Promise.all([catalog, start]);
     matcher = new Matcher(data);
+    matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
     engine = new ScanEngine(matcher);
     isReady = true;
     navigator.storage?.persist?.();
@@ -137,6 +140,9 @@ document.addEventListener("visibilitychange", () => {
   restartCamera();
 });
 addEventListener("pageshow", e => { if (e.persisted && stream) restartCamera(); });
+
+$("version").textContent = `Version ${APP_VERSION.number} vom ${APP_VERSION.date}`;
+$("update").onclick = () => location.reload();
 
 let restarting = false, lastFrame = 0, lastTime = -1, failures = 0;
 /** Nach Rückkehr aus einer anderen App oder wenn kein Bild mehr kommt. Klappt es nicht, hilft ein Fingertipp auf den Knopf. */
@@ -201,7 +207,19 @@ function draw(quad, style = "") {
 
 // MARK: Ablauf
 
-let outcomeStyle = "", isManual = false, statusUntil = 0;
+const MOVING = 8;
+const corners = r => [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+/** Mit klarer Kante zuerst genau lesen. Ohne Kante oder wenn das nicht reicht, abwechselnd nach dem Text im ganzen Rahmen richten. */
+function shotFor(found, attempt) {
+  // Größere Hüllen haben selbst eine klare Kante; ab der zweiten Aufnahme wird deshalb auch weiter innen gesucht.
+  const g = guideIn(SMALL), m = g.w * 0.08, smaller = found && attempt === 0 ? [] : findSmallerCards(grab(smallContext, SMALL), g);
+  const places = [found, ...smaller].filter(Boolean).map(c => c.quad), exact = found ?? smaller[0];
+  const shot = exact && attempt % 2 === 0 ? takeShot(exact.quad) : { ...takeShot(corners({ x: g.x - m, y: g.y - m, w: g.w + 2 * m, h: g.h + 2 * m })), loose: true };
+  const f = shot.image.width / SMALL;
+  return { ...shot, places: (places.length ? places : [corners(g)]).map(q => q.map(p => p.map(v => v * f))) };
+}
+
+let lastCells = null, lastHash = [0, 0], outcomeStyle = "", isManual = false, statusUntil = 0;
 function setStatus(text, style = "", seconds = 0) { $("status").textContent = text; $("status").className = style; statusUntil = performance.now() + seconds * 1000; }
 
 function loop() {
@@ -210,35 +228,44 @@ function loop() {
   watchWorker();
   if (!watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
   if (!view || view.vw !== video.videoWidth) { layout(); if (!view) return; }
-  const small = grab(smallContext, SMALL), found = findCard(small, guideIn(SMALL));
-  let card = null;
-  if (found) {
-    const { hash, contrast } = fingerprint(small, found.quad), q = found.quad, area = Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) * Math.hypot(q[3][0] - q[0][0], q[3][1] - q[0][1]);
-    // Leerer Kartenständer: Rechteck ohne Inhalt.
-    if (contrast > 7) card = { x: q.reduce((s, p) => s + p[0], 0) / 4 / SMALL, y: q.reduce((s, p) => s + p[1], 0) / 4 / SMALL, area: area / SMALL ** 2, hash };
-  }
+  const small = grab(smallContext, SMALL), guide = guideIn(SMALL), found = findCard(small, guide);
+  // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
+  const { hash, cells, contrast } = fingerprint(small, corners(guide)), change = lastCells ? cells.reduce((s, v, n) => s + Math.abs(v - lastCells[n]), 0) / cells.length : 255;
+  lastCells = cells;
+  const card = contrast > 9 || (found && contrast > 5) ? { x: 0.5, y: 0.5, area: 1, hash, moving: change > MOVING } : null;
   const before = engine.phase, shouldRead = engine.observe(performance.now() / 1000, card);
   if (before === "reading" && engine.phase === "searching") { setStatus("Zu früh entfernt – nicht gezählt. Bitte noch einmal", "warn", 3); beep("low"); }
   if (engine.phase !== "waiting") outcomeStyle = "";
   if (engine.phase !== "reading") started = 0;
-  draw(card && found.quad, outcomeStyle);
-  if (shouldRead) recognize(takeShot(found.quad));
+  if (engine.phase !== "empty") draw(card && found?.quad, outcomeStyle); else draw(null);
+  if (shouldRead) isManual ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
+  lastHash = hash;
   if (performance.now() > statusUntil && !isManual) {
-    const text = { searching: "Karte in den Rahmen legen", settling: "Ruhig halten …", reading: "Lese …", waiting: "Nächste Karte auflegen" }[engine.phase];
+    const text = { searching: "Karte in den Rahmen legen", settling: "Ruhig halten …", reading: "Lese …", waiting: "Nächste Karte auflegen", empty: "Karte in den Rahmen legen" }[engine.phase];
     if ($("status").textContent !== text) setStatus(text);
   }
 }
 
+const evidenceOf = ({ lines, looks, types }) => ({ ...parse(lines), looks, types });
+
+/** Unterscheidet eine Karte von Muster oder Schrift auf dem Untergrund. */
+function looksLikeCard(e) {
+  if (e.numbers.length || e.energy || e.hp || matcher.looks.top(e.looks, 1)[0].score > 0.8) return true;
+  return e.names.length > 0 && matcher.recognize(e).matches.some(m => m.nameSimilarity >= 0.8);
+}
+
 let started = 0;
-async function recognize(shot) {
+async function recognize(shot, hasEdges) {
   if (engine.phase === "reading" && !started) started = performance.now();
   try {
-    const result = await read(shot), outcome = engine.finishedReading(parse(result.lines));
+    const result = await read(shot), evidence = evidenceOf(result);
+    if (!hasEdges && !looksLikeCard(evidence) && engine.attempts === 0) { engine.markEmpty(); return; }
+    const outcome = engine.finishedReading(evidence);
     if (outcome) { conclude(outcome, result, performance.now() - started); started = 0; }
   } catch (error) { engine.abortReading(); setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
 }
 
-function conclude(outcome, { lines, thumb, ms }, total) {
+function conclude(outcome, { lines, thumb, ms, loose }, total) {
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
   if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
     outcomeStyle = "warn"; setStatus("Kein Text lesbar. Näher ran, mehr Licht oder Zoom ändern", "warn", 4); beep("low"); return;
@@ -247,7 +274,8 @@ function conclude(outcome, { lines, thumb, ms }, total) {
   outcomeStyle = ok ? "good" : "warn";
   items.unshift({
     id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, candidates: outcome.matches.map(m => m.card.id),
-    reason: ok ? null : outcome.reason, verdict: null, attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
+    reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
+    looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k),
   });
   save(); render();
@@ -262,15 +290,22 @@ function thumbnail(buffer) {
   return small.toDataURL("image/jpeg", 0.65);
 }
 
-/** Ohne gefundene Kanten: Rahmen selbst als Kartenlage verwenden. */
+/** Liest sofort, auch wenn die Seite von selbst keine Karte bemerkt. Bis zu vier Aufnahmen. */
 $("read").onclick = async () => {
-  if (!view || isManual) return;
-  isManual = true; setStatus("Lese …");
-  const start = performance.now(), g = guideIn(SMALL), found = findCard(grab(smallContext, SMALL), g);
+  if (!view || isManual || !isReady) return;
+  isManual = true; setStatus("Lese …", "", 10);
+  const start = performance.now(), all = new Accumulator();
   try {
-    const result = await read(takeShot(found?.quad ?? [[g.x, g.y], [g.x + g.w, g.y], [g.x + g.w, g.y + g.h], [g.x, g.y + g.h]]));
-    const evidence = parse(result.lines), r = matcher.recognize(evidence);
-    conclude({ type: r.kind === "confident" ? "accepted" : "review", matches: r.matches, reason: r.reason, evidence, attempts: 1 }, result, performance.now() - start);
+    for (let attempt = 0; ; attempt++) {
+      const found = findCard(grab(smallContext, SMALL), guideIn(SMALL)), result = await read(shotFor(found, attempt));
+      all.add(evidenceOf(result));
+      const evidence = all.merged, r = matcher.recognize(evidence);
+      if (r.kind === "confident" && (r.settled || r.matches[0].nameSimilarity >= 0.9 || all.support(r.matches[0].card.number) > 1) || attempt >= 3) {
+        if (!engine.adopt(r.matches[0]?.card.id ?? "?", lastHash) && r.kind === "confident") { setStatus(`${r.matches[0].card.name} ist schon gezählt`, "good", 2.5); break; }
+        conclude({ type: r.kind === "confident" ? "accepted" : "review", matches: r.matches, reason: r.reason, evidence, attempts: attempt + 1 }, result, performance.now() - start);
+        break;
+      }
+    }
   } catch (error) { setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
   isManual = false;
 };
@@ -333,10 +368,10 @@ function choose(item) {
 
 function report() {
   const n = v => items.filter(v).length;
-  const head = [`Karten-Scanner Protokoll (Fassung 2) ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}`,
+  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
-    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
+    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
 }
 $("share").onclick = async () => {
   const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" });

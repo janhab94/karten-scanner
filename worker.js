@@ -1,9 +1,10 @@
 // Hintergrundprozess: lädt die Texterkennung und liest Karten, damit die Kameravorschau flüssig bleibt.
 import * as ort from "./vendor/ort.wasm.min.mjs";
 import { CardReader } from "./lib/ocr.js";
+import { Looks } from "./lib/looks.js";
 import { homography, warp } from "./lib/vision.js";
 
-let reader;
+let reader, looks;
 
 async function load(url, done) {
   const response = await fetch(url);
@@ -21,12 +22,24 @@ async function load(url, done) {
   return bytes;
 }
 
+/** Verkleinert mit Mittelung über alle Bildpunkte. */
+function shrink({ data, width, height }, target) {
+  const n = Math.max(1, Math.round(width / target)), w = width / n | 0, h = height / n | 0, out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 4; k++, o++) {
+    let s = 0;
+    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) s += data[((y * n + a) * width + x * n + b) * 4 + k];
+    out[o] = s / (n * n);
+  }
+  return { data: out, width: w, height: h };
+}
+
 async function init({ threads, sizes }) {
   ort.env.wasm.wasmPaths = new URL("./vendor/", import.meta.url).href;
   ort.env.wasm.numThreads = threads;
   const loaded = { det: 0, rec: 0 }, total = sizes.det + sizes.rec;
   const progress = name => size => { loaded[name] = size; postMessage({ type: "progress", value: Math.min(1, (loaded.det + loaded.rec) / total) }); };
-  const [det, rec, characters] = await Promise.all([load("./models/det.onnx", progress("det")), load("./models/rec.onnx", progress("rec")), fetch("./models/characters.txt").then(r => r.text())]);
+  const [det, rec, characters, looksData] = await Promise.all([load("./models/det.onnx", progress("det")), load("./models/rec.onnx", progress("rec")), fetch("./models/characters.txt").then(r => r.text()), fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); })]);
+  looks = new Looks(looksData);
   postMessage({ type: "progress", value: 1 });
   const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
   reader = new CardReader(ort, await ort.InferenceSession.create(det, options), await ort.InferenceSession.create(rec, options), characters.split("\n"));
@@ -36,7 +49,10 @@ onmessage = async ({ data }) => {
   try {
     if (data.type === "init") { await init(data); postMessage({ type: "ready" }); return; }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
-    const lines = await reader.read(image, data.quad), thumb = warp(image, homography(data.quad), [0, 0, 1, 1], 189, 264);
-    postMessage({ type: "lines", id: data.id, lines, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer]);
+    // Ohne sichere Kante mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
+    const small = shrink(image, 330), f = small.width / image.width, places = data.places.map(q => q.map(p => p.map(v => v * f)));
+    const { scores, place } = looks.locate(small, places), types = looks.energies(small, places[place]);
+    const lines = await (data.loose ? reader.readLoose(image, data.quad) : reader.read(image, data.quad)), thumb = warp(image, homography(data.places[place]), [0, 0, 1, 1], 189, 264);
+    postMessage({ type: "lines", id: data.id, lines, looks: scores, types, loose: !!data.loose, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

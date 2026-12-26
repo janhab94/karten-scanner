@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse, number, key } from "../lib/text.js";
 import { Matcher } from "../lib/matcher.js";
-import { ScanEngine } from "../lib/engine.js";
+import { Looks } from "../lib/looks.js";
+import { Accumulator, ScanEngine } from "../lib/engine.js";
 
-const matcher = new Matcher(JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url))));
+const catalog = JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url))), matcher = new Matcher(catalog);
 const L = (text, y) => ({ text, y });
 const sure = lines => { const r = matcher.recognize(parse(lines)); assert.equal(r.kind, "confident", JSON.stringify([r.reason, r.matches.map(m => [m.card.id, m.score])])); return r.matches[0]; };
 
@@ -103,6 +104,43 @@ test("Flackern und Lichtreflex zählen nicht doppelt", () => {
   assert.deepEqual(s.show({ ...glurak, hash: [~0x0f0f0f0f, 0x0f0f0f0f] }, 2).map(o => o.type), ["same"]);
 });
 test("unlesbar landet einmal in der Prüfung", () => assert.deepEqual(stage().show(glurak, 5, [L("Glurak", .05)]).map(o => o.type), ["review"]));
+test("leerer Untergrund wird gemerkt, danach zählt dieselbe Karte neu", () => {
+  const { engine, show } = stage(); assert.equal(ids(show(glurak, 2)).length, 1);
+  const table = { x: .5, y: .5, area: .4, hash: [0x33333333, 0x33333333] }; let t = 100, reads = 0;
+  for (let i = 0; i < 40; i++) if (engine.observe(t += .07, table)) { reads++; engine.markEmpty(); }
+  assert.deepEqual([reads, engine.phase], [1, "empty"]);
+  let found = 0; for (let i = 0; i < 40; i++) if (engine.observe(t += .07, { x: .5, y: .5, area: .4, hash: glurak.hash }) && engine.finishedReading(parse(glurak.lines))?.type === "accepted") found++;
+  assert.equal(found, 1);
+});
+test("Karte in der Hülle: Set-Code und Nummer getrennt gelesen", () => { // echte Scans
+  const p = (text, x, y) => ({ text, x, y });
+  assert.equal(sure([p("Basis-Energie", .3, .01), p("ENERGIE", .1, .02), p("Basis--Energie", .3, .07), p("3", .05, .95), p("SVEDE", .1, .95), p("008", .25, .95)]).card.id, "sve-008");
+  assert.equal(sure([p("Prof. Antiquas Vitalität", .1, .03), p("PRED 120/137", .1, .95)]).card.id, "sv08.5-120");
+  assert.equal(matcher.recognize(parse([p("ENERGIE", .1, .04), p("©2022 Pokémon/Nintendo", .4, .97)])).reason, "Energie ohne lesbare Nummer");
+});
+test("Bild und Text zusammen", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog);
+  m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const like = id => { // Werte, als läge genau diese Karte vor der Kamera
+    const { size, features, count, lengths } = m.looks, r = m.looks.row.get(id), out = new Float32Array(count);
+    for (let i = 0; i < count; i++) { let s = 0; for (let k = 0; k < size; k++) s += features[r * size + k] * features[i * size + k]; out[i] = s / lengths[r] / lengths[i]; }
+    return out;
+  };
+  const symbol = type => Float32Array.from({ length: 9 }, (_, i) => i === type ? 0.95 : 0.5), see = (id, lines, times = 1, types = symbol(5)) => {
+    const a = new Accumulator(); for (let i = 0; i < times; i++) a.add({ ...parse(lines), looks: like(id), types }); return m.recognize(a.merged);
+  };
+  const plain = year => [L("ENERGIE", .04), L(`©${year} Pokémon/Nintendo/Creatures/GAME FREAK`, .97)];
+  let r = see("swsh12.5-157", plain(2022), 3); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "energie-kampf"]); // Foto: Kampf-Energie ohne Nummer
+  assert.equal(see("swsh12.5-157", plain(2022), 1).kind, "ambiguous"); // eine Aufnahme reicht nicht als Beweis für „keine Nummer“
+  assert.equal(see("swsh12.5-157", plain(2023), 5).kind, "ambiguous"); // ab 2023 gibt es immer eine Nummer
+  assert.equal(see("swsh12.5-157", plain(2022), 5, symbol(2)).kind, "ambiguous"); // Symbol und Kartenbild widersprechen sich
+  r = see("sv03-221", [L("TRAINER", .02), L("OBF DE 221/197", .95)]); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "sv03-221"]); // Name verdeckt
+  r = see("base1-4", [L("Sterndu", .03), L("60 KP", .03), L("MEW DE 120/165", .95)]); assert.equal(r.kind, "ambiguous"); // Bild widerspricht dem Text
+});
+test("Zählen: liegen gelassen einmal, zwei Exemplare zweimal", () => {
+  const { show } = stage(); assert.equal(ids(show(glurak, 10)).length, 1); // liegt 10 Sekunden
+  show(null, 1); assert.equal(ids(show(glurak, 2)).length, 1); // zweites Exemplar nach kurzer Lücke
+});
 test("spätes Ergebnis der vorigen Karte wird verworfen", () => {
   const { engine, show } = stage(); const at = c => ({ x: .5, y: .5, area: .4, hash: c.hash });
   let t = 0; while (!engine.observe(t += .1, at(glurak)));

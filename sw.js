@@ -1,6 +1,6 @@
 // Macht die Seite offline nutzbar und schaltet mehrere Rechenkerne für die Texterkennung frei (COOP/COEP).
-// Bei jeder Änderung an den Dateien VERSION erhöhen.
-const VERSION = "v2", BIG = "modelle-v1";
+importScripts("./version.js"); // Versionsnummer dort erhöhen, sonst behalten Geräte die alten Dateien
+const VERSION = `v${self.APP_VERSION.number}`, BIG = "modelle-v1";
 
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", e => e.waitUntil((async () => {
