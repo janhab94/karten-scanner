@@ -108,7 +108,7 @@ test("leerer Untergrund wird gemerkt, danach zählt dieselbe Karte neu", () => {
   const { engine, show } = stage(); assert.equal(ids(show(glurak, 2)).length, 1);
   const table = { x: .5, y: .5, area: .4, hash: [0x33333333, 0x33333333] }; let t = 100, reads = 0;
   for (let i = 0; i < 40; i++) if (engine.observe(t += .07, table)) { reads++; engine.markEmpty(); }
-  assert.deepEqual([reads, engine.phase], [1, "empty"]);
+  assert.deepEqual([reads, engine.phase], [2, "empty"]); // sieht nach einer Pause noch einmal nach
   let found = 0; for (let i = 0; i < 40; i++) if (engine.observe(t += .07, { x: .5, y: .5, area: .4, hash: glurak.hash }) && engine.finishedReading(parse(glurak.lines))?.type === "accepted") found++;
   assert.equal(found, 1);
 });
@@ -136,6 +136,16 @@ test("Bild und Text zusammen", () => {
   assert.equal(see("swsh12.5-157", plain(2022), 5, symbol(2)).kind, "ambiguous"); // Symbol und Kartenbild widersprechen sich
   r = see("sv03-221", [L("TRAINER", .02), L("OBF DE 221/197", .95)]); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "sv03-221"]); // Name verdeckt
   r = see("base1-4", [L("Sterndu", .03), L("60 KP", .03), L("MEW DE 120/165", .95)]); assert.equal(r.kind, "ambiguous"); // Bild widerspricht dem Text
+});
+test("Energie: misslungene Aufnahmen kippen das Ergebnis nicht", () => { // echter Scan mit Version 3.1
+  const a = new Accumulator(), good = parse([L("Basis-Energie", .04), L("ENERGIE", .04), L("Basis--Energie", .09), L("3", .1), L("SVEDE 008", .94), L("©2023 Pokémon/Nintendo/Creatures/GAME FREAK", .97)]);
+  a.add(parse([])); a.add(good); a.add(parse([]));
+  const r = matcher.recognize(a.merged); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "sve-008"]);
+});
+test("Karte nur zurechtgerückt: nach kurzer Pause wird erneut gelesen", () => {
+  const engine = new ScanEngine(matcher), cells = Array.from({ length: 72 }, (_, i) => Math.sin(i)), card = { x: .5, y: .5, area: 1, hash: [0, 0], cells }; let t = 0, reads = 0, out = null;
+  for (let i = 0; i < 60 && !out; i++) if (engine.observe(t += .07, card)) { reads++; if (reads === 1) engine.markEmpty(); else out = engine.finishedReading(parse(glurak.lines)); }
+  assert.equal(out?.type, "accepted");
 });
 test("Zählen: liegen gelassen einmal, zwei Exemplare zweimal", () => {
   const { show } = stage(); assert.equal(ids(show(glurak, 10)).length, 1); // liegt 10 Sekunden

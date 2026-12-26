@@ -179,8 +179,17 @@ function layout() {
   const guide = { x: (W - w) / 2, y: (H - h) / 2, w, h };
   Object.assign(video.style, { width: `${vw * k}px`, height: `${vh * k}px`, transform: "translate(-50%, -50%)" });
   for (const [name, value] of Object.entries({ x: guide.x, y: guide.y, width: w, height: h })) $("guide").setAttribute(name, value);
-  const m = w * MARGIN, region = { x: (guide.x - m - W / 2) / k + vw / 2, y: (guide.y - m - H / 2) / k + vh / 2, w: (w + 2 * m) / k, h: (h + 2 * m) / k };
-  view = { k, W, H, guide, m, region, vw, vh };
+  view = { k, W, H, guide, m: w * MARGIN, vw, vh };
+  measure();
+}
+/** Misst, wo Rahmen und Kamerabild wirklich auf dem Bildschirm liegen, statt es nur auszurechnen. So wird genau das gelesen, was im Rahmen zu sehen ist. */
+function measure() {
+  const frame = $("guide").getBoundingClientRect(), picture = video.getBoundingClientRect(), { vw, vh, W, H } = view;
+  if (!frame.width || !picture.width) return false;
+  // Breite über das Seitenverhältnis: Safari rechnet beim Rahmen je nach Fassung die Strichstärke mit.
+  const k = picture.width / vw, w = view.guide.w, h = view.guide.h, m = view.m, x = (frame.left + frame.right) / 2 - picture.left, y = (frame.top + frame.bottom) / 2 - picture.top;
+  view.k = k; view.region = { x: (x - w / 2 - m) / k, y: (y - h / 2 - m) / k, w: (w + 2 * m) / k, h: (h + 2 * m) / k };
+  return Math.abs(picture.height / vh / k - 1) < 0.02 && W === $("stage").clientWidth && H === $("stage").clientHeight;
 }
 addEventListener("resize", layout); video.addEventListener("resize", layout);
 
@@ -221,7 +230,8 @@ function shotFor(found, attempt) {
     const f = 420 / wide.w, w = guide.w / k * f, h = guide.h / k * f, x = (region.x + region.w / 2 - wide.x) * f - w / 2, y = (region.y + region.h / 2 - wide.y) * f - h / 2;
     for (const c of findLargerCards(grab(smallContext, 420, wide), { x, y, w, h })) places.push(c.quad.map(([x, y]) => [wide.x + x / f, wide.y + y / f]));
   }
-  const loose = !places.length || attempt % 2 === 1, everything = loose && wide && (places.length ? attempt % 4 === 3 : attempt % 2 === 1);
+  // Der eingezeichnete Rahmen hat Vorrang. Erst wenn dort nichts zu lesen ist, zählt auch das Bild drumherum.
+  const loose = !places.length || attempt % 2 === (found ? 1 : 0), everything = loose && wide && attempt >= 2;
   const g = { x: region.x + view.m / k, y: region.y + view.m / k, w: guide.w / k, h: guide.h / k }, m = g.w * 0.08;
   const area = everything ? corners(wide) : corners({ x: g.x - m, y: g.y - m, w: g.w + 2 * m, h: g.h + 2 * m });
   if (!places.length) places.push(corners(g));
@@ -232,7 +242,7 @@ function shotFor(found, attempt) {
   return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, scale: f };
 }
 
-let lastCells = null, lastHash = [0, 0], outcomeStyle = "", isManual = false, statusUntil = 0;
+let lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
 function setStatus(text, style = "", seconds = 0) { $("status").textContent = text; $("status").className = style; statusUntil = performance.now() + seconds * 1000; }
 
 function loop() {
@@ -240,19 +250,20 @@ function loop() {
   if (document.hidden) return;
   watchWorker();
   if (!watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
-  if (!view || view.vw !== video.videoWidth) { layout(); if (!view) return; }
+  if (!view || view.vw !== video.videoWidth || view.vh !== video.videoHeight || !measure()) { layout(); if (!view?.region) return; }
   const small = grab(smallContext, SMALL), guide = guideIn(SMALL), found = findCard(small, guide);
   // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
   const { hash, cells, contrast } = fingerprint(small, corners(guide)), change = lastCells ? cells.reduce((s, v, n) => s + Math.abs(v - lastCells[n]), 0) / cells.length : 255;
   lastCells = cells;
-  const card = contrast > 9 || (found && contrast > 5) ? { x: 0.5, y: 0.5, area: 1, hash, moving: change > MOVING } : null;
+  const mean = cells.reduce((a, b) => a + b, 0) / cells.length;
+  const card = contrast > 9 || (found && contrast > 5) ? { x: 0.5, y: 0.5, area: 1, hash, cells: cells.map(v => (v - mean) / Math.max(8, contrast)), moving: change > MOVING } : null;
   const before = engine.phase, shouldRead = engine.observe(performance.now() / 1000, card);
   if (before === "reading" && engine.phase === "searching") { setStatus("Zu früh entfernt – nicht gezählt. Bitte noch einmal", "warn", 3); beep("low"); }
   if (engine.phase !== "waiting") outcomeStyle = "";
   if (engine.phase !== "reading") started = 0;
   if (engine.phase !== "empty") draw(card && found?.quad, outcomeStyle); else draw(null);
   if (shouldRead) isManual ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
-  lastHash = hash;
+  lastCard = card;
   if (performance.now() > statusUntil && !isManual) {
     const text = { searching: "Karte in den Rahmen legen", settling: "Ruhig halten …", reading: "Lese …", waiting: "Nächste Karte auflegen", empty: "Karte in den Rahmen legen" }[engine.phase];
     if ($("status").textContent !== text) setStatus(text);
@@ -293,9 +304,19 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k),
   });
+  if (!ok) takeProof(items[0].id);
   save(); render();
   setStatus(ok ? `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   beep(ok ? (outcome.repeats ? "double" : "high") : "low");
+}
+
+/** Merkt sich das Kamerabild der letzten Fehlschläge mit eingezeichnetem Rahmen. Nur im Arbeitsspeicher, geteilt wird es erst auf Knopfdruck. */
+const proofs = [];
+function takeProof(id) {
+  const w = 1080, f = w / view.vw, h = Math.round(view.vh * f), c = canvas(w, h), x = c.getContext("2d"), r = view.region, m = view.m / view.k;
+  x.drawImage(video, 0, 0, w, h);
+  x.strokeStyle = "#f0f"; x.lineWidth = 3; x.strokeRect((r.x + m) * f, (r.y + m) * f, (r.w - 2 * m) * f, (r.h - 2 * m) * f);
+  c.toBlob(blob => { if (!blob) return; proofs.push({ id, blob }); if (proofs.length > 4) proofs.shift(); render(); }, "image/jpeg", 0.8);
 }
 
 function thumbnail(buffer) {
@@ -316,7 +337,7 @@ $("read").onclick = async () => {
       all.add(evidenceOf(result));
       const evidence = all.merged, r = matcher.recognize(evidence);
       if (r.kind === "confident" && (r.settled || r.matches[0].nameSimilarity >= 0.9 || all.support(r.matches[0].card.number) > 1) || attempt >= 3) {
-        if (!engine.adopt(r.matches[0]?.card.id ?? "?", lastHash) && r.kind === "confident") { setStatus(`${r.matches[0].card.name} ist schon gezählt`, "good", 2.5); break; }
+        if (!engine.adopt(r.matches[0]?.card.id ?? "?", lastCard?.hash ?? [0, 0], lastCard?.cells) && r.kind === "confident") { setStatus(`${r.matches[0].card.name} ist schon gezählt`, "good", 2.5); break; }
         conclude({ type: r.kind === "confident" ? "accepted" : "review", matches: r.matches, reason: r.reason, evidence, attempts: attempt + 1 }, result, performance.now() - start);
         break;
       }
@@ -345,7 +366,7 @@ function render() {
   const counted = items.filter(i => i.card).length, open = items.length - counted - items.filter(i => i.verdict === "unbekannt").length;
   $("count").replaceChildren(element("b", { textContent: counted }), counted === 1 ? " Karte" : " Karten");
   $("open").textContent = open ? `${open} prüfen` : "";
-  $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
+  $("share").textContent = proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
   $("list").replaceChildren(...items.map(item => {
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
@@ -389,10 +410,12 @@ function report() {
     `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
 }
 $("share").onclick = async () => {
-  const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" });
+  const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" }), order = [...items].reverse();
+  const images = proofs.filter(p => order.some(i => i.id === p.id)).map(p => new File([p.blob], `scan-${order.findIndex(i => i.id === p.id) + 1}.jpg`, { type: "image/jpeg" }));
   try {
-    if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
-    else { await navigator.clipboard.writeText(text); setStatus("Protokoll kopiert", "good", 3); $("share").textContent = "Kopiert"; setTimeout(() => { $("share").textContent = "Protokoll teilen"; }, 2000); }
+    if (images.length && navigator.canShare?.({ files: [file, ...images] })) await navigator.share({ files: [file, ...images] });
+    else if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
+    else { await navigator.clipboard.writeText(text); setStatus("Protokoll kopiert", "good", 3); $("share").textContent = "Kopiert"; setTimeout(render, 2000); }
   } catch (error) { if (error.name !== "AbortError") setStatus(`Teilen nicht möglich: ${error.message}`, "warn", 4); }
 };
 
