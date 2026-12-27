@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { parse, number, key } from "../lib/text.js";
 import { Matcher } from "../lib/matcher.js";
 import { Looks } from "../lib/looks.js";
-import { findings, grade, inspect } from "../lib/condition.js";
+import { balance, findings, grade, inspect } from "../lib/condition.js";
 import { Accumulator, ScanEngine } from "../lib/engine.js";
 
 const catalog = JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url))), matcher = new Matcher(catalog);
@@ -250,6 +250,11 @@ test("Zustand: Spanne und Befunde", () => {
   assert.deepEqual(f, { Kanten: "Viele weiße Stellen", Ecken: "Kaum weiße Stellen", Oberfläche: "Farbe abgerissen, rund 13 mm²", Sauberkeit: "Dunkle Flecken, rund 3 mm²", Zentrierung: "52/48 links/rechts" });
   assert.match(findings(side({ measurable: false, edges: [], corners: [], centering: null }), side({}))[0][1], /nur Rückseite/);
   assert.equal(inspect({ data: new Uint8ClampedArray(400 * 600 * 4).fill(90), width: 400, height: 600 }).problem, "suche");
+});
+test("Zustand: warmes Licht macht weißes Papier nicht gelb", () => {
+  const original = new Uint8ClampedArray(60000 * 4).map((_, i) => [200, 180, 160, 255][i % 4]), photo = new Uint8ClampedArray(original.length).map((_, i) => [200, 162, 104, 255][i % 4]);
+  photo.set([240, 216, 156, 255], 0); balance(photo, original); // Papier unter der Lampe
+  assert.ok(Math.max(...photo.slice(0, 3)) - Math.min(...photo.slice(0, 3)) < 4, String(photo.slice(0, 3)));
 });
 test("Zustand gilt für genau ein Exemplar und übersteht die Sicherung", () => {
   const c = new Collection(), a = c.add({ card: "x" }); c.add({ card: "x" });
