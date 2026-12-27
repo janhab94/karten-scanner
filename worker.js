@@ -2,9 +2,10 @@
 import * as ort from "./vendor/ort.wasm.min.mjs";
 import { CardReader } from "./lib/ocr.js";
 import { Looks } from "./lib/looks.js";
+import { CROP, EDGE, measure } from "./lib/shine.js";
 import { homography, warp } from "./lib/vision.js";
 
-let reader, looks;
+let reader, looks, last = null;
 
 async function load(url, done) {
   const response = await fetch(url);
@@ -54,9 +55,15 @@ async function init({ threads, sizes }) {
 onmessage = async ({ data }) => {
   try {
     if (data.type === "init") { await init(data); postMessage({ type: "ready" }); return; }
+    if (data.type === "crop") { // Ausschnitt der zuletzt gelesenen Karte für den Vergleich mit dem Originalbild
+      const c = last && warp(last.image, homography(last.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
+      postMessage({ type: "crop", id: data.id, crop: c }, c ? [c.data.buffer] : []); return;
+    }
+    if (data.type === "shine") { postMessage({ type: "shine", id: data.id, result: measure(data.crop, data.reference) }); return; }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
     // Mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
     const { scores, place, types } = compare(image, data.places), quad = data.places[place];
+    last = { image, quad };
     const lines = await (data.loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
     postMessage({ type: "lines", id: data.id, lines, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!data.loose, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }

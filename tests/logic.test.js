@@ -208,3 +208,21 @@ test("Glanz: Bereich und Muster je Ausführung", () => {
     ["/", "bild/", "rahmen/pokeball", "rahmen/meisterball", "ganz/", "ganz/gold", "/"]);
   assert.match(describeShine(shineOf(info, { type: "holo", foil: "Neu" }), "Neu"), /Nur das Bild.*Muster: Neu/);
 });
+
+const { finishOf } = await import("../lib/shine.js");
+test("Ausführung aus der Messung", () => {
+  const sv = { set: { id: "sv03" }, category: "Pokémon", variants_detailed: common.variants_detailed }, m = (pattern, match = .92, sharp = .6) => ({ pattern, match, sharp });
+  assert.deepEqual([4.8, 8, 2.1, 3.2].map(p => finishOf(m(p), sv)), ["reverse", "reverse", "flach", ""]);
+  assert.deepEqual([finishOf(null, sv), finishOf(m(7, .78), sv), finishOf(m(1.5, .9, .1), sv), finishOf(m(1.6), { ...sv, set: { id: "swsh9" } }), finishOf(m(1.6), { ...sv, category: "Trainer" }), finishOf(m(1.4), { ...sv, variants_detailed: elfun.variants_detailed })], ["", "", "", "", "", ""]);
+  const rare = { variants_detailed: [{ type: "Holo", variantId: "h" }, { type: "Holo", foil: "Kosmos", variantId: "k" }, { type: "Reverse", variantId: "r" }] };
+  assert.deepEqual(["flach", "reverse"].map(f => settledVariant(rare, f)), ["h", "r"]);
+  assert.equal(settledVariant({ variants_detailed: [...rare.variants_detailed, { type: "Normal", variantId: "n" }] }, "flach"), null);
+  assert.equal(settledVariant(elfun, "reverse"), null); // welches Ball-Muster, bleibt offen
+});
+test("Sammlung: Messung gilt für genau ein Exemplar", () => {
+  const c = new Collection(), a = c.add({ card: "x" }); c.add({ card: "x" });
+  const r = c.judge(a.id, "x", "reverse", common); assert.deepEqual([r.variant, r.count, a.count, a.variant], ["r", 1, 1, null]);
+  assert.equal(c.judge(a.id, "x", "flach", common).variant, "n"); assert.equal(c.judge(a.id, "x", "reverse", common), null); // Feststehendes bleibt
+  c.add({ card: "x" }); assert.equal(c.judge(c.entries.at(-1).id, "x", "reverse", common).count, 2); assert.equal(c.count, 3);
+  assert.equal(c.judge("weg", "y", "reverse", common), null); assert.equal(Collection.parse(c.export())[0].finish.length > 0, true);
+});

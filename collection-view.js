@@ -1,7 +1,8 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
-import { Collection, CONDITIONS, facts, priceOf, rarityOf, valueOf, variants } from "./lib/collection.js";
+import { Collection, CONDITIONS, facts, priceOf, rarityOf, settledVariant, valueOf, variants } from "./lib/collection.js";
 import { describeShine, shineOf } from "./lib/foil.js";
+import { finishOf } from "./lib/shine.js";
 import { key } from "./lib/text.js";
 
 const $ = id => document.getElementById(id);
@@ -47,6 +48,27 @@ export class CollectionView {
     return entry.id;
   }
   remove(id, card) { if (this.collection.remove(id, card)) this.save(); }
+
+  /** Vergleicht die Aufnahme mit dem Originalbild und trägt die Ausführung ein, wenn sie klar ist.
+   *  @param compare führt die Messung im Hintergrund aus @returns { entry, name, note } oder null */
+  async judge(id, card, language, compare) {
+    const info = this.cards.info(card) ?? await this.cards.load(card);
+    if (!info?.image || variants(info).filter(v => !v.special).length < 2) return null;
+    // Das Originalbild muss dieselbe Sprache haben, sonst gilt der andere Text als Muster.
+    const url = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`), response = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) });
+    if (!response.ok) return null;
+    const picture = await createImageBitmap(await response.blob()), c = element("canvas", { width: 600, height: 825 }), x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(picture, 0, 0, 600, 825); picture.close();
+    const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }), finish = finishOf(result, info);
+    const number = v => v == null ? "–" : v.toFixed(2), note = `Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)} → ${finish || "offen"}`;
+    if (!finish) return { note };
+    return { note, finish, apply: () => {
+      const e = this.collection.judge(id, card, finish, info);
+      if (!e) return null;
+      this.save(); if (this.visible) this.render();
+      return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? null };
+    } };
+  }
 
   // MARK: Übersicht
 
@@ -168,6 +190,7 @@ export class CollectionView {
       const other = $("other"); other.replaceChildren(...options.filter(v => v.id !== entry.variant).map(v => element("button", { type: "button", textContent: v.name, onclick: () => { const e = this.collection.split(entry.id, { variant: v.id }); if (e) { this.open = e.id; this.save(); this.renderDetail(); $("detail").scrollTop = 0; } } }))); other.hidden = false;
     } }), element("div", { id: "other", hidden: true }));
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", {}, ...mine));
+    if (["reverse", "flach"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
     if (r.price.value != null) parts.push(element("p", { className: "hint", textContent: "Der Preis gilt für alle Zustände und Sprachen zusammen. Cardmarket gibt ihn nicht getrennt heraus." }));
 
     if (options.length) parts.push(element("h3", { textContent: "So sehen die Ausführungen aus" }), element("div", { className: "looks" }, ...options.map(v => element("figure", {}, this.shiny(entry, info, v), element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("p", { textContent: describeShine(shineOf(info, v), v.foil) }))))),

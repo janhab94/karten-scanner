@@ -41,7 +41,7 @@ function startWorker(count) {
       if (data.type === "progress") { $("progress").value = data.value; if (data.value === 1) $("loadinfo").textContent = "Texterkennung wird gestartet …"; }
       else if (data.type === "ready") resolve();
       else if (data.id == null) reject(new Error(data.message));
-      else { const w = waiting.get(data.id); waiting.delete(data.id); data.type === "lines" ? w?.resolve(data) : w?.reject(new Error(data.message)); }
+      else { const w = waiting.get(data.id); waiting.delete(data.id); data.type === "error" ? w?.reject(new Error(data.message)) : w?.resolve(data); }
     };
     worker.postMessage({ type: "init", threads: count, sizes: modelSizes });
   });
@@ -53,6 +53,22 @@ function read(shot) {
     waiting.set(id, { resolve: r => resolve({ ...r, size: r.size / shot.scale }), reject });
     worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose }, [shot.image.data.buffer]);
   });
+}
+
+const ask = message => new Promise((resolve, reject) => { const id = nextID++; waiting.set(id, { resolve, reject }); worker.postMessage({ ...message, id }); });
+
+/** Bestimmt nach dem Scan im Hintergrund, ob die Karte Reverse Holo ist. Bleibt es unklar oder fehlt Internet, ist die Ausführung offen. */
+async function judge(item) {
+  const card = item.card;
+  try {
+    const { crop } = await ask({ type: "crop" }); // sofort, bevor die nächste Karte gelesen wird
+    if (!crop) return;
+    const found = await collection.judge(item.entry, card, item.language, async reference => (await ask({ type: "shine", crop, reference })).result);
+    if (!found) return;
+    item.shine = found.note;
+    if (item.card === card && item.booked === card) { const done = found.apply?.(); if (done) { item.entry = done.entry; item.finish = done.name; } }
+    save(); render();
+  } catch { /* ohne Internet bleibt die Ausführung offen */ }
 }
 
 let stuck = 0;
@@ -336,7 +352,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k),
   });
-  if (ok) book(items[0]); else takeProof(items[0].id);
+  if (ok) { book(items[0]); if (!settings.finish) judge(items[0]); } else takeProof(items[0].id);
   save(); render();
   setStatus(ok ? `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   beep(ok ? (outcome.repeats ? "double" : "high") : "low");
@@ -454,7 +470,7 @@ function render() {
   $("share").textContent = proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
   $("list").replaceChildren(...items.map(item => {
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
-    const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
+    const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
     if (item.reason && !item.verdict) text.append(element("div", { className: "why", textContent: item.reason }));
     const actions = element("div", { className: "actions" });
     if (item.verdict) {
@@ -471,7 +487,7 @@ function choose(item) {
     const { name, sub } = label(c.id);
     return element("li", {}, element("button", { type: "button", onclick: () => {
       if (item.card && item.card !== c.id) item.wrong = item.card;
-      item.card = c.id; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
+      item.card = c.id; item.finish = null; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
       if (!matcher.byID.get(c.id).names[item.language]) item.language = null;
       book(item); save(); render(); $("pick").close("done");
     } }, name, element("small", { textContent: sub })));
@@ -493,7 +509,7 @@ function report() {
   const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Objektive: ${lensNote || "–"}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
-    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
+    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
 }
 $("share").onclick = async () => {
   const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" }), order = [...items].reverse();
