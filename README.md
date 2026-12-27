@@ -41,4 +41,5 @@ Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/col
 - Die Vorderseite wird mit dem Originalbild von TCGdex zur Deckung gebracht, die Rückseite mit einem groben Muster der internationalen Rückseite.
 - Gemessen werden weiße Kanten und Ecken, abgerissene Farbe, dunkle und helle Flecken und die Zentrierung.
 - Das Ergebnis ist immer eine Spanne aus zwei Cardmarket-Stufen. Die Grenzen in `grade` sind an wenigen echten Karten eingestellt und nicht amtlich.
-- **Nicht erkannt** werden feine Kratzer, Knicke und Druckstellen. Auf silbernen Rändern und Karten mit Bild bis zum Rand sind weiße Kanten vorn nicht messbar. Japanische Rückseiten gehen nicht. Auf der Rückseite werden Flecken nur in glatten Bereichen gesucht.
+- Knicke sucht `lib/creases.js` freiwillig mit zwei weiteren Fotos, einmal mit Licht von links und einmal von rechts. Gedrucktes ist auf beiden gleich, ein Knick wirft verschiedene Schatten. Eingestellt an einer Karte mit und einer ohne Knick; gemeldet werden Linien ab 8 mm, nicht auf dunklen Farben und nicht ganz am Rand.
+- **Nicht erkannt** werden feine Kratzer und kleine Druckstellen. Auf silbernen Rändern und Karten mit Bild bis zum Rand sind weiße Kanten vorn nicht messbar. Japanische Rückseiten gehen nicht. Auf der Rückseite werden Flecken nur in glatten Bereichen gesucht.

@@ -17,6 +17,7 @@ const problems = {
   klein: "Die Karte ist zu klein im Bild. Gehe näher heran.",
   untergrund: "Der Untergrund ist zu hell. Weiße Kanten sind darauf nicht zu sehen. Nimm eine dunkle Fläche.",
   spiegelung: "Die Karte spiegelt. Fotografiere ohne Blitz und drehe sie etwas vom Licht weg.",
+  licht: "Auf beiden Fotos kommt das Licht fast gleich an. Stelle die Lampe einmal links und einmal rechts flach neben die Karte.",
   fehler: "Die Messung hat nicht geklappt. Bitte versuche es noch einmal."
 };
 /** Foto auf die Größe bringen, an der die Messung eingestellt ist. */
@@ -34,7 +35,7 @@ const measure = message => new Promise((resolve, reject) => {
 });
 /** Kartenbild mit markierten Stellen. Die Marken sind etwas vergrößert, damit man sie sieht. */
 function marked({ image, mask }) {
-  const { width: W, height: H } = image, data = new Uint8ClampedArray(image.data), colors = [, [255, 45, 85], [255, 45, 85], [57, 255, 20], [0, 229, 255]];
+  const { width: W, height: H } = image, data = new Uint8ClampedArray(image.data), colors = [, [255, 45, 85], [255, 45, 85], [57, 255, 20], [0, 229, 255], [200, 60, 255]];
   for (let i = 0; i < mask.length; i++) if (mask[i]) { const c = colors[mask[i]], x = i % W, y = i / W | 0; for (let b = Math.max(0, y - 2); b <= Math.min(H - 1, y + 2); b++) for (let a = Math.max(0, x - 2); a <= Math.min(W - 1, x + 2); a++) data.set(c, (b * W + a) * 4); }
   const canvas = element("canvas", { width: W, height: H }); canvas.getContext("2d").putImageData(new ImageData(data, W, H), 0, 0);
   return canvas;
@@ -225,20 +226,41 @@ export class CollectionView {
       };
       return element("section", {}, element("h3", { textContent: name }), picture, state, button, file);
     };
-    const finish = () => {
+    // Freiwillig: zwei Fotos mit Licht von links und rechts
+    const bends = () => {
+      const shots = {}, state = element("p", { className: "sub", role: "status" }), picture = element("div"), buttons = ["links", "rechts"].map(where => {
+        const file = element("input", { type: "file", accept: "image/*", hidden: true }), button = element("button", { type: "button", textContent: `Licht von ${where}`, onclick: () => file.click() }); file.setAttribute("capture", "environment");
+        file.onchange = async () => {
+          const blob = file.files[0]; file.value = ""; if (!blob) return;
+          shots[where] = blob; button.textContent = `Licht von ${where} ✓`; result.Knicke = null; picture.replaceChildren(); finish(false); state.className = "sub";
+          if (!shots.links || !shots.rechts) { state.textContent = "Jetzt das zweite Foto mit der Lampe auf der anderen Seite."; return; }
+          for (const b of buttons) b.disabled = true; state.textContent = "Wird verglichen …";
+          let r, text;
+          try { const o = await reference().catch(() => null); if (!o) text = "Das Originalbild zum Vergleich lässt sich nicht laden. Dafür brauchst du Internet."; else r = await measure({ photo: await pixels(shots.links, 2016), second: await pixels(shots.rechts, 2016), reference: o.picture }); } catch { r = { problem: "fehler" }; }
+          if (!alive()) return;
+          for (const b of buttons) b.disabled = false;
+          if (text || r.problem) { state.className = "warning"; state.textContent = text ?? problems[r.problem]; return; }
+          result.Knicke = r.lines; state.textContent = r.lines.length ? "Lila markiert: Hier fällt der Schatten je nach Lampe anders. Schau dir die Stelle an der Karte an." : "Keine längere Linie gefunden.";
+          const c = marked(r); c.setAttribute("role", "img"); c.setAttribute("aria-label", "Karte mit markierten Knicken"); c.onclick = () => body.classList.toggle("wide"); picture.replaceChildren(c); finish(false);
+        };
+        return Object.assign(button, { file });
+      });
+      return element("details", {}, element("summary", { textContent: "Knicke suchen (freiwillig)" }), element("p", { className: "hint", textContent: "Dunkle den Raum ab. Mache zwei Fotos der Vorderseite: einmal mit einer Lampe flach von links, einmal flach von rechts. Die Karte soll das Bild fast ausfüllen. Auf dunklen Farben und ganz am Rand findet die App keine Knicke." }), element("div", { className: "sides" }, ...buttons), ...buttons.map(b => b.file), state, picture);
+    };
+    const finish = (jump = true) => {
       const front = result.Vorderseite, back = result["Rückseite"]; if (!front || !back) return;
-      const g = grade([front, back]), long = v => CONDITIONS.find(c => c[0] === v)[1].replace(/ \(.*/, "");
+      const lines = result.Knicke ?? null, g = grade([front, back], lines), long = v => CONDITIONS.find(c => c[0] === v)[1].replace(/ \(.*/, "");
       reply.replaceChildren(element("h3", { textContent: "Ergebnis" }), element("p", { className: "worth", textContent: `${long(g.best)} bis ${long(g.worst)}` }),
-        element("dl", {}, ...findings(front, back).map(([k, v]) => element("div", { className: "fact" }, element("dt", { textContent: k }), element("dd", { textContent: v })))),
-        element("p", { className: "hint", textContent: "Rot: Farbe fehlt. Grün: dunkler Fleck. Blau: helle Stelle. Tippe auf ein Bild, um es groß zu sehen." }),
-        element("p", { className: "hint", textContent: "Das ist eine Schätzung, keine offizielle Bewertung. Feine Kratzer, Knicke und Druckstellen sieht die App nicht. Prüfe sie selbst im schrägen Licht." }),
+        element("dl", {}, ...findings(front, back, lines).map(([k, v]) => element("div", { className: "fact" }, element("dt", { textContent: k }), element("dd", { textContent: v })))),
+        element("p", { className: "hint", textContent: "Rot: Farbe fehlt. Grün: dunkler Fleck. Blau: helle Stelle. Lila: Knick. Tippe auf ein Bild, um es groß zu sehen." }),
+        element("p", { className: "hint", textContent: "Das ist eine Schätzung, keine offizielle Bewertung. Feine Kratzer und kleine Druckstellen sieht die App nicht. Prüfe sie selbst im schrägen Licht." }),
         element("button", { type: "button", className: "main", textContent: `Als ${long(g.worst)} eintragen`, onclick: () => {
           const e = this.collection.checked(id, g); dialog.close();
           if (e) { this.open = e.id; this.save(); this.renderDetail(); }
         } }), element("p", { className: "hint", textContent: "Eingetragen wird vorsichtshalber die schlechtere der beiden Stufen. Du kannst sie danach ändern." }));
-      reply.scrollIntoView({ behavior: "smooth", block: "start" });
+      if (jump) reply.scrollIntoView({ behavior: "smooth", block: "start" });
     };
-    body.className = ""; body.replaceChildren(element("h2", { textContent: "Zustand prüfen" }), ...info?.image ? [intro, element("div", { className: "sides" }, side("Vorderseite", true), side("Rückseite", false)), reply] : [element("p", { className: "hint", textContent: info ? "Für diese Karte gibt es kein Originalbild zum Vergleich. Den Zustand musst du hier selbst wählen." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." })]);
+    body.className = ""; body.replaceChildren(element("h2", { textContent: "Zustand prüfen" }), ...info?.image ? [intro, element("div", { className: "sides" }, side("Vorderseite", true), side("Rückseite", false)), bends(), reply] : [element("p", { className: "hint", textContent: info ? "Für diese Karte gibt es kein Originalbild zum Vergleich. Den Zustand musst du hier selbst wählen." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." })]);
     dialog.onclose = () => { if (this.checking === run) this.checking = null; body.replaceChildren(); };
     dialog.showModal(); dialog.scrollTop = 0;
   }

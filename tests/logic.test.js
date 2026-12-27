@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { parse, number, key } from "../lib/text.js";
 import { Matcher } from "../lib/matcher.js";
 import { Looks } from "../lib/looks.js";
+import { creases } from "../lib/creases.js";
 import { balance, findings, grade, inspect } from "../lib/condition.js";
 import { Accumulator, ScanEngine } from "../lib/engine.js";
 
@@ -247,9 +248,28 @@ test("Zustand: Spanne und Befunde", () => {
   const side = o => ({ measurable: true, edges: [0, 0, 0, 0], corners: [0, 0, 0, 0], lost: 0, chip: 0, dirt: 0, light: 0, centering: { horizontal: .52, vertical: null }, ...o }), g = (a, b = {}) => Object.values(grade([side(a), side(b)])).join("-");
   assert.deepEqual([g({}), g({ lost: 5 }), g({}, { lost: 10 }), g({ dirt: 3 }), g({ lost: 27, chip: 13 }), g({ lost: 90, chip: 61 }), g({ lost: 500 })], ["NM-EX", "NM-EX", "EX-GD", "EX-GD", "LP-PL", "PL-PO", "PL-PO"]);
   const f = Object.fromEntries(findings(side({ chip: 13, dirt: 3 }), side({ edges: [.8, 0, 0, 0] })));
-  assert.deepEqual(f, { Kanten: "Viele weiße Stellen", Ecken: "Kaum weiße Stellen", Oberfläche: "Farbe abgerissen, rund 13 mm²", Sauberkeit: "Dunkle Flecken, rund 3 mm²", Zentrierung: "52/48 links/rechts" });
+  assert.deepEqual(f, { Kanten: "Viele weiße Stellen", Ecken: "Kaum weiße Stellen", Oberfläche: "Farbe abgerissen, rund 13 mm²", Knicke: "Nicht geprüft", Sauberkeit: "Dunkle Flecken, rund 3 mm²", Zentrierung: "52/48 links/rechts" });
   assert.match(findings(side({ measurable: false, edges: [], corners: [], centering: null }), side({}))[0][1], /nur Rückseite/);
   assert.equal(inspect({ data: new Uint8ClampedArray(400 * 600 * 4).fill(90), width: 400, height: 600 }).problem, "suche");
+});
+/** Künstliche Karte mit Papierstruktur; der Knick wirft je nach Lichtseite einen anderen Schatten. */
+function lit(side, bend) {
+  const width = 1100, height = 1500, data = new Uint8ClampedArray(width * height * 4), noise = (x, y) => { const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return v - Math.floor(v); };
+  for (let y = 0, p = 0; y < height; y++) for (let x = 0; x < width; x++, p += 4) {
+    const u = (x - 100) / 900, v = (y - 120) / 1257; let c = [25, 25, 28];
+    if (u >= 0 && u < 1 && v >= 0 && v < 1) { c = card(u, v); const d = u - 0.7 - (v - 0.7) * 0.15, light = 1 + side * ((noise(x >> 1, y >> 1) - 0.5) * 0.24 + (bend && v > 0.6 && v < 0.85 && Math.abs(d) < 0.004 ? 0.14 : 0)); c = c.map(k => k * light); }
+    data.set([...c, 255], p);
+  }
+  return { data, width, height };
+}
+const card = (u, v) => Math.min(u, 1 - u) < 0.05 || Math.min(v, 1 - v) < 0.036 ? [230, 200, 60] : v > 0.12 && v < 0.5 && u > 0.1 && u < 0.9 ? [[200, 90, 80], [90, 160, 200], [120, 190, 110], [210, 170, 120]][((u * 9 | 0) * 7 + (v * 13 | 0) * 5) % 4] : v > 0.55 && v < 0.6 && (u * 40 | 0) % 3 ? [40, 40, 40] : [150, 180, 220];
+test("Knicke: gefunden bei Licht von zwei Seiten, sonst nichts erfunden", () => {
+  const reference = { width: 600, height: 825, data: new Uint8ClampedArray(600 * 825 * 4) }; for (let i = 0; i < 600 * 825; i++) reference.data.set([...card((i % 600 + .5) / 600, ((i / 600 | 0) + .5) / 825), 255], i * 4);
+  const bent = creases(lit(1, true), lit(-1, true), reference); assert.ok(bent.lines?.length >= 1 && bent.lines[0] > 12 && bent.lines[0] < 30, JSON.stringify([bent.problem, bent.lines]));
+  assert.deepEqual(creases(lit(1, false), lit(-1, false), reference).lines, []);
+  assert.equal(creases(lit(1, true), lit(1, true), reference).problem, "licht");
+  const plain = { measurable: true, edges: [0], corners: [0], lost: 0, chip: 0, dirt: 0, light: 0 };
+  assert.deepEqual([grade([plain], [20]), grade([plain], [])], [{ best: "GD", worst: "LP" }, { best: "NM", worst: "EX" }]);
 });
 test("Zustand: warmes Licht macht weißes Papier nicht gelb", () => {
   const original = new Uint8ClampedArray(60000 * 4).map((_, i) => [200, 180, 160, 255][i % 4]), photo = new Uint8ClampedArray(original.length).map((_, i) => [200, 162, 104, 255][i % 4]);
