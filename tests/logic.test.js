@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { parse, number, key } from "../lib/text.js";
 import { Matcher } from "../lib/matcher.js";
 import { Looks } from "../lib/looks.js";
+import { findings, grade, inspect } from "../lib/condition.js";
 import { Accumulator, ScanEngine } from "../lib/engine.js";
 
 const catalog = JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url))), matcher = new Matcher(catalog);
@@ -240,4 +241,21 @@ test("Alte Karten: 1. Auflage bleibt offen statt einfach Normal", () => {
     assert.equal(settledVariant(old), null); assert.equal(settledVariant(old, "normal"), null);
   }
   assert.equal(settledVariant({ variants_detailed: [{ type: "Normal", variantId: "n" }, { type: "Normal", stamp: ["pikachu"], variantId: "p" }] }), "n");
+});
+
+test("Zustand: Spanne und Befunde", () => {
+  const side = o => ({ measurable: true, edges: [0, 0, 0, 0], corners: [0, 0, 0, 0], lost: 0, chip: 0, dirt: 0, light: 0, centering: { horizontal: .52, vertical: null }, ...o }), g = (a, b = {}) => Object.values(grade([side(a), side(b)])).join("-");
+  assert.deepEqual([g({}), g({ lost: 5 }), g({}, { lost: 10 }), g({ dirt: 3 }), g({ lost: 27, chip: 13 }), g({ lost: 90, chip: 61 }), g({ lost: 500 })], ["NM-EX", "NM-EX", "EX-GD", "EX-GD", "LP-PL", "PL-PO", "PL-PO"]);
+  const f = Object.fromEntries(findings(side({ chip: 13, dirt: 3 }), side({ edges: [.8, 0, 0, 0] })));
+  assert.deepEqual(f, { Kanten: "Viele weiße Stellen", Ecken: "Kaum weiße Stellen", Oberfläche: "Farbe abgerissen, rund 13 mm²", Sauberkeit: "Dunkle Flecken, rund 3 mm²", Zentrierung: "52/48 links/rechts" });
+  assert.match(findings(side({ measurable: false, edges: [], corners: [], centering: null }), side({}))[0][1], /nur Rückseite/);
+  assert.equal(inspect({ data: new Uint8ClampedArray(400 * 600 * 4).fill(90), width: 400, height: 600 }).problem, "suche");
+});
+test("Zustand gilt für genau ein Exemplar und übersteht die Sicherung", () => {
+  const c = new Collection(), a = c.add({ card: "x" }); c.add({ card: "x" });
+  const e = c.checked(a.id, { best: "EX", worst: "GD" }, 5); assert.deepEqual([e.count, e.condition, a.count, a.condition], [1, "GD", 1, ""]);
+  c.add({ card: "x" }); assert.deepEqual([a.count, e.count], [2, 1]);
+  c.more(e.id); assert.deepEqual([c.count, c.entries.length, e.count, c.entries.filter(x => x.check).length], [4, 2, 1, 1]);
+  assert.deepEqual(Collection.parse(c.export()).find(x => x.id === e.id).check, { best: "EX", worst: "GD", at: 5 });
+  assert.equal(Collection.parse({ ...c.export(), entries: [{ ...e, check: { best: "<b>", worst: "GD", at: 1 } }] })[0].check, undefined);
 });

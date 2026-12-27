@@ -80,3 +80,8 @@ body { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
 .move { border-bottom: 1px solid var(--line); padding: 10px 0; } .move div { display: flex; justify-content: space-between; gap: 12px; } .move small { color: var(--dim); font-size: 15px; } .move p { margin-top: 4px; }
 figure { margin: 8px 0 0; } figure svg { width: 100%; background: var(--card); border-radius: 12px; } figure polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; } figure circle { fill: var(--accent); } figcaption { display: flex; justify-content: space-between; color: var(--dim); font-size: 15px; }
 @media (min-width: 800px) { #stage, #tools, main { max-width: 620px; margin-inline: auto; } }
+
+#check { width: 100%; max-width: 620px; height: 100dvh; max-height: none; margin: 0 auto; border-radius: 0; background: var(--bg); padding-top: calc(16px + env(safe-area-inset-top)); }
+#check h3 { font-size: 20px; margin: 22px 0 8px; } #check form { margin-top: 22px; } #check .hint { margin-top: 10px; } #check .worth { font-size: 26px; font-weight: 700; line-height: 1.2; } #check .warning { color: var(--warn); } #check .sub { color: var(--dim); }
+#check .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; } #check .wide .sides { grid-template-columns: 1fr; } #check canvas { width: 100%; display: block; border-radius: 4.5%/3.2%; cursor: zoom-in; } #check .wide canvas { cursor: zoom-out; } #check section > p { margin: 8px 0; } #check section > button { width: 100%; margin-top: 8px; }
+#check dl { margin: 10px 0 0; } #check .fact { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); } #checkResult button { width: 100%; margin-top: 16px; }

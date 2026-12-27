@@ -12,6 +12,7 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `worker.js`, `lib/ocr.js` | Texterkennung im Hintergrund |
 | `lib/vision.js` | Kartenkanten finden, entzerren |
 | `lib/text.js`, `lib/matcher.js`, `lib/engine.js` | Text auswerten, Karte zuordnen, Massenscan |
+| `lib/condition.js`, `check-worker.js` | Zustand aus Fotos schätzen |
 | `sw.js` | Offline-Speicher, mehrere Rechenkerne. Liest die Nummer aus `version.js`; bei neuen Modellen zusätzlich `BIG` erhöhen |
 | `version.js` | **Versionsnummer, bei jeder Änderung erhöhen.** Steht in den Einstellungen und im Protokoll |
 | `lib/looks.js`, `data/looks.bin` | Bildvergleich der ganzen Karte mit rund 29.000 Katalogbildern (je 64 Zahlen, gebaut mit `tools/build-looks.py` aus den Vorschaubildern von TCGdex) und Symbol der Basis-Energien |
@@ -32,3 +33,12 @@ Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/col
 - Der Wertverlauf besteht nur aus Tagesständen, die auf dem Gerät gespeichert wurden.
 - Ob eine Karte Reverse Holo ist, misst `lib/shine.js` am aufgedruckten Muster im Textfeld (Vergleich mit dem Originalbild, dafür ist Internet nötig). Kein Muster zählt nur bei Pokémon ab Karmesin & Purpur als Beleg für Normal oder Holo. Ball- und Kosmos-Muster werden nicht unterschieden.
 - Die Ausführung wird nur eingetragen, wenn danach oder nach den Angaben des Nutzers genau eine übrig bleibt. Sonst ist sie „offen“ und zählt mit dem niedrigsten möglichen Preis.
+
+## Zustand prüfen
+
+`lib/condition.js` misst ein Foto der Vorderseite und eins der Rückseite. Die Fotos bleiben auf dem Gerät und werden nicht gespeichert.
+
+- Die Vorderseite wird mit dem Originalbild von TCGdex zur Deckung gebracht, die Rückseite mit einem groben Muster der internationalen Rückseite.
+- Gemessen werden weiße Kanten und Ecken, abgerissene Farbe, dunkle und helle Flecken und die Zentrierung.
+- Das Ergebnis ist immer eine Spanne aus zwei Cardmarket-Stufen. Die Grenzen in `grade` sind an wenigen echten Karten eingestellt und nicht amtlich.
+- **Nicht erkannt** werden feine Kratzer, Knicke und Druckstellen. Auf silbernen Rändern und Karten mit Bild bis zum Rand sind weiße Kanten vorn nicht messbar. Japanische Rückseiten gehen nicht. Auf der Rückseite werden Flecken nur in glatten Bereichen gesucht.

@@ -1,6 +1,7 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
 import { Collection, CONDITIONS, facts, priceOf, rarityOf, settledVariant, valueOf, variants } from "./lib/collection.js";
+import { findings, grade } from "./lib/condition.js";
 import { describeShine, shineOf } from "./lib/foil.js";
 import { finishOf } from "./lib/shine.js";
 import { key } from "./lib/text.js";
@@ -10,6 +11,34 @@ const element = (tag, props = {}, ...children) => { const e = Object.assign(docu
 const euro = v => v == null ? "–" : v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 const day = iso => iso ? iso.slice(0, 10).split("-").reverse().join(".") : "";
 const STORE = "sammlung";
+const problems = {
+  suche: "Karte nicht gefunden. Liegt die richtige Karte da und die richtige Seite oben?",
+  kante: "Der Kartenrand ist nicht eindeutig. Lege die Karte allein auf eine dunkle, einfarbige Fläche und fotografiere ohne Blitz.",
+  klein: "Die Karte ist zu klein im Bild. Gehe näher heran.",
+  untergrund: "Der Untergrund ist zu hell. Weiße Kanten sind darauf nicht zu sehen. Nimm eine dunkle Fläche.",
+  spiegelung: "Die Karte spiegelt. Fotografiere ohne Blitz und drehe sie etwas vom Licht weg.",
+  fehler: "Die Messung hat nicht geklappt. Bitte versuche es noch einmal."
+};
+/** Foto auf die Größe bringen, an der die Messung eingestellt ist. */
+async function pixels(blob, longest, exact = null) {
+  const picture = await createImageBitmap(blob, { imageOrientation: "from-image" }), f = Math.min(1, longest / Math.max(picture.width, picture.height)), [width, height] = exact ?? [Math.round(picture.width * f), Math.round(picture.height * f)];
+  const c = element("canvas", { width, height }), x = c.getContext("2d", { willReadFrequently: true });
+  x.fillStyle = "#fff"; x.fillRect(0, 0, width, height); x.imageSmoothingQuality = "high"; x.drawImage(picture, 0, 0, width, height); picture.close();
+  const { data } = x.getImageData(0, 0, width, height); c.width = 0;
+  return { data, width, height };
+}
+const measure = message => new Promise((resolve, reject) => {
+  const worker = new Worker("./check-worker.js", { type: "module" }), end = f => v => { clearTimeout(timer); worker.terminate(); f(v); }, timer = setTimeout(end(() => resolve({ problem: "fehler" })), 60000);
+  worker.onmessage = e => end(resolve)(e.data); worker.onerror = end(() => resolve({ problem: "fehler" }));
+  worker.postMessage(message);
+});
+/** Kartenbild mit markierten Stellen. Die Marken sind etwas vergrößert, damit man sie sieht. */
+function marked({ image, mask }) {
+  const { width: W, height: H } = image, data = new Uint8ClampedArray(image.data), colors = [, [255, 45, 85], [255, 45, 85], [57, 255, 20], [0, 229, 255]];
+  for (let i = 0; i < mask.length; i++) if (mask[i]) { const c = colors[mask[i]], x = i % W, y = i / W | 0; for (let b = Math.max(0, y - 2); b <= Math.min(H - 1, y + 2); b++) for (let a = Math.max(0, x - 2); a <= Math.min(W - 1, x + 2); a++) data.set(c, (b * W + a) * 4); }
+  const canvas = element("canvas", { width: W, height: H }); canvas.getContext("2d").putImageData(new ImageData(data, W, H), 0, 0);
+  return canvas;
+}
 
 export class CollectionView {
   /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
@@ -161,6 +190,59 @@ export class CollectionView {
     if (e) { this.open = e.id; this.save(); this.renderDetail(); }
   }
 
+  // MARK: Zustand prüfen
+
+  async check(id) {
+    const entry = this.collection.get(id); if (!entry) return;
+    const run = this.checking = {}, info = this.cards.info(entry.card), dialog = $("check"), body = $("checkBody"), alive = () => this.checking === run && dialog.open;
+    const intro = element("p", { className: "hint", textContent: "Nimm die Karte aus der Hülle. Lege sie allein auf eine dunkle, einfarbige Fläche. Fotografiere gerade von oben, ohne Blitz. Die Karte soll das Bild fast ausfüllen." }), result = {}, reply = element("div", { id: "checkResult" });
+    const variant = variants(info).find(v => v.id === entry.variant), shiny = variant ? variant.type !== "normal" : entry.finish !== "normal" && entry.finish !== "flach";
+    let original = null;
+    const reference = async () => { // möglichst in der Sprache der Karte, sonst ohne Vergleich der Schrift
+      if (original) return original;
+      const own = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${entry.language ?? "de"}`);
+      for (const url of new Set([own, info.image])) { const r = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) }); if (r.ok) return original = { picture: await pixels(await r.blob(), 0, [600, 825]), text: url === own && !!entry.language }; }
+      throw new Error("Originalbild fehlt");
+    };
+    const side = (name, front) => {
+      const state = element("p", { className: "sub", role: "status" }), picture = element("div"), file = element("input", { type: "file", accept: "image/*", hidden: true }); file.setAttribute("capture", "environment");
+      const button = element("button", { type: "button", className: "main", textContent: `${name} fotografieren`, onclick: () => file.click() });
+      file.onchange = async () => {
+        const blob = file.files[0]; file.value = ""; if (!blob) return;
+        button.disabled = true; result[name] = null; picture.replaceChildren(); reply.replaceChildren(); state.textContent = "Wird gemessen …";
+        let r, text;
+        try {
+          let o = null;
+          if (front) try { o = await reference(); } catch { text = "Das Originalbild zum Vergleich lässt sich nicht laden. Dafür brauchst du Internet."; }
+          if (!text) { const photo = await pixels(blob, 2016); r = await measure({ photo, reference: o?.picture ?? null, options: { text: o?.text ?? true, shiny: front && shiny, framed: !/^ecard/.test(this.card(entry.card).set.id) } }); }
+        } catch { r = { problem: "fehler" }; }
+        if (!alive()) return;
+        button.disabled = false; state.textContent = text ?? (r.problem ? problems[r.problem] : ""); state.className = text || r.problem ? "warning" : "sub";
+        button.textContent = `${name} ${r && !r.problem ? "neu" : "noch einmal"} fotografieren`; button.className = r && !r.problem ? "" : "main";
+        if (!r || r.problem) return;
+        const c = marked(r); c.setAttribute("role", "img"); c.setAttribute("aria-label", `${name} mit markierten Stellen`); c.onclick = () => body.classList.toggle("wide");
+        picture.replaceChildren(c); delete r.image; delete r.mask; result[name] = r; finish();
+      };
+      return element("section", {}, element("h3", { textContent: name }), picture, state, button, file);
+    };
+    const finish = () => {
+      const front = result.Vorderseite, back = result["Rückseite"]; if (!front || !back) return;
+      const g = grade([front, back]), long = v => CONDITIONS.find(c => c[0] === v)[1].replace(/ \(.*/, "");
+      reply.replaceChildren(element("h3", { textContent: "Ergebnis" }), element("p", { className: "worth", textContent: `${long(g.best)} bis ${long(g.worst)}` }),
+        element("dl", {}, ...findings(front, back).map(([k, v]) => element("div", { className: "fact" }, element("dt", { textContent: k }), element("dd", { textContent: v })))),
+        element("p", { className: "hint", textContent: "Rot: Farbe fehlt. Grün: dunkler Fleck. Blau: helle Stelle. Tippe auf ein Bild, um es groß zu sehen." }),
+        element("p", { className: "hint", textContent: "Das ist eine Schätzung, keine offizielle Bewertung. Feine Kratzer, Knicke und Druckstellen sieht die App nicht. Prüfe sie selbst im schrägen Licht." }),
+        element("button", { type: "button", className: "main", textContent: `Als ${long(g.worst)} eintragen`, onclick: () => {
+          const e = this.collection.checked(id, g); dialog.close();
+          if (e) { this.open = e.id; this.save(); this.renderDetail(); }
+        } }), element("p", { className: "hint", textContent: "Eingetragen wird vorsichtshalber die schlechtere der beiden Stufen. Du kannst sie danach ändern." }));
+      reply.scrollIntoView({ behavior: "smooth", block: "start" });
+    };
+    body.className = ""; body.replaceChildren(element("h2", { textContent: "Zustand prüfen" }), ...info?.image ? [intro, element("div", { className: "sides" }, side("Vorderseite", true), side("Rückseite", false)), reply] : [element("p", { className: "hint", textContent: info ? "Für diese Karte gibt es kein Originalbild zum Vergleich. Den Zustand musst du hier selbst wählen." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." })]);
+    dialog.onclose = () => { if (this.checking === run) this.checking = null; body.replaceChildren(); };
+    dialog.showModal(); dialog.scrollTop = 0;
+  }
+
   renderDetail() {
     const entry = this.collection.get(this.open);
     if (!entry) { $("detail").close(); return; }
@@ -170,7 +252,7 @@ export class CollectionView {
     const number = element("div", { className: "stepper" }, element("button", { type: "button", textContent: "−", ariaLabel: "Eine Karte weniger", onclick: () => {
       if (entry.count === 1 && !confirm(`${card.name} aus der Sammlung entfernen?`)) return;
       this.collection.setCount(entry.id, entry.count - 1); this.save(); this.renderDetail();
-    } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.setCount(entry.id, entry.count + 1); this.save(); this.renderDetail(); } }));
+    } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.more(entry.id); this.save(); this.renderDetail(); if (entry.check) alert("Die weitere Karte steht als eigener Eintrag in der Sammlung, weil der geprüfte Zustand nur für diese hier gilt."); } }));
     const parts = [element("div", { className: "large" }, this.shiny(entry, info, options.find(v => v.id === entry.variant), true)), element("h2", { textContent: card.name }),
       element("p", { className: "sub", textContent: [card.set.name, card.set.id !== "energie" && `${card.local}${card.set.official ? `/${card.set.official}` : ""}`].filter(Boolean).join(" · ") })];
     const badges = [rarityOf(info), this.variantName(r)].filter(Boolean);
@@ -185,6 +267,8 @@ export class CollectionView {
     const mine = [];
     if (options.length) mine.push(select("Ausführung", [...(entry.variant ? [] : [["", "Bitte wählen"]]), ...options.map(v => [v.id, v.name])], entry.variant, v => v && this.edit({ variant: v })));
     mine.push(select("Zustand", CONDITIONS, entry.condition, v => this.edit({ condition: v })));
+    if (entry.check) mine.push(element("p", { className: "hint", textContent: `Geprüft am ${new Date(entry.check.at).toLocaleDateString("de-DE")}: geschätzt ${entry.check.best} bis ${entry.check.worst}.` }));
+    mine.push(element("button", { type: "button", textContent: entry.count > 1 ? "Zustand einer Karte prüfen" : entry.check ? "Zustand neu prüfen" : "Zustand prüfen", onclick: () => this.check(entry.id) }));
     const spoken = Object.keys(card.names).filter(l => this.languages[l]);
     if (spoken.length) mine.push(select("Sprache", [...(entry.language ? [] : [["", "Nicht erkannt"]]), ...spoken.map(l => [l, this.languages[l]])], entry.language, v => v && this.edit({ language: v })));
     mine.push(element("div", { className: "fact" }, element("span", { textContent: "Anzahl" }), number));
