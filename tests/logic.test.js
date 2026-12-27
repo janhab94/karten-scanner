@@ -226,3 +226,18 @@ test("Sammlung: Messung gilt für genau ein Exemplar", () => {
   c.add({ card: "x" }); assert.equal(c.judge(c.entries.at(-1).id, "x", "reverse", common).count, 2); assert.equal(c.count, 3);
   assert.equal(c.judge("weg", "y", "reverse", common), null); assert.equal(Collection.parse(c.export())[0].finish.length > 0, true);
 });
+
+test("Basis-Energie: doppelt gelesene und abgeschnittene Kopfzeile", () => {
+  const at = (text, y, x) => ({ text, y, x });
+  assert.equal(parse([at("Basis-Energie", .05, .1), at("ENERGIE", .05, .7), at("Basis--Energie", .11, .1), at("SVEDE 003", .94, .1)]).energy, true);
+  assert.equal(parse([at("Basis-Energi", .04, .1), at("Basis--Energie", .1, .1)]).energy, true);
+  assert.equal(parse([at("Doppel-Turbo-Energie", .1, .1), at("ENERGIE", .05, .7)]).energy, false);
+});
+
+test("Alte Karten: 1. Auflage bleibt offen statt einfach Normal", () => {
+  for (const stamp of ["1. Auflage", "1st-edition"]) {
+    const old = { variants_detailed: [{ type: "Normal", variantId: "n" }, { type: "Normal", stamp: [stamp], variantId: "e" }] };
+    assert.equal(settledVariant(old), null); assert.equal(settledVariant(old, "normal"), null);
+  }
+  assert.equal(settledVariant({ variants_detailed: [{ type: "Normal", variantId: "n" }, { type: "Normal", stamp: ["pikachu"], variantId: "p" }] }), "n");
+});

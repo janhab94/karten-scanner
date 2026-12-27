@@ -53,7 +53,8 @@ export class CollectionView {
    *  @param compare führt die Messung im Hintergrund aus @returns { entry, name, note } oder null */
   async judge(id, card, language, compare) {
     const info = this.cards.info(card) ?? await this.cards.load(card);
-    if (!info?.image || variants(info).filter(v => !v.special).length < 2) return null;
+    const types = new Set(variants(info).filter(v => !v.special).map(v => v.type));
+    if (!info?.image || !types.has("reverse") || types.size < 2) return null;
     // Das Originalbild muss dieselbe Sprache haben, sonst gilt der andere Text als Muster.
     const url = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`), response = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) });
     if (!response.ok) return null;
@@ -114,9 +115,10 @@ export class CollectionView {
     const all = this.collection.entries.map(e => this.row(e)), needle = key($("find").value), set = $("bySet").value;
     const total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0), without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), vague = all.some(r => r.price.value != null && !r.price.exact);
     const dates = all.map(r => r.info?.pricing?.cardmarket?.updated?.slice(0, 10) ?? r.options.find(v => v.market)?.market.updated?.slice(0, 10)).filter(Boolean).sort();
-    $("total").textContent = all.length ? `${vague ? "ab " : ""}${euro(total)}` : "Noch leer";
     const different = new Set(all.map(r => r.entry.card)).size, count = this.collection.count;
-    $("summary").textContent = all.length ? [`${count} ${count === 1 ? "Karte" : "Karten"}, ${different} verschiedene`, dates.length && `Cardmarket-Preistrend, Stand ${dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} bis ${day(dates.at(-1))}`}`].filter(Boolean).join(" · ") : "Erkannte Karten landen automatisch hier.";
+    $("summary").textContent = all.length ? [`${different} verschiedene`, dates.length && `Cardmarket-Preistrend, Stand ${dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} bis ${day(dates.at(-1))}`}`].filter(Boolean).join(" · ") : "Erkannte Karten landen automatisch hier.";
+    $("amount").textContent = count.toLocaleString("de-DE");
+    $("total").textContent = all.length && without === count ? "–" : `${vague ? "ab " : ""}${euro(total)}`;
     const notes = [this.progress, !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
     $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t }))); $("notes").hidden = !notes.length;
     $("collectionTools").hidden = !all.length;
