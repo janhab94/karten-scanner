@@ -1,5 +1,6 @@
 // Hintergrundprozess: lädt die Texterkennung und liest Karten, damit die Kameravorschau flüssig bleibt.
 import * as ort from "./vendor/ort.wasm.min.mjs";
+import { parse } from "./lib/text.js";
 import { CardReader } from "./lib/ocr.js";
 import { Looks } from "./lib/looks.js";
 import { CROP, EDGE, measure } from "./lib/shine.js";
@@ -89,6 +90,9 @@ onmessage = async ({ data }) => {
     }
     last = { image, quad };
     const loose = data.loose && !fitted, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
-    postMessage({ type: "lines", id: data.id, lines, place, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    // Nummer nicht lesbar, oder die vorige Aufnahme führte zu nichts: noch einmal vergrößert hinsehen.
+    const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0) : [];
+    lines.push(...closer);
+    postMessage({ type: "lines", id: data.id, lines, place, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

@@ -70,7 +70,9 @@ Spiegelt die Lampe auf dem Namen, genügt sein Anfang (ab drei Buchstaben). Daf�
 
 ## Licht
 
-`lib/light.js` misst die hellsten 5 % im Rahmen. Unter 110 geht im Modus „Auto“ die Taschenlampe an (gute Fotos: 160 bis 235, dunkler Ständer: 109). Sie geht aus, wenn sie zu stark spiegelt oder 45 Sekunden nichts passiert. Die Werte stehen im Protokoll und sind mit echter Lampe noch nicht geprüft.
+`lib/light.js` misst die hellsten 5 % im Rahmen. Unter 110 geht im Modus „Auto“ die Taschenlampe an (gute Fotos: 160 bis 235, dunkler Ständer: 109). Sie geht aus, wenn sie zu stark spiegelt oder 45 Sekunden nichts passiert. Die Werte stehen im Protokoll und sind mit echter Lampe noch nicht geprüft. Im Kartenständer kommt das Licht auch schon unter 150 dazu, wenn die Kartennummer nach drei Aufnahmen nicht lesbar war; die Karte bekommt dann weitere Aufnahmen.
+
+Ist keine Nummer lesbar, liest `closer` in `lib/ocr.js` eine untere Ecke doppelt so groß und mit angehobenem Kontrast. Jede weitere Aufnahme nimmt eine andere Ecke oder Aufbereitung.
 
 ## Sicherung auf GitHub
 

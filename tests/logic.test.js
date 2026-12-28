@@ -546,3 +546,13 @@ test("japanische Startersets am Kürzel, POP-Serie mit angeklebtem Setzeichen", 
   for (const id of ["SVLN-016", "SVLS-016"]) assert.equal(sure([L(matcher.byID.get(id).names.ja, .05), L(`G${id.slice(0, 4)}`, .95), L("016/022", .96)]).card.id, id);
   assert.equal(sure([L(matcher.byID.get("pop7-12").names.en, .05), L("40 HP", .05), L("12/177", .96), L("©2008 Pokémon", .97)]).card.id, "pop7-12");
 });
+test("Test mit 6.4: Nummer der Karte darunter, Kontrast, Licht als Hilfe", async () => {
+  // Sandamer liegt auf Machomei 46/111; dessen Nummer wurde viermal gelesen, die eigene nur einmal.
+  const lines = [L("Sandamer", .05), L("KP 70", .05), L("46/111", .97), L("©2009 Pokémon", .97)], a = new Accumulator(); a.add(parse(lines)); a.add(parse(lines)); a.add(parse([...lines, L("41/62", .95)]));
+  const r = matcher.recognize(a.merged); assert.deepEqual([r.kind, r.matches[0].card.id, r.margin >= 0.2], ["confident", "base3-41", true]);
+  const { sharpen } = await import("../lib/ocr.js"), w = 80, h = 40, data = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = (x < 40 ? 40 : 160) - (y % 8 < 2 ? 12 : 0); data.set([v, v, v, 255], (y * w + x) * 4); }
+  sharpen({ data, width: w, height: h }, 10); assert.ok(data[(20 * w + 5) * 4] - data[(17 * w + 5) * 4] > 60, "dunkle Schrift im Schatten");
+  const { Light } = await import("../lib/light.js"), l = new Light(); l.reset(0);
+  assert.deepEqual([l.help(1, { top: 180 }), l.help(1, { top: 5 }), l.help(1, { top: 118 }), l.on, l.help(2, { top: 118 })], [false, false, true, true, false]);
+});
