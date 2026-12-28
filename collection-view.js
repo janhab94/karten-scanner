@@ -355,7 +355,7 @@ export class CollectionView {
 
   cloudText() {
     const c = this.cloud, when = c.at ? new Date(c.at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null, last = when ? ` Zuletzt gesichert: ${when}.` : "";
-    return { aus: "Noch nicht verbunden.", bereit: `Verbunden.${last}`, wartet: `Neue Änderungen werden gleich gesichert.${last}`, laeuft: "Wird gesichert …", gut: `Alles gesichert, ${when}.`, offline: `${c.error}${last}`, fehler: `${c.error}${last}`, streit: "Auf GitHub liegt ein anderer Stand. Bitte entscheide, welcher gilt." }[c.state];
+    return { aus: "Noch nicht verbunden.", bereit: `Verbunden.${last}`, wartet: `Neue Änderungen werden gleich gesichert.${last}`, laeuft: "Wird gesichert …", gut: this.collection.count ? `Alles gesichert: ${this.collection.count === 1 ? "1 Karte" : `${this.collection.count.toLocaleString("de-DE")} Karten`}, ${when}.` : "Verbunden, aber die Sammlung auf diesem Gerät ist leer. Es gibt noch nichts zu sichern.", offline: `${c.error}${last}`, fehler: `${c.error}${last}`, streit: "Auf GitHub liegt ein anderer Stand. Bitte entscheide, welcher gilt." }[c.state];
   }
   renderCloud() {
     const bad = ["fehler", "streit"].includes(this.cloud.state), text = this.cloudText();

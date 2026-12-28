@@ -332,6 +332,12 @@ test("GitHub: sichern, Verlauf, Funkloch und zwei Geräte ohne Verlust", async (
   const versions = await two.cloud.history(); assert.equal(versions.length, h.commits.length); await two.cloud.restore(await two.cloud.version(versions.at(-1).sha)); assert.equal(two.collection.count, 2); assert.equal(h.commits.at(-1).text, h.commits[0].text);
   for (const d of [one, two]) d.cloud.disconnect(); assert.equal(one.cloud.connected, false);
 });
+test("GitHub: eine leere Sicherung fragt nicht nach und verdrängt keine Karten", async () => {
+  const h = hub(), empty = device(h), full = device(h, [{ id: "a", card: "base1-4", count: 2, added: 1 }]);
+  await empty.cloud.connect("a/b", "github_pat_x"); await full.cloud.connect("a/b", "github_pat_x");
+  assert.deepEqual([full.cloud.state, full.collection.count, read(h.commits.at(-1).text)[0].count], ["gut", 2, 2]);
+  await empty.cloud.sync(); assert.equal(empty.collection.count, 2); for (const d of [empty, full]) d.cloud.disconnect();
+});
 test("GitHub: öffentlicher Speicherort, falscher Schlüssel und unlesbare Sammlung", async () => {
   const h = hub(), d = device(h, [{ id: "a", card: "base1-4", count: 1, added: 1 }]);
   await assert.rejects(d.cloud.connect("a/b", "ghp_x"), /kein passender/); await assert.rejects(d.cloud.connect("a/b", "github_pat_y"), /ungültig/);
