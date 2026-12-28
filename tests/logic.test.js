@@ -558,7 +558,7 @@ test("Test mit 6.4: Nummer der Karte darunter, Kontrast, Licht als Hilfe", async
 });
 test("Test mit 6.5: verlesene Nummern im Halbdunkel, Sandan nur einmal zur Prüfung, Reverse vor 2023", async () => {
   const { finishOf } = await import("../lib/shine.js"), m = (pattern, id) => finishOf({ match: .94, pattern, sharp: .53, wheel: .09 }, { set: { id }, category: "Pokemon" });
-  assert.deepEqual([m(3.99, "bw9"), m(5.5, "bw9"), m(3.99, "sv01")], ["", "reverse", "reverse"]);
+  assert.deepEqual([m(3.99, "bw9"), m(5.5, "bw9"), m(3.99, "sv01")], ["", "reverse", "flach"]);
   const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), x = new Matcher(catalog); x.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), x.cards);
   const run = (looks, ...frames) => { const v = new Float32Array(x.looks.count).fill(.3), a = new Accumulator(); for (const [id, s] of Object.entries(looks)) v[x.looks.row.get(id)] = s; for (const f of frames) a.add({ ...parse(f), looks: v }); const r = x.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : null; };
   const sandan = [L("Basis-Pokémon", .04), L("Sandan", .05), L("40 KP", .05), L("verteidigende Pokémon während des", .7)], shapes = { "base4-91": .91, "lc-91": .89, "xy12-54": .87, "base1-62": .74 };
@@ -608,4 +608,12 @@ test("Datenbank nennt pauschal nur Normal: Ausführungen vom US-Markt, gespeiche
   assert.deepEqual(["generated", "generated-reverse"].map(v => priceOf(common, v).trend), [.11, .38]); assert.equal(settledVariant(common, "reverse"), "generated-reverse");
   assert.deepEqual(look(card(["holofoil", "reverse-holofoil"])), ["Holo/generated", "Reverse Holo/generated-reverse"]); assert.deepEqual(look(card(["holofoil"])), ["Holo/generated"]);
   assert.deepEqual(look(card(null)), ["Normal/generated"]); assert.deepEqual(look(card(null, { suffix: "TAG TEAM-GX" })), ["Holo/generated"]); assert.deepEqual(look(card(null, { rarity: "Versteckt Selten" })), ["Holo/generated"]);
+});
+test("Erste echte Karten: Tenterra ist normal, Feuer-Energie im Halbdunkel", () => {
+  const f = (pattern, wheel) => finishOf({ pattern, wheel, match: .91, sharp: .45 }, { set: { id: "sv01" }, category: "Pokemon" });
+  assert.deepEqual([f(3.92, .06), f(3.88, .02), f(4.5, .06), f(11, 0), f(6.3, .61)], ["flach", "flach", "", "reverse", "reverse"]);
+});
+test("Feuer-Energie SVE 002: Nummer ohne lesbare Sprache genügt, widerspricht aber nicht dem Symbol", () => {
+  const e = parse([L("Basis-Energie", .05), L("ENERGIE", .05), L("SVE 002", .96)]); assert.deepEqual([e.numbers, e.codes, e.languageCode, e.energy], [[{ number: "2", total: null }], ["SVE"], null, true]);
+  assert.equal(matcher.recognize(e).matches[0].card.id, "sve-002");
 });
