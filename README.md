@@ -90,3 +90,10 @@ Spiegelt die Lampe auf dem Namen, genügt sein Anfang (ab drei Buchstaben). Daf�
 - Das Ergebnis ist immer eine Spanne aus zwei Cardmarket-Stufen. Die Grenzen in `grade` sind an wenigen echten Karten eingestellt und nicht amtlich.
 - Knicke sucht `lib/creases.js` freiwillig mit zwei weiteren Fotos, einmal mit Licht von links und einmal von rechts. Gedrucktes ist auf beiden gleich, ein Knick wirft verschiedene Schatten. Eingestellt an einer Karte mit und einer ohne Knick; gemeldet werden Linien ab 8 mm, nicht auf dunklen Farben und nicht ganz am Rand.
 - **Nicht erkannt** werden feine Kratzer und kleine Druckstellen. Auf silbernen Rändern und Karten mit Bild bis zum Rand sind weiße Kanten vorn nicht messbar. Japanische Rückseiten gehen nicht. Auf der Rückseite werden Flecken nur in glatten Bereichen gesucht.
+
+## Alte und japanische Karten
+
+- **Alte Karten ohne lesbare Nummer** zählt die App nur, wenn Name und Bild in zwei Aufnahmen passen. Englische Nachdrucke mit demselben Bild (Base Set 2, Legendary Collection) scheiden aus, wenn die Karte deutsch ist. Bei englischen Karten bleibt die Frage offen und die Karte kommt zur Prüfung.
+- **Japanische Karten** erkennt die App an Name, Nummer und Set-Angabe. Pokémon zeigt sie mit deutschem Namen, z. B. „Flegmon (ヤドン)“. Trainerkarten behalten den japanischen Namen.
+- Japanische Karten **ohne aufgedruckte Kartennummer** (etwa bis 2000) kommen zur Prüfung. Einige japanische Sets fehlen in der Datenbank oder haben dort kein Bild.
+- Pokéball- und Meisterball-Muster auf japanischen Karten kann die App noch nicht unterscheiden.

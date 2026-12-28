@@ -191,7 +191,7 @@ export class CollectionView {
     for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.filter(r => fits(r, f)).reduce((n, r) => n + r.entry.count, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt"].includes(f); }
     $("worth").hidden = !all.length; if ($("worth").open) this.renderWorth();
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
-      && (!needle || [...Object.values(r.card.names), r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => key(t).includes(needle))));
+      && (!needle || [...Object.values(r.card.names), r.card.name, r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => key(t).includes(needle))));
     const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => a.card.name.localeCompare(b.card.name, "de"), nummer: (a, b) => a.card.set.name.localeCompare(b.card.set.name, "de") || a.card.local.localeCompare(b.card.local, "de", { numeric: true }) }[$("sort").value];
     rows.sort(order);
     $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0; $("more").hidden = rows.length <= this.limit;

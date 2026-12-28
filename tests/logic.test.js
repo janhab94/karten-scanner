@@ -141,6 +141,23 @@ test("Bild und Text zusammen", () => {
   r = see("sv03-221", [L("TRAINER", .02), L("OBF DE 221/197", .95)]); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "sv03-221"]); // Name verdeckt
   r = see("base1-4", [L("Sterndu", .03), L("60 KP", .03), L("MEW DE 120/165", .95)]); assert.equal(r.kind, "ambiguous"); // Bild widerspricht dem Text
 });
+test("alte Karten ohne lesbare Nummer: Sprache und KP trennen Original und Nachdruck", () => { // echter Test mit Version 6.2
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog);
+  m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const see = (values, texts, times = 2) => { // Bildwerte wie auf dem iPhone gemessen
+    const looks = new Float32Array(m.looks.count).fill(.3), a = new Accumulator(); for (const [id, v] of Object.entries(values)) looks[m.looks.row.get(id)] = v;
+    for (let i = 0; i < times; i++) a.add({ ...parse(texts.map(t => L(t, .05))), looks }); const r = m.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : r.kind;
+  };
+  assert.equal(see({ "base4-71": .93, "xy12-55": .82, "base4-23": .78, "base1-47": .72 }, ["Digda", "30 KP"]), "base1-47");
+  assert.equal(see({ "xy12-54": .85, "lc-91": .83, "base4-91": .82, "base1-62": .66 }, ["Sandan", "40 KP"]), "base1-62");
+  assert.equal(see({ "lc-59": .85, "base2-43": .84 }, ["Rasaff", "70 KP"]), "base2-43");
+  assert.equal(see({ "lc-90": .91, "base4-90": .91, "base2-61": .88 }, ["Rihorn", "70 KP"]), "base2-61");
+  assert.equal(see({ "lc-84": .88, "base4-84": .85, "xy12-61": .72 }, ["Onix", "90 KP"]), "base1-56"); // heißt überall gleich: „KP“ verrät Deutsch
+  assert.equal(see({ "ex6-60": .95, "pop3-15": .71 }, ["Cubone", "50 HP"]), "ex6-60");
+  assert.equal(see({ "base4-71": .93, "xy12-55": .82, "base1-47": .72 }, ["Diglett", "30 HP"]), "ambiguous"); // englisch: Original oder Nachdruck bleibt offen
+  assert.equal(see({ "lc-84": .88, "base4-84": .85 }, ["Onix", "90"]), "ambiguous"); // Sprache unbekannt
+  assert.equal(see({ "base4-71": .93 }, ["Digda", "30 KP"], 1), "ambiguous"); // eine Aufnahme genügt nicht
+});
 test("Promo ohne lesbares Sprachkürzel, verlesenes ©", () => { // echte Fotos mit Version 3.2
   for (const text of ["SVP 081", "SVP081", "G SVPE 081", "SVPDE 081"]) { const e = parse([L(text, .95)]); assert.deepEqual([e.codes, e.numbers.map(n => n.number)], [["SVP"], ["81"]], text); }
   for (const word of ["ENERGI", "ENER"]) { const e = parse([L(word, .04)]); assert.deepEqual([e.energy, e.names], [true, []], word); }
@@ -467,4 +484,10 @@ test("Fehlerberichte: eigener Ordner, Nachholen nach Funkloch, Sammlung bleibt u
   net = false; text = "zwei"; r.touch(); assert.equal(await r.send(), false); assert.equal(r.state, "offline"); net = true; lost = true; await r.send(); assert.equal(await r.send(), true);
   assert.equal(files.get("diagnose/2026-12-28_10-00-00/protokoll.txt").text, "zwei", "verlorene Antwort blockiert nicht");
   r.begin(); r.touch(); assert.equal(await r.send(), true); assert.equal(files.size, 3); assert.equal(h.commits.length, 1); d.cloud.disconnect();
+});
+
+test("Japanische Karten: Sprache trotz „HP“, Setname, deutscher Name", async () => {
+  const e = parse([L("たね", .03), L("ヤドン", .05), L("HP 80", .05), L("sv2a 079/165 C", .95)]); assert.deepEqual(e.languageHints, ["ja"]);
+  const r = matcher.recognize(e); assert.deepEqual([r.kind, r.matches[0].card.id, r.matches[0].language, r.matches[0].card.set.name], ["confident", "SV2a-079", "ja", "SV2a (Asien)"]);
+  assert.equal(matcher.recognize(parse([L("Flegmon", .05), L("KP 80", .05), L("MEW DE 079/165", .95)])).matches[0].card.id, "sv03.5-079"); // gleiche Nummer, deutsche Karte
 });
