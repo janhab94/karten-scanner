@@ -234,7 +234,7 @@ const { finishOf, wheelOf } = await import("../lib/shine.js"), { WHEEL, WHEEL_SI
 test("Ausführung aus der Messung", () => {
   const sv = { set: { id: "sv03" }, category: "Pokémon", variants_detailed: common.variants_detailed }, m = (pattern, match = .92, sharp = .6, wheel = .05) => ({ pattern, match, sharp, wheel });
   assert.deepEqual([4.8, 8, 2.1, 3.5].map(p => finishOf(m(p), sv)), ["reverse", "reverse", "flach", "flach"]);
-  assert.deepEqual([finishOf(null, sv), finishOf(m(7, .78), sv), finishOf(m(1.5, .9, .1), sv), finishOf(m(1.6), { ...sv, set: { id: "swsh9" } }), finishOf(m(1.6), { ...sv, category: "Energie" }), finishOf(m(1.4), { ...sv, variants_detailed: elfun.variants_detailed })], ["", "", "", "", "", ""]);
+  assert.deepEqual([finishOf(null, sv), finishOf(m(7, .78), sv), finishOf(m(1.5, .9, .1), sv), finishOf(m(1.6), { ...sv, set: { id: "xy9" } }), finishOf(m(1.6), { ...sv, category: "Energie" }), finishOf(m(1.4), { ...sv, variants_detailed: elfun.variants_detailed })], ["", "", "", "", "", ""]);
   assert.deepEqual([finishOf({ ...m(9, .64), wheel: .63 }, sv), finishOf({ ...m(9, .64), wheel: .05 }, sv), finishOf({ ...m(1.5), wheel: .22 }, sv), finishOf({ ...m(1.5), wheel: null }, sv), finishOf({ ...m(11, .77), wheel: 0 }, sv), finishOf(m(1.8), { ...sv, category: "Trainer" })], ["reverse", "", "", "", "", "flach"], "Zahnrad zählt auch bei Schatten, Lichtflecke allein nicht");
   const flat = Float32Array.from(WHEEL, (v, i) => i % 7 ? v / 50 + (i % WHEEL_SIZE[0]) / 100 : NaN); assert.equal(WHEEL.length, WHEEL_SIZE[0] * WHEEL_SIZE[1]);
   assert.ok(wheelOf(flat) > .8); assert.ok(Math.abs(wheelOf(flat.map((_, i) => Math.sin(i * 1.7)))) < .1); assert.equal(wheelOf(flat.map(() => NaN)), null);
@@ -558,7 +558,7 @@ test("Test mit 6.4: Nummer der Karte darunter, Kontrast, Licht als Hilfe", async
 });
 test("Test mit 6.5: verlesene Nummern im Halbdunkel, Sandan nur einmal zur Prüfung, Reverse vor 2023", async () => {
   const { finishOf } = await import("../lib/shine.js"), m = (pattern, id) => finishOf({ match: .94, pattern, sharp: .53, wheel: .09 }, { set: { id }, category: "Pokemon" });
-  assert.deepEqual([m(3.99, "swsh9"), m(5.5, "swsh9"), m(3.99, "sv01")], ["", "reverse", "reverse"]);
+  assert.deepEqual([m(3.99, "bw9"), m(5.5, "bw9"), m(3.99, "sv01")], ["", "reverse", "reverse"]);
   const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), x = new Matcher(catalog); x.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), x.cards);
   const run = (looks, ...frames) => { const v = new Float32Array(x.looks.count).fill(.3), a = new Accumulator(); for (const [id, s] of Object.entries(looks)) v[x.looks.row.get(id)] = s; for (const f of frames) a.add({ ...parse(f), looks: v }); const r = x.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : null; };
   const sandan = [L("Basis-Pokémon", .04), L("Sandan", .05), L("40 KP", .05), L("verteidigende Pokémon während des", .7)], shapes = { "base4-91": .91, "lc-91": .89, "xy12-54": .87, "base1-62": .74 };
@@ -568,4 +568,10 @@ test("Test mit 6.5: verlesene Nummern im Halbdunkel, Sandan nur einmal zur Prüf
   assert.equal(run(near, [...water, L("88/111", .95)], [...water, L("00/111", .95)]), null); // ohne die richtige Nummer reicht das Bild nicht
   // Weitergeschobene Aufnahme derselben Karte, einmal deutsch, einmal englisch benannt
   const named = id => x.byID.get(id).keys.map(k => k.key); assert.ok(named("xy12-54").some(k => named("base4-91").includes(k)));
+});
+test("Schwert & Schild: Reverse und Normal aus den Messungen im Kartenständer", () => {
+  const f = (pattern, match, sharp, category = "Pokemon") => finishOf({ pattern, match, sharp, wheel: .05 }, { set: { id: "swsh12" }, category });
+  assert.deepEqual([f(9.21, .73, .29), f(8.16, .78, .34), f(12.43, .8, .29), f(11.39, .8, .35, "Trainer")], Array(4).fill("reverse"));
+  assert.deepEqual([f(2.78, .92, .5), f(2.37, .96, .54), f(3.56, .92, .53), f(2.79, .93, .51), f(3.99, .94, .53), f(1.13, .93, .49), f(2.63, .9, .8), f(2.88, .83, .91), f(1.83, .94, .46, "Trainer")], Array(9).fill("flach"));
+  assert.deepEqual([f(6.26, .75, .44), f(9, .6, .3), f(3.6, .9, .8), f(2, .9, .5, "Energie")], ["", "", "", ""]); // Schatten, Bild passt nicht, Spiegelung, Energie
 });

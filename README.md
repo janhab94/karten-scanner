@@ -20,7 +20,7 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 
 Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kamera braucht HTTPS oder localhost).
 
-**Grenzen:** Holo und Reverse Holo werden nicht unterschieden. Energien aus Trainer-Kits und alte Promos ohne Gesamtzahl landen in der Prüfung.
+**Grenzen:** Normal und Reverse Holo unterscheidet die Kamera nur bei Sets ab 2020; bei älteren bleibt es meist offen. Energien aus Trainer-Kits und alte Promos ohne Gesamtzahl landen in der Prüfung.
 
 **Herkunft:** Kartendaten [TCGdex](https://github.com/tcgdex/cards-database) (MIT), Texterkennung PP-OCRv6 über [RapidOCR](https://github.com/RapidAI/RapidOCR) (Apache 2.0), [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) (MIT). Kein offizielles Angebot von Pokémon, Nintendo oder Creatures.
 
