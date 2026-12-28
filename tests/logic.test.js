@@ -21,7 +21,7 @@ test("moderne deutsche Karte", () => {
 test("alte Karte deutsch und englisch", () => {
   const de = sure([L("Entwickelt sich aus Glutexo", .04), L("Glurak 120 KP", .07), L("Schwäche Resistenz Rückzugskosten", .88), L("4/102", .97)]);
   assert.deepEqual([de.card.id, de.language], ["base1-4", "de"]);
-  assert.equal(sure([L("Charizard 120 HP", .07), L("weakness resistance retreat cost", .88), L("4/102 ★", .97)]).language, "en");
+  assert.equal(sure([L("Charizard 120 HP", .07), L("weakness resistance retreat cost", .88), L("4/102 ★", .97), L("©1995, 96, 98 Nintendo ©1999 Wizards", .97)]).language, "en");
 });
 test("Untersets, Promos, Japanisch", () => {
   assert.equal(sure([L("Glurak", .05), L("TG03/TG30", .96)]).card.set.id, "swsh11tg");
@@ -490,4 +490,59 @@ test("Japanische Karten: Sprache trotz „HP“, Setname, deutscher Name", async
   const e = parse([L("たね", .03), L("ヤドン", .05), L("HP 80", .05), L("sv2a 079/165 C", .95)]); assert.deepEqual(e.languageHints, ["ja"]);
   const r = matcher.recognize(e); assert.deepEqual([r.kind, r.matches[0].card.id, r.matches[0].language, r.matches[0].card.set.name], ["confident", "SV2a-079", "ja", "SV2a (Asien)"]);
   assert.equal(matcher.recognize(parse([L("Flegmon", .05), L("KP 80", .05), L("MEW DE 079/165", .95)])).matches[0].card.id, "sv03.5-079"); // gleiche Nummer, deutsche Karte
+});
+
+test("Test mit 6.3: chinesisch geführtes Set, Lampe auf dem Namen, zwei Machomei 46/111", () => {
+  let r = matcher.recognize(parse([L("たね", .03), L("ブラッキーV", .05), L("HP 200", .05), L("047/069 RR", .95)])); assert.deepEqual([r.kind, r.matches[0].card.id, r.matches[0].language], ["confident", "S6a-047", "ja"]);
+  r = matcher.recognize(parse([L("Machomei", .04), L("KP 100", .04), L("46/111", .97), L("©2009 Pokémon/Nintendo", .97)])); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "pl2-46"]);
+  r = matcher.recognize(parse([L("Machomei", .04), L("46/111", .97), L("©2009 Pokémon/Nintendo", .97)])); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "pl2-46"]); // KP nicht gelesen
+  assert.equal(matcher.recognize(parse([L("Machomei", .04), L("46/111", .97)])).kind === "confident" && matcher.recognize(parse([L("Machomei", .04), L("46/111", .97)])).matches[0].card.id === "pl2-46", false); // ohne KP und Jahr nicht raten
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const rasaff = (value, times) => { const looks = new Float32Array(m.looks.count).fill(.3), a = new Accumulator(); looks[m.looks.row.get("base5-43")] = value; looks[m.looks.row.get("xy12-9")] = .64;
+    for (let i = 0; i < times; i++) { a.add({ ...parse([L("43/82", .95)]), looks }); a.add({ ...parse([L("Dunkle les Tacaf", .05), L("50 KP", .05)]), looks }); } const x = m.recognize(a.merged); return x.kind === "confident" && x.matches[0].card.id; };
+  assert.equal(rasaff(.68, 2), "base5-43"); assert.equal(rasaff(.68, 1), false); assert.equal(rasaff(.62, 2), false); // Nummer nur einmal gelesen · eine andere Karte sieht ähnlicher aus
+});
+test("Lampe: schwarzes Bild ist ein verdecktes Objektiv", async () => {
+  const { Light } = await import("../lib/light.js"), go = top => { const l = new Light(); l.reset(0); for (let t = 0; t < 5; t += .1) if (l.update(t, { top, glare: 0 }, true, false) === "an") return true; return false; };
+  assert.deepEqual([go(0), go(80), go(130)], [false, true, false]);
+});
+
+test("V-Karte ohne echte Angaben ist Holo, deutscher Name auch ohne Pokédex-Nummer", async () => {
+  const { variants } = await import("../lib/collection.js"), { germanName } = await import("../lib/cards.js"), only = suffix => variants({ suffix, variants_detailed: [{ type: "normal", variantId: "generated" }] })[0].type;
+  assert.deepEqual([only("V"), only(undefined)], ["holo", "normal"]);
+  const load = async u => ({ ok: true, json: async () => /ja\/cards\?/.test(u) ? [{ id: "S8b-100" }] : /ja\/cards\//.test(u) ? { dexId: [197] } : [{ name: "Nachtara VMAX" }, { name: "Nachtara" }] });
+  assert.equal(await germanName({ category: "Pokemon", name: "月亮伊布V" }, load, "ブラッキーV"), "Nachtara V");
+});
+test("Machomei wie im Protokoll 6.3: jede zweite Aufnahme zeigt die Nummer", () => {
+  const a = new Accumulator(); let r;
+  for (const lines of [[L("Machomei", .04), L("KP 100", .04), L("46/111", .97), L("©2009 Pokémon", .97)], [L("Machomei", .04), L("KP 100", .04), L("©2009 Pokémon", .97)], [L("Machomei", .04), L("46/111", .97), L("©2009 Pokémon", .97)]]) { a.add(parse(lines)); r = matcher.recognize(a.merged); }
+  assert.deepEqual([r.kind, r.matches[0].card.id, a.support("46") >= 2], ["confident", "pl2-46", true]);
+});
+
+test("japanische Promos, Trainer mit „Energy“ im Namen, Sondernummern", () => {
+  for (const [id, print] of [["SV-P-002", "002/SV-P"], ["S-P-200", "200/S-P"], ["S-P-200", "200/5-P"], ["M-P-004", "004/M-P"]]) { const m = sure([L(matcher.byID.get(id).names.ja, .05), L(print, .96)]); assert.deepEqual([m.card.id, m.language], [id, "ja"]); }
+  assert.equal(sure([L("Energy Switch", .05), L("SVI EN 173/198", .96)]).card.id, "sv01-173");
+  assert.equal(sure([L(matcher.byID.get("col1-SL11").names.en, .05), L("SL11", .96)]).card.id, "col1-SL11");
+  assert.equal(parse([L("Basis-Energie", .05)]).energy, true);
+});
+test("Jubiläums-Nachdruck: Das Jahr trennt ihn vom Original", () => {
+  const card = (name, hp, ...foot) => matcher.recognize(parse([L(name, .05), L(hp, .05), ...foot.map(t => L(t, .96))])), id = r => [r.kind, r.matches[0].card.id];
+  assert.deepEqual(id(card("Charizard", "120 HP", "4/102", "©1995, 96, 98 Nintendo. ©1999 Wizards")), ["confident", "base1-4"]);
+  assert.deepEqual(id(card("Charizard", "120 HP", "4/102", "©2021 Pokémon")), ["confident", "cel25cc-CC002"]);
+  assert.equal(card("Charizard", "120 HP", "4/102").kind, "ambiguous"); assert.deepEqual(id(card("Glurak", "120 KP", "4/102")), ["confident", "base1-4"]);
+  assert.deepEqual(id(card("Glurak", "120 KP", "4/102", "©2026 Pokémon")), ["confident", "30th-c-001"]);
+});
+
+test("Seltenheitszeichen als 0, angeklebtes Wort, quer bedruckte Karte", () => {
+  const n = t => parse([L(t, .96)]).numbers.map(x => `${x.number}/${x.total}`);
+  assert.deepEqual([n("68/950X"), n("13/1190"), n("Illus. 5ban Graphics13/124"), n("6/264"), n("100/742")], [["68/95"], ["13/119"], ["13/124"], ["6/264"], ["100/742"]]);
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const see = (id, value, times = 2) => { const a = new Accumulator(), looks = new Float32Array(m.looks.count).fill(.3); looks[m.looks.row.get(id)] = value; for (let i = 0; i < times; i++) a.add({ ...parse([]), looks }); const r = m.recognize(a.merged); return r.kind === "confident" && r.matches[0].card.id; };
+  assert.equal(see("xy8-50", .9), "xy8-50"); assert.equal(see("xy8-50", .9, 1), false); assert.equal(see("xy8-50", .7), false); assert.equal(see("base1-47", .95), false);
+  assert.equal(see("xy9-41", .95), false); // davon gibt es einen Nachdruck ohne Katalogbild
+});
+
+test("japanische Startersets am Kürzel, POP-Serie mit angeklebtem Setzeichen", () => {
+  for (const id of ["SVLN-016", "SVLS-016"]) assert.equal(sure([L(matcher.byID.get(id).names.ja, .05), L(`G${id.slice(0, 4)}`, .95), L("016/022", .96)]).card.id, id);
+  assert.equal(sure([L(matcher.byID.get("pop7-12").names.en, .05), L("40 HP", .05), L("12/177", .96), L("©2008 Pokémon", .97)]).card.id, "pop7-12");
 });

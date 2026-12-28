@@ -95,5 +95,9 @@ Spiegelt die Lampe auf dem Namen, genügt sein Anfang (ab drei Buchstaben). Daf�
 
 - **Alte Karten ohne lesbare Nummer** zählt die App nur, wenn Name und Bild in zwei Aufnahmen passen. Englische Nachdrucke mit demselben Bild (Base Set 2, Legendary Collection) scheiden aus, wenn die Karte deutsch ist. Bei englischen Karten bleibt die Frage offen und die Karte kommt zur Prüfung.
 - **Japanische Karten** erkennt die App an Name, Nummer und Set-Angabe. Pokémon zeigt sie mit deutschem Namen, z. B. „Flegmon (ヤドン)“. Trainerkarten behalten den japanischen Namen.
+- Einige japanische Sets kennt die Datenbank nur mit chinesischen Namen. Den japanischen leitet die App dann aus anderen Karten ab, Bild und Preis fehlen dort.
 - Japanische Karten **ohne aufgedruckte Kartennummer** (etwa bis 2000) kommen zur Prüfung. Einige japanische Sets fehlen in der Datenbank oder haben dort kein Bild.
 - Pokéball- und Meisterball-Muster auf japanischen Karten kann die App noch nicht unterscheiden.
+- **Nachdrucke aus den Jubiläumssets 2021 und 2026** tragen teils die alte Nummer. Das Copyright-Jahr trennt sie vom Original. Ist es bei einer betroffenen englischen oder französischen Karte nicht lesbar, kommt sie zur Prüfung.
+- **Quer bedruckte Karten** (TURBO, LEGENDE, V-UNION) erkennt die App nur am Bild.
+- Nicht im Katalog: Karten aus dem Handyspiel Pokémon Pocket sowie einige rein indonesische und thailändische Sets.

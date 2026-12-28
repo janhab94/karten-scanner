@@ -115,11 +115,14 @@ export class CollectionView {
   async judge(id, card, language, compare) {
     const into = this.trial ?? this.collection, real = !this.trial;
     const info = this.cards.info(card) ?? await this.cards.load(card);
-    const types = new Set(variants(info).filter(v => !v.special).map(v => v.type));
-    if (!info?.image || !types.has("reverse") || types.size < 2) return null;
+    if (!info) return null;
+    const usual = variants(info).filter(v => !v.special), types = new Set(usual.map(v => v.type));
+    if (usual.length === 1) return { note: `${usual[0].name}, andere Ausführungen gibt es nicht`, only: usual[0].name };
+    if (!info.image && types.has("reverse") && types.size > 1) return { note: "offen, kein Vergleichsbild vorhanden" };
+    if (!info.image || !types.has("reverse") || types.size < 2) return null;
     // Das Originalbild muss dieselbe Sprache haben, sonst gilt der andere Text als Muster.
-    const url = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`), response = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) });
-    if (!response.ok) return null;
+    const url = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`), response = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) }).catch(() => null); // ein fehlendes Bild meldet der Server als Ladefehler
+    if (!response?.ok) return { note: `offen, kein Vergleichsbild in dieser Sprache (${language ?? "de"}) geladen` };
     const picture = await createImageBitmap(await response.blob()), c = element("canvas", { width: 600, height: 825 }), x = c.getContext("2d", { willReadFrequently: true });
     x.drawImage(picture, 0, 0, 600, 825); picture.close();
     const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }), finish = finishOf(result, info);

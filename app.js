@@ -92,6 +92,7 @@ async function judge(item) {
     const found = await collection.judge(item.entry, card, item.language, async reference => (await ask({ type: "shine", crop, reference })).result);
     if (!found) return;
     item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
+    if (found.only && item.card === card) item.finish = found.only;
     if (item.card === card && item.booked === card) { const done = found.apply?.(); if (done) { item.entry = done.entry; item.finish = done.name; } }
     save(); render();
   } catch (e) { note("Ausführung", `${card}: nicht bestimmt (${e.message})`); /* ohne Internet bleibt sie offen */ }
@@ -392,7 +393,7 @@ async function recognize(shot, hasEdges) {
     const result = await read(shot), evidence = evidenceOf(result);
     note("Lesen", () => describeRead(shot, result, evidence));
     // Auch ein leeres Fach hat Kanten. Ohne lesbaren Text und ohne ähnliche Karte ist es keine.
-    if (!looksLikeCard(evidence) && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { note("Leer", "keine Karte zu erkennen"); engine.markEmpty(); return; }
+    if (!looksLikeCard(evidence) && !engine.sawCard && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { note("Leer", "keine Karte zu erkennen"); engine.markEmpty(); return; }
     const outcome = engine.finishedReading(evidence, result);
     const missed = engine.takeMissed();
     if (missed) note("Nachtrag", `${missed.outcome.matches[0].card.id}: ${missed.outcome.type === "accepted" ? "zu früh weitergeschoben, trotzdem gezählt" : missed.outcome.reason}`);
