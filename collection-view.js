@@ -67,7 +67,7 @@ export class CollectionView {
     $("export").onclick = () => this.export(); $("import").onclick = () => $("importFile").click(); $("importFile").onchange = () => this.import();
     this.cloud = new Cloud({
       store: { get: () => { try { return JSON.parse(localStorage.getItem("github")); } catch { return null; } }, set: v => { try { v ? localStorage.setItem("github", JSON.stringify(v)) : localStorage.removeItem("github"); } catch { /* Speicher voll: gilt bis zum Schließen */ } } },
-      entries: () => this.readable ? this.collection.entries : null, name: id => this.card(id).name, changed: () => this.renderCloud(),
+      entries: () => this.readable ? this.collection.entries : null, name: id => this.card(id).name, changed: () => { this.renderCloud(); this.onCloud?.(); },
       replace: entries => {
         const before = this.collection; this.collection = new Collection(entries);
         if (!this.store()) { this.collection = before; return false; }
@@ -106,7 +106,7 @@ export class CollectionView {
 
   /** Empfohlener Schutz für einen Scan: Name aus PROTECTION oder null, solange kein Preis da ist */
   guard(id, card) {
-    const from = this.trial ?? this.collection, e = from.get(id) ?? from.entries.find(e => e.card === card);
+    const from = this.trial ?? this.collection, e = from.get(id) ?? from.entries.find(e => e.card === card) ?? (this.trial ? { card, count: 1 } : null); // die Testkarten sind nach einem Neustart weg, die Liste nicht
     return e ? protection(valueOf(this.cards.info(e.card), e), this.limits()) : null;
   }
 
@@ -123,7 +123,7 @@ export class CollectionView {
     const picture = await createImageBitmap(await response.blob()), c = element("canvas", { width: 600, height: 825 }), x = c.getContext("2d", { willReadFrequently: true });
     x.drawImage(picture, 0, 0, 600, 825); picture.close();
     const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }), finish = finishOf(result, info);
-    const number = v => v == null ? "–" : v.toFixed(2), note = `Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)} → ${finish || "offen"}`;
+    const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)} → ${finish || "offen"}`;
     if (!finish) return { note };
     return { note, finish, apply: () => {
       const e = into.judge(id, card, finish, info);

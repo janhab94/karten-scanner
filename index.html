@@ -94,6 +94,12 @@
     <label class="row"><span>Hülle ab €</span><input id="sleeveFrom" type="number" inputmode="decimal" min="0" step="0.5"></label>
     <label class="row"><span>Hülle + Toploader ab €<small>Es zählt der Cardmarket-Preis je Karte.</small></span><input id="topFrom" type="number" inputmode="decimal" min="0" step="1"></label>
   </div>
+  <h2>Hilfe bei Fehlern</h2>
+  <div class="group">
+    <label class="row"><span>Fehlerberichte senden<small>Protokoll, Fehler, Test- und Anlernbilder und Bilder unklarer Karten gehen von selbst in deinen privaten Speicher auf GitHub. Dort kann Claude sie auswerten.</small></span><input id="report" type="checkbox"></label>
+    <small id="reportState" role="status"></small>
+    <button type="button" id="reportNow" hidden>Jetzt senden</button>
+  </div>
   <h2 id="data">Sammlung und Sicherung</h2>
   <div class="group">
     <button id="cloudButton" type="button"></button>

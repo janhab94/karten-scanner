@@ -65,7 +65,7 @@ onmessage = async ({ data }) => {
       const c = last && warp(last.image, homography(last.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
       postMessage({ type: "crop", id: data.id, crop: c, quad: exact, place: last?.quad ?? null, thumb, fit }, c ? [c.data.buffer] : []); return;
     }
-    if (data.type === "shine") { postMessage({ type: "shine", id: data.id, result: measure(data.crop, data.reference) }); return; }
+    if (data.type === "shine") { const result = measure(data.crop, data.reference); if (result) delete result.print; postMessage({ type: "shine", id: data.id, result }); return; }
     if (data.type === "locate") { // Karte im ganzen Kamerabild suchen: erst das Bild merken …
       scene = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
       postMessage({ type: "locate", id: data.id }); return;

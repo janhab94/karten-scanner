@@ -8,6 +8,7 @@ import { findByText, widthOf } from "./lib/locate.js";
 import { brightness, Light } from "./lib/light.js";
 import { Collection, PROTECTION } from "./lib/collection.js";
 import { FINISHES, Training } from "./training.js";
+import { Reports } from "./lib/reports.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
@@ -18,13 +19,26 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 let items = stored(listName(), []), testLog = new TestLog(stored("testverlauf", null));
-const note = (kind, text) => { if (settings.test) testLog.add(kind, typeof text === "function" ? text() : text); };
+const runLog = new TestLog(); // alles seit dem Start der Seite, nur für Fehlerberichte
+const note = (kind, text) => {
+  if (!settings.test && !settings.report) return;
+  const line = typeof text === "function" ? text() : text;
+  if (settings.test) testLog.add(kind, line);
+  if (settings.report) runLog.add(kind, line);
+};
+const reports = new Reports({ put: (...a) => collection.cloud.put(...a), text: () => report(runLog), ready: () => settings.report && Boolean(collection?.cloud.connected), changed: () => showReports() });
+/** Schwere Fehler landen sofort im Bericht. */
+function trouble(text) { note("Fehler", text); reports.touch(); }
+addEventListener("error", e => trouble(`${e.message ?? "unbekannt"} (${String(e.filename ?? "").split("/").pop()}:${e.lineno ?? "?"}) ${e.error?.stack?.split("\n").slice(0, 3).join(" | ") ?? ""}`));
+addEventListener("unhandledrejection", e => trouble(`${e.reason?.message ?? e.reason} ${e.reason?.stack?.split("\n").slice(0, 3).join(" | ") ?? ""}`));
+document.addEventListener("visibilitychange", () => { if (document.hidden) { note("Seite", "in den Hintergrund"); reports.send(); } else note("Seite", "wieder im Vordergrund"); });
 function saveSettings() { try { localStorage.setItem("einstellungen", JSON.stringify(settings)); } catch { /* privater Modus */ } }
 function save() {
+  reports.touch();
   try { localStorage.setItem(listName(), JSON.stringify(items)); if (settings.test) localStorage.setItem("testverlauf", JSON.stringify(testLog.export())); } catch {
     // Speicher voll: Bilder der ältesten Karten opfern, nie die Ergebnisse.
     const withImage = items.filter(i => i.image);
@@ -118,6 +132,8 @@ async function prepare() {
     engine = new ScanEngine(matcher, { stand: settings.stand });
     collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced, emptied });
     if (settings.test) collection.trial = trial;
+    collection.onCloud = () => { if (tab === "settings") showReports(); };
+    note("Start", () => `Version ${APP_VERSION.number}, ${settings.test ? "Testmodus" : "echte Scans"}, Kartenständer ${settings.stand ? "an" : "aus"}`);
     render();
     isReady = true;
     navigator.storage?.persist?.();
@@ -322,7 +338,9 @@ function shotFor(found, attempt) {
 }
 
 let loggedAt = 0, loggedLines = 0, wasMoving = false, lastShot = null, exact = null, lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
-function setStatus(text, style = "", seconds = 0) { $("status").textContent = text; $("status").className = style; statusUntil = performance.now() + seconds * 1000; }
+function setStatus(text, style = "", seconds = 0) {
+  if (style === "warn" && $("status").textContent !== text) note("Meldung", text);
+  $("status").textContent = text; $("status").className = style; statusUntil = performance.now() + seconds * 1000; }
 
 function loop() {
   setTimeout(loop, 70);
@@ -401,7 +419,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total, late = fals
     image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit,
   });
   if (settings.test) { Object.assign(items[0], { more: detail(outcome) }); if (!late) takeSheet(items[0], items.length); }
-  if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0]); } else if (!late) takeProof(items[0].id);
+  if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0]); } else if (!late) takeProof(items[0].id, items.length);
   save(); render();
   setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   beep(ok ? (outcome.repeats ? "double" : "high") : "low");
@@ -428,6 +446,7 @@ async function learn(card, sure) {
   } catch { /* dann mit Kante oder Rahmen */ }
   try { ok = await training.capture(card?.id ?? "unbekannt", () => lookAtCard(placed), sure, `Licht ${lit ? "an" : "aus"} | ${APP_VERSION.number} | ${stream.getVideoTracks()[0].label} | Zoom ${settings.zoom}`); } catch { /* wird unten gemeldet */ }
   isManual = false;
+  if (ok) { note("Anlernen", `${card?.id ?? "unbekannt"} als ${FINISHES[training.active?.finish] ?? "beendet"}, ${sure ? "sicher" : "unsicher"}, Lage ${placed ? "am Katalogbild" : "nach Kante oder Rahmen"}`); const shot = training.shots.at(-1); reports.add(`anlernen-${shot.finish}-${shot.id}-${Date.now()}.jpg`, shot.blob, () => { training.done([shot]); showTraining(); if ($("trainDialog").open) fillTraining(); }); }
   if (ok) { beep("high"); setStatus(`${sure ? card.name : "Karte"} gespeichert. Nächste Karte`, "good", 3); } else { beep("low"); setStatus("Bild ließ sich nicht speichern. Karte neu hinlegen", "warn", 4); }
   showTraining();
 }
@@ -438,7 +457,7 @@ function showTraining() {
 }
 function fillTraining() {
   const n = training.counts();
-  $("trainCount").textContent = `Bisher gesammelt: ${Object.entries(FINISHES).map(([k, t]) => `${n[k] ?? 0} ${t}`).join(", ")}. Noch nicht geteilt: ${training.shots.length}. Bilder gehen beim Neuladen der Seite verloren.`;
+  $("trainCount").textContent = `Bisher gesammelt: ${Object.entries(FINISHES).map(([k, t]) => `${n[k] ?? 0} ${t}`).join(", ")}. ${reports.ready() ? `Noch nicht gesendet: ${training.shots.length}. Die Bilder gehen von selbst an deinen privaten Speicher.` : `Noch nicht geteilt: ${training.shots.length}. Bilder gehen beim Neuladen der Seite verloren.`}`;
   $("trainShare").hidden = !training.shots.length; const pack = training.pack.length; $("trainShare").textContent = pack < training.shots.length ? `Die ersten ${pack} von ${training.shots.length} Bildern teilen` : `${pack} ${pack === 1 ? "Bild" : "Bilder"} teilen`;
   $("trainAgain").hidden = !training.last.length;
 }
@@ -469,11 +488,11 @@ function book(item) {
 
 /** Merkt sich das Kamerabild der letzten Fehlschläge mit eingezeichnetem Rahmen. Nur im Arbeitsspeicher, geteilt wird es erst auf Knopfdruck. */
 const proofs = [];
-function takeProof(id) {
+function takeProof(id, number) {
   const w = 1080, f = w / view.vw, h = Math.round(view.vh * f), c = canvas(w, h), x = c.getContext("2d"), r = view.region, m = view.m / view.k;
   x.drawImage(video, 0, 0, w, h);
   x.strokeStyle = "#f0f"; x.lineWidth = 3; x.strokeRect((r.x + m) * f, (r.y + m) * f, (r.w - 2 * m) * f, (r.h - 2 * m) * f);
-  c.toBlob(blob => { if (!blob) return; proofs.push({ id, blob }); if (proofs.length > (settings.test ? 8 : 4)) proofs.shift(); render(); }, "image/jpeg", 0.8);
+  c.toBlob(blob => { if (!blob) return; reports.add(`scan-${number}.jpg`, blob); proofs.push({ id, blob }); if (proofs.length > (settings.test ? 8 : 4)) proofs.shift(); render(); }, "image/jpeg", 0.8);
 }
 
 function thumbnail(buffer) {
@@ -569,12 +588,14 @@ function choose(item) {
   $("pick").showModal();
 }
 
-function report() {
+/** @param log eigener Verlauf für Fehlerberichte, sonst zählt der des Testmodus */
+function report(log = null) {
   const n = v => items.filter(v).length;
   const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, verschoben ${Math.round(settings.shiftX * 100)}|${Math.round(settings.shiftY * 100)} %, Kartenständer ${settings.stand ? "an" : "aus"}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Sammlung: ${collection?.collection.count ?? 0} Karten, Sicherung ${collection?.cloud.state ?? "aus"}, geöffnet ${navigator.standalone ? "vom Startbildschirm" : "im Browser"}`, `Objektive: ${lensNote || "–"}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   const test = settings.test ? ["\n=== TESTMODUS ===", `Beginn ${new Date(testLog.start).toLocaleString("de-DE")}, Dauer ${Math.round((Date.now() - testLog.start) / 1000)} s`, ...summary(items, id => label(id).name, testLog.placed), "", "=== EINSTELLUNGEN ===", JSON.stringify(settings), `Bild ${view ? `${view.W}×${view.H}, Rahmen ${Math.round(view.region.x)}|${Math.round(view.region.y)} ${Math.round(view.region.w)}×${Math.round(view.region.h)} im Kamerabild` : "–"}`, `Kamera ${JSON.stringify(stream?.getVideoTracks()[0]?.getSettings?.() ?? {}, (k, v) => /Id$/.test(k) ? undefined : v)}`, "", "=== SCANS ==="] : [];
-  const history = settings.test ? ["\n=== VERLAUF ===", ...(testLog.dropped ? [`(${testLog.dropped} ältere Zeilen entfernt)`] : []), ...testLog.lines] : [];
+  const run = log ?? (settings.test ? testLog : null), lines = log ? log.lines.slice(-1500) : run?.lines, gone = run ? run.dropped + run.lines.length - lines.length : 0;
+  const history = run ? ["\n=== VERLAUF ===", ...(gone ? [`(${gone} ältere Zeilen entfernt)`] : []), ...lines] : [];
   return [...head, ...test, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
     `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...(i.more ? i.more.map(l => `  ${l}`) : []), ...(settings.test ? [`  Uhrzeit ${new Date(i.at).toLocaleTimeString("de-DE")}, Sprache ${i.language ?? "offen"}, Ausführung ${i.finish ?? "offen"}, Schutz ${shield(i) ?? "–"}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n")), ...history].join("\n");
 }
@@ -659,17 +680,17 @@ function takeSheet(item, number) {
   let s = sheets.at(-1);
   if (!s || s.count === 9) {
     if (s) s.canvas = null;
-    s = { canvas: canvas(w * 3, (h + 34) * 3), count: 0, blob: null }; const x = s.canvas.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, w * 3, (h + 34) * 3);
+    s = { canvas: canvas(w * 3, (h + 34) * 3), count: 0, blob: null, number: Math.floor((number - 1) / 9) + 1 }; const x = s.canvas.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, w * 3, (h + 34) * 3);
     sheets.push(s); if (sheets.length > 8) sheets.shift();
   }
   const x = s.canvas.getContext("2d"), a = s.count % 3 * w, b = Math.floor(s.count / 3) * (h + 34), cell = canvas(w, Math.round(part.h * f)), c = cell.getContext("2d"); s.count++;
   paint(c, part, cell.width, cell.height); c.strokeStyle = "#f0f"; c.lineWidth = 2; c.strokeRect((r.x + m - part.x) * f, (r.y + m - part.y) * f, (r.w - 2 * m) * f, (r.h - 2 * m) * f);
   x.save(); x.beginPath(); x.rect(a, b, w, h + 34); x.clip();
   x.fillStyle = "#000"; x.font = "22px sans-serif"; x.fillText(`#${number} ${item.card ? `${item.card} ${label(item.card).name}` : `? ${item.reason ?? ""}`}`, a + 6, b + 25); x.drawImage(cell, a, b + 34);
-  x.restore(); s.canvas.toBlob(blob => { if (blob) { s.blob = blob; render(); } }, "image/jpeg", 0.8);
+  x.restore(); s.canvas.toBlob(blob => { if (blob) { s.blob = blob; reports.add(`test-bilder-${s.number}.jpg`, blob); render(); } }, "image/jpeg", 0.8);
 }
 function newTest() {
-  items = []; testLog = new TestLog(); sheets = []; proofs.length = 0; $("placed").value = "";
+  reports.begin(); items = []; testLog = new TestLog(); sheets = []; proofs.length = 0; $("placed").value = "";
   collection.trial = trial = new Collection(); engine = new ScanEngine(matcher, { stand: settings.stand });
   note("Start", `Version ${APP_VERSION.number}, Kartenständer ${settings.stand ? "an" : "aus"}, Licht ${settings.light}, ${lightNote}`); save(); render();
 }
@@ -693,9 +714,19 @@ $("testNew").onclick = () => { if (!items.length || confirm("Neuen Test beginnen
 $("placed").value = testLog.placed ?? "";
 $("placed").oninput = () => { const v = $("placed").valueAsNumber; testLog.placed = v >= 0 ? Math.floor(v) : null; save(); };
 
+// MARK: Fehlerberichte
+
+function showReports() {
+  const cloud = collection?.cloud, on = settings.report, linked = Boolean(cloud?.connected), time = reports.at && new Date(reports.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  $("report").checked = on; $("reportNow").hidden = !on || !linked; $("reportNow").disabled = reports.state === "sendet";
+  $("reportState").textContent = !linked ? on ? "Es wird nichts gesendet: Verbinde zuerst unten „Auf GitHub sichern“." : "Dafür muss unten „Auf GitHub sichern“ verbunden sein." : !on ? "Aus. Es wird nichts gesendet." : { bereit: "An. Der erste Bericht kommt nach dem nächsten Scan.", sendet: "Sendet …", gut: `✓ Zuletzt gesendet: ${time} Uhr`, offline: "Keine Verbindung. Wird später gesendet.", fehler: `Senden klappt nicht: ${reports.error}` }[reports.state];
+}
+$("report").onchange = () => { settings.report = $("report").checked; saveSettings(); note("Start", `Fehlerberichte an, Version ${APP_VERSION.number}`); showReports(); if (settings.report) { for (const p of proofs.filter(p => items.some(i => i.id === p.id))) reports.add(`scan-${[...items].reverse().findIndex(i => i.id === p.id) + 1}.jpg`, p.blob); reports.send(true); } };
+$("reportNow").onclick = () => reports.send(true);
+
 // MARK: Einstellungen
 
-const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; };
+const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; showReports(); };
 // MARK: Ausschnitt einrichten
 
 $("aimOpen").onclick = () => {

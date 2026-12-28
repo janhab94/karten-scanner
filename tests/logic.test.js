@@ -213,11 +213,14 @@ test("Glanz: Bereich und Muster je Ausführung", () => {
   assert.match(describeShine(shineOf(info, { type: "holo", foil: "Neu" }), "Neu"), /Nur das Bild.*Muster: Neu/);
 });
 
-const { finishOf } = await import("../lib/shine.js");
+const { finishOf, wheelOf } = await import("../lib/shine.js"), { WHEEL, WHEEL_SIZE } = await import("../lib/wheel.js");
 test("Ausführung aus der Messung", () => {
   const sv = { set: { id: "sv03" }, category: "Pokémon", variants_detailed: common.variants_detailed }, m = (pattern, match = .92, sharp = .6) => ({ pattern, match, sharp });
   assert.deepEqual([4.8, 8, 2.1, 3.2].map(p => finishOf(m(p), sv)), ["reverse", "reverse", "flach", ""]);
   assert.deepEqual([finishOf(null, sv), finishOf(m(7, .78), sv), finishOf(m(1.5, .9, .1), sv), finishOf(m(1.6), { ...sv, set: { id: "swsh9" } }), finishOf(m(1.6), { ...sv, category: "Trainer" }), finishOf(m(1.4), { ...sv, variants_detailed: elfun.variants_detailed })], ["", "", "", "", "", ""]);
+  assert.deepEqual([finishOf({ ...m(9, .64), wheel: .63 }, sv), finishOf({ ...m(9, .64), wheel: .05 }, sv), finishOf({ ...m(1.5), wheel: .2 }, sv)], ["reverse", "", ""], "Zahnrad zählt auch bei Schatten, Lichtflecke allein nicht");
+  const flat = Float32Array.from(WHEEL, (v, i) => i % 7 ? v / 50 + (i % WHEEL_SIZE[0]) / 100 : NaN); assert.equal(WHEEL.length, WHEEL_SIZE[0] * WHEEL_SIZE[1]);
+  assert.ok(wheelOf(flat) > .8); assert.ok(Math.abs(wheelOf(flat.map((_, i) => Math.sin(i * 1.7)))) < .1); assert.equal(wheelOf(flat.map(() => NaN)), null);
   const rare = { variants_detailed: [{ type: "Holo", variantId: "h" }, { type: "Holo", foil: "Kosmos", variantId: "k" }, { type: "Reverse", variantId: "r" }] };
   assert.deepEqual(["flach", "reverse"].map(f => settledVariant(rare, f)), ["h", "r"]);
   assert.equal(settledVariant({ variants_detailed: [...rare.variants_detailed, { type: "Normal", variantId: "n" }] }, "flach"), null);
@@ -440,4 +443,28 @@ test("Wertverlauf der Sammlung", () => {
   assert.deepEqual(worthByDay([{ card: "a", variant: "n", count: 2 }, { card: "b", variant: "n", count: 1 }, { card: "c", variant: null, count: 1 }], () => info, id => days[id]), [["2026-12-01", 7], ["2026-12-02", 7], ["2026-12-03", 9]]);
   assert.deepEqual(worthByDay([{ card: "a", variant: null, count: 1 }], () => info, id => days[id]), [["2026-12-01", 1], ["2026-12-03", 2]]);
   assert.deepEqual(worthByDay([], () => info, () => null), []);
+});
+
+const { Reports } = await import("../lib/reports.js");
+test("Fehlerberichte: eigener Ordner, Nachholen nach Funkloch, Sammlung bleibt unberührt", async () => {
+  const files = new Map(), h = hub(), d = device(h, [{ id: "a", card: "base1-4", count: 1, added: 1 }]), inner = h.request; let lost = false, net = true;
+  d.cloud.request = async (url, o) => {
+    const path = new URL(url).pathname.replace("/repos/a/b/contents/", ""), answer = (status, body) => new Response(JSON.stringify(body), { status });
+    if (!path.startsWith("diagnose")) return inner(url, o);
+    if (!net) throw new TypeError("Load failed");
+    if (o.method !== "PUT") { const list = [...files].filter(([p]) => p.startsWith(`${path}/`)).map(([p, f]) => ({ path: p, sha: f.sha })); return list.length ? answer(200, list) : answer(404, {}); }
+    const b = JSON.parse(o.body), text = Buffer.from(b.content, "base64").toString();
+    if ((b.sha ?? null) !== (files.get(path)?.sha ?? null)) return answer(409, {});
+    files.set(path, { text, sha: await checksum(text) }); if (lost) { lost = false; throw new TypeError("Load failed"); }
+    return answer(201, { content: { sha: files.get(path).sha } });
+  };
+  await d.cloud.connect("a/b", "github_pat_x");
+  let on = false, text = "eins", sent = 0, at = 0; const r = new Reports({ put: (...a) => d.cloud.put(...a), text: () => text, ready: () => on, wait: 1e6, now: () => new Date(Date.UTC(2026, 11, 28, 10, at++)) });
+  assert.equal(r.add("a.jpg", new Blob(["x"])), false); assert.equal(await r.send(true), false); assert.equal(files.size, 0, "ausgeschaltet geht nichts hinaus");
+  on = true; r.add("a.jpg", new Blob(["alt"])); r.add("a.jpg", new Blob(["neu"]), () => sent++); assert.equal(await r.send(), true);
+  assert.deepEqual([...files].map(([p, f]) => [p, f.text]), [["diagnose/2026-12-28_10-00-00/protokoll.txt", "eins"], ["diagnose/2026-12-28_10-00-00/a.jpg", "neu"]]); assert.deepEqual([sent, r.waiting, r.state], [1, 0, "gut"]);
+  assert.equal(await r.send(), false, "ohne Neues wird nichts gesendet");
+  net = false; text = "zwei"; r.touch(); assert.equal(await r.send(), false); assert.equal(r.state, "offline"); net = true; lost = true; await r.send(); assert.equal(await r.send(), true);
+  assert.equal(files.get("diagnose/2026-12-28_10-00-00/protokoll.txt").text, "zwei", "verlorene Antwort blockiert nicht");
+  r.begin(); r.touch(); assert.equal(await r.send(), true); assert.equal(files.size, 3); assert.equal(h.commits.length, 1); d.cloud.disconnect();
 });
