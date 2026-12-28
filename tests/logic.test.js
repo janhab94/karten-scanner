@@ -409,3 +409,18 @@ test("Testmodus: Verlauf mit Zeit und Zusammenfassung", async () => {
   const a = { card: "a", total: 500, attempts: 1 }, text = summary([{ card: null, reason: "Kein Text", total: 900, attempts: 5 }, { ...a, verdict: "richtig" }, a], id => id.toUpperCase(), 4).join("\n");
   for (const part of ["Eingelegt 4 · gescannt 3 · erkannt 2 · zur Prüfung 1 · Unterschied -1", "1× Kein Text", "#1 und #2 A", "2× a A", "längste 900 ms"]) assert.ok(text.includes(part), part);
 });
+
+test("Lampe spiegelt auf dem Namen", () => { // Protokoll 5.7, Scan 3 und 12
+  const foot = L("©2023 Pokémon/Nintendo/Creatures/GAME FREAK", .97), run = shots => { const a = new Accumulator(); for (const s of shots) a.add(parse(s)); return [matcher.recognize(a.merged), a]; };
+  const water = [["Basis-Enerdie", "Basis-6-Er"], ["Basis-Energie", "Basis-6", "ergie"], ["Basis-Enengie", "Basis-6-E", "nergie"], ["Basis-Enengie", "Basis-6-E", "inergie"]].map(([a, ...b]) => [L(a, .04), L("ENERGIE", .05), L("BA", .08), ...b.map(t => L(t, .1)), L("SVEDE 003", .9), foot]);
+  for (const w of water) assert.equal(parse(w).energy, true, w[0].text);
+  assert.equal(run(water)[0].matches[0].card.id, "sve-003"); assert.equal(run(water)[0].kind, "confident");
+  for (const t of ["Therapie-Energie", "Geschenk-Energie", "Turbo-Energie", "Energiesuche"]) assert.equal(parse([L("ENERGIE", .05), L(t, .1)]).energy, false, t);
+  const card = (name, no) => [L("PHASE2", .04), L(name, .06), L("150", .06), L("KP", .08), L("MEWDE", .9), L(no, .91), foot];
+  const [r, a] = run([card("Amor", "139/165★"), card("Amot", "139/165★")]);
+  assert.deepEqual([r.kind, r.matches[0].card.id, r.matches[0].language, a.support("139")], ["confident", "sv03.5-139", "de", 2]);
+  assert.equal(run([card("Amo", "139/165"), card("Amo", "139/165")])[0].kind, "confident"); // Amonitas beginnt auch so, hat aber andere KP
+  assert.ok(r.matches[0].nameSimilarity < 0.9); // eine Aufnahme allein genügt nicht
+  assert.notEqual(run([card("Amor", "138/165"), card("Amor", "138/165")])[0].kind, "confident"); // Nummer verlesen
+  assert.notEqual(run([card("Am", "139/165"), card("Am", "139/165")])[0].kind, "confident"); // zu kurz
+});

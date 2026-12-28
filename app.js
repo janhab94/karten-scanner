@@ -116,8 +116,9 @@ async function prepare() {
     matcher = new Matcher(data);
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
     engine = new ScanEngine(matcher, { stand: settings.stand });
-    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced });
-    if (settings.test) collection.trial = new Collection();
+    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced, emptied });
+    if (settings.test) collection.trial = trial;
+    render();
     isReady = true;
     navigator.storage?.persist?.();
     $("start").disabled = false; $("progress").hidden = true;
@@ -429,7 +430,6 @@ function showTraining() {
   if (a) $("training").textContent = `Anlernen: ${FINISHES[a.finish]} · ${training.counts()[a.finish] ?? 0}`;
 }
 $("train").onclick = $("training").onclick = () => {
-  if ($("settingsDialog").open) $("settingsDialog").close();
   const n = training.counts();
   $("trainCount").textContent = `Bisher gesammelt: ${Object.entries(FINISHES).map(([k, t]) => `${n[k] ?? 0} ${t}`).join(", ")}. Die Bilder gehen beim Neuladen der Seite verloren.`;
   $("trainShare").hidden = !training.shots.length; $("trainShare").textContent = `${training.shots.length} Bilder teilen`;
@@ -437,7 +437,7 @@ $("train").onclick = $("training").onclick = () => {
 };
 $("trainDialog").onclose = () => {
   const v = $("trainDialog").returnValue;
-  if (v === "start") { training.start($("trainFinish").value); setLight(false); } else if (v === "stop") training.stop();
+  if (v === "start") { training.start($("trainFinish").value); goTo("scan"); setLight(false); } else if (v === "stop") training.stop();
   showTraining();
 };
 $("trainShare").onclick = async () => {
@@ -509,9 +509,12 @@ const label = id => { const c = matcher?.byID.get(id); return c ? { name: c.name
 
 function render() {
   const counted = items.filter(i => i.card).length, open = items.length - counted - items.filter(i => i.verdict === "unbekannt").length;
-  $("count").replaceChildren(settings.test ? "Test: " : "", element("b", { textContent: counted }), counted === 1 ? " Karte" : " Karten"); $("testBar").hidden = !settings.test;
-  $("open").textContent = open ? `${open} prüfen` : "";
-  $("share").textContent = sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
+  $("count").replaceChildren(element("b", { textContent: counted }), counted === 1 ? " Karte" : " Karten"); $("testBar").hidden = !settings.test;
+  $("open").textContent = `${open} prüfen`; $("open").hidden = !open;
+  for (const b of document.querySelectorAll("#mode button")) b.setAttribute("aria-pressed", (b.dataset.mode === "test") === settings.test);
+  const waiting = items.filter(i => !i.verdict), known = waiting.filter(i => i.card).length;
+  $("quick").hidden = !waiting.length; $("review").textContent = `Schnell prüfen (${waiting.length})`; $("allRight").hidden = !known;
+  $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
   $("list").replaceChildren(...items.map(item => {
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
@@ -527,14 +530,19 @@ function render() {
   }));
 }
 
+/** Trägt die richtige Karte von Hand ein. */
+function assign(item, id) {
+  if (item.card && item.card !== id) item.wrong = item.card;
+  item.card = id; item.finish = null; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
+  if (!matcher.byID.get(id).names[item.language]) item.language = null;
+  book(item); save(); render();
+}
+
 function choose(item) {
   const show = cards => $("options").replaceChildren(...cards.map(c => {
     const { name, sub } = label(c.id);
     return element("li", {}, element("button", { type: "button", onclick: () => {
-      if (item.card && item.card !== c.id) item.wrong = item.card;
-      item.card = c.id; item.finish = null; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
-      if (!matcher.byID.get(c.id).names[item.language]) item.language = null;
-      book(item); save(); render(); $("pick").close("done");
+      assign(item, c.id); $("pick").close("done");
     } }, name, element("small", { textContent: sub })));
   }));
   const suggestions = item.candidates.filter(id => id !== item.card).map(id => matcher.byID.get(id)).filter(Boolean);
@@ -561,12 +569,64 @@ function report() {
 $("share").onclick = async () => {
   const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" }), order = [...items].reverse();
   const jpeg = (blob, name) => new File([blob], `${name}.jpg`, { type: "image/jpeg" });
-  const images = [...sheets.flatMap((s, k) => s.blob ? [jpeg(s.blob, `test-bilder-${k + 1}`)] : []), ...proofs.filter(p => order.some(i => i.id === p.id)).map(p => jpeg(p.blob, `scan-${order.findIndex(i => i.id === p.id) + 1}`))];
+  const images = [...(settings.test ? sheets : []).flatMap((s, k) => s.blob ? [jpeg(s.blob, `test-bilder-${k + 1}`)] : []), ...proofs.filter(p => order.some(i => i.id === p.id)).map(p => jpeg(p.blob, `scan-${order.findIndex(i => i.id === p.id) + 1}`))];
   try {
     if (images.length && navigator.canShare?.({ files: [file, ...images] })) await navigator.share({ files: [file, ...images] });
     else if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
     else { await navigator.clipboard.writeText(text); setStatus("Protokoll kopiert", "good", 3); $("share").textContent = "Kopiert"; setTimeout(render, 2000); }
   } catch (error) { if (error.name !== "AbortError") setStatus(`Teilen nicht möglich: ${error.message}`, "warn", 4); }
+};
+
+// MARK: Schnell prüfen
+
+/** Zeigt eine Karte nach der anderen: erst die unerkannten, dann die übrigen in der Reihenfolge des Stapels. Wischen oder tippen. */
+let reviewing = null;
+function nextReview() {
+  const left = items.filter(i => !i.verdict && !reviewing.skipped.has(i.id)).reverse(), item = left.find(i => !i.card) ?? left[0], card = $("reviewCard"), button = (textContent, className, onclick) => element("button", { type: "button", textContent, className, onclick });
+  card.style.transform = ""; reviewing.item = item;
+  if (!item) {
+    const n = items.filter(i => !i.verdict).length;
+    $("reviewCount").textContent = ""; $("reviewActions").replaceChildren(button("Fertig", "main", () => $("reviewDialog").close()));
+    card.replaceChildren(element("h2", { textContent: n ? `${n} übersprungen` : "Alles geprüft" }), element("p", { className: "sub", textContent: settings.test ? "Du kannst jetzt das Protokoll teilen." : "Deine Sammlung stimmt mit der Liste überein." })); return;
+  }
+  $("reviewCount").textContent = left.length === 1 ? "Letzte Karte" : `Noch ${left.length} Karten`;
+  const scan = item.image ? element("img", { src: item.image, alt: "Dein Scan" }) : element("div", { className: "nopicture", textContent: "Kein Bild gespeichert" });
+  const original = id => { // Kartendaten kommen notfalls erst aus dem Netz
+    const box = element("div"), put = info => box.replaceChildren(info?.image ? collection.picture({ card: id }, info, false) : element("div", { className: "nopicture", textContent: label(id).name }));
+    put(collection.cards.info(id)); if (!collection.cards.info(id)) collection.cards.load(id).then(put).catch(() => {});
+    return box;
+  };
+  const skip = button("Überspringen", "", () => { reviewing.skipped.add(item.id); nextReview(); });
+  if (item.card) {
+    const { name, sub } = label(item.card);
+    card.replaceChildren(element("div", { className: "pair" }, element("figure", {}, scan, element("figcaption", { className: "sub", textContent: "Dein Scan" })), element("figure", {}, original(item.card), element("figcaption", { className: "sub", textContent: "Erkannt als" }))),
+      element("div", {}, element("h2", { textContent: name }), element("p", { className: "sub", textContent: [sub, item.finish, languages[item.language]].filter(Boolean).join(" · ") })), element("p", { className: "sub", textContent: "Wische nach rechts für richtig, nach links für falsch" }));
+    $("reviewActions").replaceChildren(button("✗ Falsch", "no", () => judgeReview(false)), button("✓ Richtig", "yes", () => judgeReview(true)));
+  } else {
+    const ids = item.candidates.filter(id => matcher.byID.has(id)).slice(0, 4);
+    card.replaceChildren(element("figure", { className: "one" }, scan), element("div", {}, element("h2", { textContent: "Welche Karte ist es?" }), element("p", { className: "why", textContent: item.reason ?? "" })),
+      element("div", { className: "picks" }, ...ids.map(id => element("button", { type: "button", onclick: () => { assign(item, id); nextReview(); } }, original(id), label(id).name, element("small", { className: "sub", textContent: ` ${matcher.byID.get(id).local}` })))));
+    $("reviewActions").replaceChildren(skip, button("Andere suchen", "", () => choose(item)));
+  }
+}
+function judgeReview(right) {
+  const item = reviewing?.item; if (!item?.card) return;
+  if (right) { item.verdict = "richtig"; save(); render(); nextReview(); } else { $("reviewCard").style.transform = ""; choose(item); }
+}
+$("review").onclick = $("open").onclick = () => { reviewing = { skipped: new Set() }; $("reviewDialog").showModal(); nextReview(); };
+$("reviewClose").onclick = () => $("reviewDialog").close();
+$("reviewDialog").addEventListener("close", e => { if (e.target === $("reviewDialog")) reviewing = null; });
+$("pick").addEventListener("close", () => { if (reviewing) nextReview(); });
+$("reviewCard").onpointerdown = e => {
+  if (!reviewing?.item?.card || e.target.closest("button")) return;
+  const card = $("reviewCard"), move = m => { const x = m.clientX - e.clientX; card.style.transform = `translateX(${x}px) rotate(${x / 40}deg)`; };
+  const stop = m => { card.onpointermove = card.onpointerup = card.onpointercancel = null; const x = m.clientX - e.clientX; if (m.type === "pointerup" && Math.abs(x) > 90) judgeReview(x > 0); else card.style.transform = ""; };
+  card.setPointerCapture(e.pointerId); card.onpointermove = move; card.onpointerup = card.onpointercancel = stop;
+};
+$("allRight").onclick = () => {
+  const rest = items.filter(i => i.card && !i.verdict);
+  if (!confirm(`${rest.length === 1 ? "1 erkannte Karte" : `${rest.length} erkannte Karten`} als richtig markieren?`)) return;
+  for (const i of rest) i.verdict = "richtig"; save(); render();
 };
 
 // MARK: Testmodus
@@ -581,7 +641,7 @@ const detail = ({ matches, evidence: e }) => [`Zusammen: Nummern ${e.numbers.map
   ...matches.slice(0, 5).map(m => `Kandidat ${m.card.id} ${m.card.name}: Punkte ${m.score.toFixed(2)}, Name ${m.nameSimilarity.toFixed(2)}, Nummer ${m.numberMatches ? "ja" : "nein"}, Set ${m.setConfirmed ? "ja" : "nein"}${m.looks != null ? `, Bild ${m.looks.toFixed(2)}` : ""}`)];
 
 /** Bilder aller Test-Scans, je neun auf einem Blatt. Nur im Arbeitsspeicher; fertig vorbereitet, weil iOS nach dem Tippen nicht wartet. */
-let sheets = [];
+let sheets = [], trial = new Collection();
 function takeSheet(item, number) {
   const r = view.region, m = view.m / view.k, grow = 0.18, part = { x: r.x - r.w * grow, y: r.y - r.h * grow, w: r.w * (1 + 2 * grow), h: r.h * (1 + 2 * grow) }, w = 480, h = 660, f = w / part.w;
   let s = sheets.at(-1);
@@ -598,31 +658,36 @@ function takeSheet(item, number) {
 }
 function newTest() {
   items = []; testLog = new TestLog(); sheets = []; proofs.length = 0; $("placed").value = "";
-  collection.trial = new Collection(); engine = new ScanEngine(matcher, { stand: settings.stand });
-  note("Start", `Version ${APP_VERSION.number}, Kartenständer ${settings.stand ? "an" : "aus"}, Licht ${settings.light}`); save(); render();
+  collection.trial = trial = new Collection(); engine = new ScanEngine(matcher, { stand: settings.stand });
+  note("Start", `Version ${APP_VERSION.number}, Kartenständer ${settings.stand ? "an" : "aus"}, Licht ${settings.light}, ${lightNote}`); save(); render();
 }
 /** Wechselt zwischen echtem Scannen und Test. Jede Seite behält ihre eigene Liste. */
 function setTest(on) {
   if (settings.test === on || !collection) return;
   save(); settings.test = on; saveSettings();
-  items = stored(listName(), []); collection.trial = on ? new Collection() : null; engine = new ScanEngine(matcher, { stand: settings.stand });
-  if (on) newTest(); else { sheets = []; proofs.length = 0; render(); }
-  setStatus(on ? "Testmodus an. Nichts kommt in deine Sammlung" : "Test beendet. Scans kommen wieder in deine Sammlung", "good", 4);
+  items = stored(listName(), []); collection.trial = on ? trial : null; engine = new ScanEngine(matcher, { stand: settings.stand });
+  if (on && !items.length) newTest(); else render();
+  $("test").checked = on; setStatus(on ? "Test: Nichts kommt in deine Sammlung" : "Scans kommen in deine Sammlung", "good", 3);
 }
-$("test").onchange = () => { if ($("test").checked) setTest(true); else $("testEnd").click(); $("test").checked = settings.test; };
+$("test").onchange = () => { setTest($("test").checked); $("test").checked = settings.test; };
+for (const b of document.querySelectorAll("#mode button")) b.onclick = () => setTest(b.dataset.mode === "test");
+/** Mit der Sammlung verschwindet auch die Liste der Scans, die dorthin gehören. @returns macht es rückgängig */
+function emptied() {
+  const before = settings.test ? stored("ergebnisse", []) : items, put = list => { if (!settings.test) { items = list; save(); render(); } else try { localStorage.setItem("ergebnisse", JSON.stringify(list)); } catch { /* Speicher voll */ } };
+  put([]);
+  return () => put([...(settings.test ? stored("ergebnisse", []) : items), ...before]);
+}
 $("testNew").onclick = () => { if (!items.length || confirm("Neuen Test beginnen? Das bisherige Testprotokoll wird gelöscht. Teile es vorher, wenn du es noch brauchst.")) newTest(); };
-$("testEnd").onclick = () => { if (!items.length || confirm("Test beenden? Das Protokoll wird gelöscht. Teile es vorher, wenn du es noch brauchst.")) setTest(false); };
 $("placed").value = testLog.placed ?? "";
 $("placed").oninput = () => { const v = $("placed").valueAsNumber; testLog.placed = v >= 0 ? Math.floor(v) : null; save(); };
 
 // MARK: Einstellungen
 
-const showZoom = () => { $("zoomText").textContent = `${settings.zoom.toFixed(1).replace(".", ",")}×`; };
-$("settings").onclick = () => { $("test").checked = settings.test; $("zoom").value = settings.zoom; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; showZoom(); $("settingsDialog").showModal(); };
+const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; };
 // MARK: Ausschnitt einrichten
 
 $("aimOpen").onclick = () => {
-  $("settingsDialog").close(); if (!stream) { setStatus("Starte zuerst die Kamera", "warn", 3); return; }
+  if (!stream) { setStatus("Starte zuerst die Kamera", "warn", 3); return; }
   $("aimZoom").value = settings.zoom; $("aim").hidden = false; document.body.classList.add("aiming"); draw(null); scrollTo(0, 0); setStatus("Lege eine Karte ins Fach", "", 1e6);
 };
 /** Verschiebt den Ausschnitt um Bildpunkte der Kamera. */
@@ -678,7 +743,6 @@ for (const [id, name] of [["sleeveFrom", "sleeve"], ["topFrom", "toploader"]]) $
   $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; saveSettings(); render();
 };
 $("stand").onchange = () => { settings.stand = $("stand").checked; if (engine) engine.options.stand = settings.stand; saveSettings(); };
-$("zoom").oninput = () => { settings.zoom = +$("zoom").value; showZoom(); saveSettings(); layout(); engine?.hold(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
 $("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
@@ -686,12 +750,12 @@ $("clear").onclick = () => { if (items.length && confirm(`${items.length} ${sett
 // MARK: Licht
 
 const light = new Light(), modes = { auto: "Auto", an: "An", aus: "Aus" };
-let lit = false, quietUntil = 0;
-function showLight() { $("torch").textContent = `Licht: ${modes[settings.light]}`; $("torch").setAttribute("aria-pressed", lit); }
+let lit = false, quietUntil = 0, lightNote = "noch nicht geschaltet";
+function showLight() { $("torchText").textContent = `Licht: ${modes[settings.light]}`; $("torch").setAttribute("aria-pressed", lit); }
 async function setLight(on) {
   if (on === lit) { showLight(); return true; }
   quietUntil = performance.now() + 900; // Belichtung pendelt sich ein, das ist kein Kartenwechsel
-  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); lit = on; note("Licht", `${on ? "an" : "aus"} (Helligkeit ${lastBright})`); showLight(); return true; } catch { setStatus("Licht lässt sich nicht schalten", "warn", 3); return false; }
+  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); lit = on; lightNote = `${on ? "an" : "aus"} seit ${new Date().toLocaleTimeString("de-DE")} (Helligkeit davor ${lastBright})`; note("Licht", lightNote); showLight(); return true; } catch { setStatus("Licht lässt sich nicht schalten", "warn", 3); return false; }
 }
 $("torch").onclick = async () => {
   settings.light = { auto: "an", an: "aus", aus: "auto" }[settings.light]; saveSettings(); light.reset(performance.now() / 1000); showLight();
@@ -709,15 +773,20 @@ function watchLight(small, guide, card, moving) {
 
 // MARK: Bereiche
 
-for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => {
-  if (tab === b.dataset.tab) return;
+const views = { scan: "scanView", collection: "collectionView", settings: "settingsView" };
+function goTo(name) {
+  if (tab === name) return;
   if (!collection) { setStatus("Einen Moment, die Karten werden noch geladen", "", 3); return; }
-  tab = b.dataset.tab;
-  for (const o of document.querySelectorAll("#tabs button")) if (o === b) o.setAttribute("aria-current", "page"); else o.removeAttribute("aria-current");
-  $("scanView").hidden = tab !== "scan"; $("collectionView").hidden = tab !== "collection"; scrollTo(0, 0);
-  if (tab === "collection") { stream?.getTracks().forEach(t => t.stop()); offerOld(); collection.show(); } // Kamera aus, spart Akku
-  else { collection.hide(); if (stream) restartCamera(); }
-};
+  const before = tab; tab = name;
+  for (const o of document.querySelectorAll("#tabs button")) if (o.dataset.tab === name) o.setAttribute("aria-current", "page"); else o.removeAttribute("aria-current");
+  for (const [key, id] of Object.entries(views)) $(id).hidden = key !== name;
+  scrollTo(0, 0);
+  if (before === "collection") collection.hide();
+  if (name === "scan") { if (stream) restartCamera(); } else stream?.getTracks().forEach(t => t.stop()); // Kamera aus, spart Akku
+  if (name === "collection") { offerOld(); collection.show(); } else if (name === "settings") showSettings();
+}
+for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => goTo(b.dataset.tab);
+$("manage").onclick = () => { goTo("settings"); $("data").scrollIntoView(); };
 /** Scans aus früheren Fassungen, die es noch ohne Sammlung gab. */
 function offerOld() {
   const old = settings.test ? [] : items.filter(i => i.card && !i.booked);

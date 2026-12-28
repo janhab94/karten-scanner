@@ -47,9 +47,19 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 - Wird eine Karte weitergeschoben, bevor sie fertig gelesen ist, wird sie nachgetragen oder zur Prüfung vorgelegt, sofern ihr Name schon lesbar war.
 - Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.
 
+## Bedienung
+
+Drei Bereiche unten: Scannen, Sammlung, Einstellungen. Unter dem Kamerabild liegen Licht, Ausrichten und Jetzt lesen, oben im Bild der Umschalter Sammlung/Test. „Schnell prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
+
+In der Sammlung lassen sich über „Auswählen“ mehrere Karten löschen. „Sammlung leeren“ steht in den Einstellungen und leert auch die Scan-Liste. Beides lässt sich kurz danach zurücknehmen, ein gesicherter Stand bleibt im Verlauf auf GitHub.
+
 ## Testmodus
 
-Einstellungen → „Testmodus“. Scans landen in einer eigenen Liste (`testergebnisse`), nie in der Sammlung und damit auch nicht auf GitHub. Das Protokoll enthält zusätzlich Zusammenfassung, Einstellungen, alle Kandidaten mit Punkten und einen zeitlichen Verlauf (Lesen, Bewegung, Licht, Ausrichten, Fehler; `lib/testlog.js`). Dazu kommen Blätter mit je neun Kamerabildern. Die Bilder gehen beim Neuladen verloren.
+Umschalter „Test“ im Kamerabild oder in den Einstellungen. Scans landen in einer eigenen Liste (`testergebnisse`), nie in der Sammlung und damit auch nicht auf GitHub. Beim Zurückschalten bleibt der Test erhalten, bis „Neuen Test beginnen“ getippt wird. Das Protokoll enthält zusätzlich Zusammenfassung, Einstellungen, alle Kandidaten mit Punkten und einen zeitlichen Verlauf (`lib/testlog.js`). Dazu kommen Blätter mit je neun Kamerabildern. Die Bilder gehen beim Neuladen verloren.
+
+## Verdeckter Name
+
+Spiegelt die Lampe auf dem Namen, genügt sein Anfang (ab drei Buchstaben). Dafür müssen Nummer, Gesamtzahl und Set-Kürzel dieselbe Karte nennen, zwei Aufnahmen übereinstimmen und im Set darf keine andere Karte so beginnen, außer die KP unterscheiden beide.
 
 ## Licht
 

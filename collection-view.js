@@ -44,7 +44,8 @@ function marked({ image, mask }) {
 
 export class CollectionView {
   /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
-  constructor(matcher, languages, photoOf, message, { limits = () => ({}), priced = () => {} } = {}) {
+  constructor(matcher, languages, photoOf, message, { limits = () => ({}), priced = () => {}, emptied = () => () => {} } = {}) {
+    this.emptied = emptied;
     this.matcher = matcher; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
     this.cards = new Cards(matcher.byID); this.filter = "alle"; this.failed = 0; this.visible = false; this.limit = 120;
     this.collection = new Collection();
@@ -72,7 +73,12 @@ export class CollectionView {
         if (this.visible) this.show(); return true;
       }
     });
-    $("cloudButton").onclick = () => this.showCloud();
+    $("cloudButton").onclick = $("cloudChip").onclick = () => this.showCloud();
+    this.picking = null; const pick = on => { this.picking = on ? new Set() : null; this.render(); };
+    $("choose").onclick = () => pick(!this.picking); $("chosenDone").onclick = () => pick(false);
+    $("chosenAll").onclick = () => { const all = this.shown.every(id => this.picking.has(id)); this.picking = new Set(all ? [] : this.shown); this.render(); };
+    $("chosenDelete").onclick = () => this.discardChosen();
+    $("wipeOpen").onclick = () => this.askWipe(); $("wipeSave").onclick = () => this.export();
     addEventListener("online", () => this.cloud.sync()); document.addEventListener("visibilitychange", () => { if (!this.cloud.conflict) this.cloud.sync(); });
     this.renderCloud(); this.cloud.sync();
     $("detail").addEventListener("close", () => { this.open = null; document.body.append($("undo")); this.render(); });
@@ -80,7 +86,7 @@ export class CollectionView {
 
   save() {
     if (!this.readable) return this.message("Die gespeicherte Sammlung ist nicht lesbar und wird nicht überschrieben. Bitte melden.", "warn", 8);
-    if (this.store()) { this.cloud.touch(); return true; }
+    if (this.store()) { this.cloud.touch(); this.renderCloud(); return true; }
     this.message("Sammlung nicht gespeichert: Speicher voll", "warn", 8);
   }
   store() { try { localStorage.setItem(STORE, JSON.stringify(this.collection.export())); return true; } catch { return false; } }
@@ -141,7 +147,7 @@ export class CollectionView {
       });
     } finally { this.updating = false; this.progress = null; if (this.visible) this.render(); if (this.open) this.renderDetail(); }
   }
-  hide() { this.visible = false; if ($("detail").open) $("detail").close(); }
+  hide() { this.visible = false; if (this.picking) { this.picking = null; this.render(); } if ($("detail").open) $("detail").close(); }
 
   card(id) { return this.matcher.byID.get(id) ?? { id, name: id, local: "", set: { name: "", official: 0, id: "" }, names: {} }; }
   row(entry) {
@@ -175,25 +181,28 @@ export class CollectionView {
     $("total").textContent = all.length && without === count ? "–" : `${vague ? "ab " : ""}${euro(total)}`;
     const notes = [this.progress, !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
     $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t }))); $("notes").hidden = !notes.length;
-    const need = kind => all.filter(r => r.guard === kind).reduce((s, r) => s + r.entry.count, 0);
-    $("protect").hidden = !all.length; $("protect").textContent = `Schutz: ${need("toploader")}× Hülle + Toploader, ${need("huelle")}× nur Hülle, ${need("ohne")}× ohne${need(null) ? `, ${need(null)}× Preis fehlt` : ""}`;
-    $("collectionTools").hidden = !all.length;
+    $("collectionTools").hidden = $("selects").hidden = !all.length;
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
-    $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(s.name, s.id, false, s.id === set)));
+    $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${all.filter(r => r.card.set.id === s.id).reduce((n, r) => n + r.entry.count, 0)})`, s.id, false, s.id === set)));
     const copies = new Map(); for (const e of this.collection.entries) copies.set(e.card, (copies.get(e.card) ?? 0) + e.count);
-    for (const b of document.querySelectorAll("#filters button")) b.setAttribute("aria-pressed", b.dataset.filter === this.filter);
-    const rows = all.filter(r => (this.filter !== "doppelt" || copies.get(r.entry.card) > 1) && (this.filter !== "offen" || r.open) && (!PROTECTION[this.filter] || r.guard === this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
+    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(r.entry.card) > 1 : f === "offen" ? r.open : r.guard === f), names = { alle: "Alle", doppelt: "Doppelte", offen: "Ausführung offen", toploader: "Toploader", huelle: "Hülle" };
+    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${all.filter(r => fits(r, f)).reduce((n, r) => n + r.entry.count, 0)}`; }
+    const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && (!needle || [...Object.values(r.card.names), r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => key(t).includes(needle))));
     const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => a.card.name.localeCompare(b.card.name, "de"), nummer: (a, b) => a.card.set.name.localeCompare(b.card.set.name, "de") || a.card.local.localeCompare(b.card.local, "de", { numeric: true }) }[$("sort").value];
     rows.sort(order);
     $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0; $("more").hidden = rows.length <= this.limit;
+    this.shown = rows.map(r => r.entry.id);
+    if (this.picking) for (const id of this.picking) if (!this.collection.get(id)) this.picking.delete(id);
+    const chosen = this.picking ? this.collection.entries.filter(e => this.picking.has(e.id)).reduce((n, e) => n + e.count, 0) : 0;
+    document.body.classList.toggle("choosing", !!this.picking); $("choose").textContent = this.picking ? "Fertig" : "Auswählen"; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen;
     // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
     $("cards").replaceChildren(...rows.slice(0, this.limit).map(r => {
-      const variant = this.variantName(r), price = `${r.price.value != null && !r.price.exact ? "ab " : ""}${r.price.value == null ? "kein Preis" : euro(r.price.value)}`, state = [r.entry.count, variant, price, r.info?.image, r.card.name].join("|");
+      const variant = this.variantName(r), price = `${r.price.value != null && !r.price.exact ? "ab " : ""}${r.price.value == null ? "kein Preis" : euro(r.price.value)}`, picked = this.picking?.has(r.entry.id) ?? null, state = [picked, r.entry.count, variant, price, r.info?.image, r.card.name].join("|");
       const before = old.get(r.entry.id);
       if (before?.dataset.state === state) return before;
-      const li = element("li", {}, element("button", { type: "button", onclick: () => this.show1(r.entry.id) }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), r.entry.count > 1 ? element("span", { className: "times", textContent: `×${r.entry.count}` }) : null,
+      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } this.picking.has(r.entry.id) ? this.picking.delete(r.entry.id) : this.picking.add(r.entry.id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), r.entry.count > 1 ? element("span", { className: "times", textContent: `×${r.entry.count}` }) : null,
         element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), variant ? element("small", { className: r.open ? "open" : "", textContent: variant }) : null));
       li.dataset.id = r.entry.id; li.dataset.state = state;
       return li;
@@ -297,10 +306,34 @@ export class CollectionView {
     if (!confirm(`${n > 1 ? `Alle ${n} Exemplare von ${name}` : name} aus der Sammlung löschen?`)) return;
     this.collection.setCount(entry.id, entry.count - n); this.save();
     if (all) $("detail").close(); else this.renderDetail();
-    clearTimeout(this.undoTimer); $("undoText").textContent = `${n > 1 ? `${n}× ` : ""}${name} gelöscht`; $("undo").hidden = false;
-    (all ? document.body : $("detail")).append($("undo"));
-    const hide = () => { $("undo").hidden = true; }; this.undoTimer = setTimeout(hide, 10000);
-    $("undoButton").onclick = () => { clearTimeout(this.undoTimer); hide(); this.collection.putBack(copy, n); this.save(); if ($("detail").open) this.renderDetail(); this.render(); };
+    this.offerUndo(`${n > 1 ? `${n}× ` : ""}${name} gelöscht`, () => this.collection.putBack(copy, n), all ? document.body : $("detail"));
+  }
+  offerUndo(text, restore, place = document.body, seconds = 10) {
+    clearTimeout(this.undoTimer); $("undoText").textContent = text; $("undo").hidden = false; place.append($("undo"));
+    const hide = () => { $("undo").hidden = true; }; this.undoTimer = setTimeout(hide, seconds * 1000);
+    $("undoButton").onclick = () => { clearTimeout(this.undoTimer); hide(); restore(); this.save(); if ($("detail").open) this.renderDetail(); this.render(); };
+  }
+  discardChosen() {
+    const gone = this.collection.entries.filter(e => this.picking.has(e.id)).map(e => structuredClone(e)), n = gone.reduce((s, e) => s + e.count, 0), text = n === 1 ? "1 Karte" : `${n} Karten`;
+    if (!n || !confirm(`${text} aus der Sammlung löschen?`)) return;
+    for (const e of gone) this.collection.setCount(e.id, 0);
+    this.save(); this.picking = null; this.render();
+    this.offerUndo(`${text} gelöscht`, () => { for (const e of gone) this.collection.putBack(e, e.count); });
+  }
+  /** Leert die ganze Sammlung nach Rückfrage. Der letzte Stand auf GitHub bleibt dort im Verlauf. */
+  askWipe() {
+    const n = this.collection.count, text = n === 1 ? "1 Karte" : `${n.toLocaleString("de-DE")} Karten`;
+    if (!this.readable) return this.message("Die gespeicherte Sammlung ist nicht lesbar und wird nicht überschrieben. Bitte melden.", "warn", 8);
+    if (!n) { alert("Deine Sammlung ist schon leer."); return; }
+    $("wipeText").textContent = `${text} und die Scan-Liste werden gelöscht. ${this.cloud.state === "gut" ? "Der jetzige Stand liegt auf GitHub. Du kannst ihn dort später über den Verlauf zurückholen." : "Der jetzige Stand ist nicht auf GitHub gesichert. Brauchst du die Karten noch, sichere sie vorher."}`;
+    $("wipeYes").textContent = `${text} löschen`; $("wipe").returnValue = "";
+    $("wipe").onclose = () => {
+      if ($("wipe").returnValue !== "yes") return;
+      const gone = this.collection.entries.map(e => structuredClone(e)), bringBack = this.emptied();
+      this.collection = new Collection(); this.save(); this.render();
+      this.offerUndo("Sammlung geleert", () => { for (const e of gone) this.collection.putBack(e, e.count); bringBack(); }, document.body, 20);
+    };
+    $("wipe").showModal();
   }
 
   renderDetail() {
@@ -384,6 +417,7 @@ export class CollectionView {
   renderCloud() {
     const bad = ["fehler", "streit"].includes(this.cloud.state) || !this.cloud.connected && this.collection.count > 0, text = this.cloudText();
     $("cloudButton").replaceChildren(element("strong", { textContent: this.cloud.connected ? "Sicherung auf GitHub" : "Auf GitHub sichern" }), element("small", { textContent: text })); $("cloudButton").classList.toggle("bad", bad);
+    const c = this.cloud; $("cloudChip").textContent = !c.connected ? "Nicht gesichert" : { gut: "✓ Gesichert", bereit: "Verbunden", wartet: "Wird gleich gesichert", laeuft: "Sichert …", offline: "Offline", fehler: "Sicherung prüfen", streit: "Bitte entscheiden" }[c.state]; $("cloudChip").classList.toggle("bad", bad || c.state === "offline"); $("cloudChip").hidden = !c.connected && !this.collection.count;
     if (!$("cloud").open) return;
     const status = $("cloudStatus"); if (!status || this.cloudShown !== `${this.cloud.connected}${Boolean(this.cloud.conflict)}`) return this.drawCloud();
     status.textContent = text; status.classList.toggle("warning", bad);

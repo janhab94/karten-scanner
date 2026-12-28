@@ -19,7 +19,8 @@
   <video id="video" playsinline muted autoplay></video>
   <canvas id="preview" aria-hidden="true"></canvas>
   <svg id="overlay" aria-hidden="true"><polygon id="outline"/><rect id="guide" rx="14"/></svg>
-  <div id="top"><span id="count"><b>0</b> Karten</span><span id="open"></span></div>
+  <div id="top"><div><span id="count"><b>0</b> Karten</span><button id="open" type="button" hidden></button></div>
+    <div id="mode" role="group" aria-label="Wohin kommen die Scans?"><button type="button" data-mode="" aria-pressed="true">Sammlung</button><button type="button" data-mode="test" aria-pressed="false">Test</button></div></div>
   <button id="update" type="button" hidden>Neue Version da – hier tippen</button>
   <button id="training" type="button" hidden></button>
   <div id="status" role="status">Wird vorbereitet …</div>
@@ -40,43 +41,87 @@
 </div>
 <nav id="tools" hidden>
   <button id="again" class="main" hidden>Kamera neu starten</button>
-  <button id="read">Jetzt lesen</button>
-  <button id="torch" hidden aria-pressed="false">Licht: Auto</button>
-  <button id="settings">Einstellungen</button>
+  <button id="torch" type="button" hidden aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg><span id="torchText">Licht: Auto</span></button><button id="aimOpen" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="3"/></svg><span>Ausrichten</span></button><button id="read" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h8"/></svg><span>Jetzt lesen</span></button>
 </nav>
 <section id="testBar" hidden aria-label="Testmodus">
-  <strong>Testmodus: nichts kommt in deine Sammlung</strong>
+  <strong>Test: Nichts kommt in deine Sammlung</strong>
   <label>Wie viele Karten legst du ein?<input id="placed" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 20"></label>
-  <div><button id="testNew" type="button">Neuer Test</button><button id="testEnd" type="button">Test beenden</button></div>
+  <button id="testNew" type="button">Neuen Test beginnen</button>
 </section>
 <main>
   <header><h2>Ergebnisse</h2><button id="share" disabled>Protokoll teilen</button></header>
-  <p id="empty">Noch nichts gescannt. Tippe später bei jeder Karte auf <b>Richtig</b> oder <b>Falsch</b>, dann lässt sich die Erkennung verbessern.</p>
+  <p id="empty">Noch nichts gescannt. Erkannte Karten erscheinen hier.</p>
+  <div id="quick" hidden><button id="review" type="button" class="main"></button><button id="allRight" type="button">Alle richtig</button></div>
   <ol id="list"></ol>
 </main>
 </div>
 
 <section id="collectionView" hidden aria-label="Sammlung">
-  <h1>Sammlung</h1>
+  <header><h1>Sammlung</h1><button id="cloudChip" type="button"></button></header>
   <dl id="totals"><div><dt>Karten gesamt</dt><dd id="amount"></dd></div><div><dt>Gesamtwert</dt><dd id="total"></dd></div></dl>
   <p id="summary"></p>
-  <p id="protect" hidden></p>
   <button id="adopt" class="main" hidden></button>
   <div id="notes" hidden></div>
   <div id="collectionTools" hidden>
     <input id="find" type="search" placeholder="Name, Nummer oder Set suchen" aria-label="Sammlung durchsuchen" autocomplete="off">
     <div id="filters"><button type="button" data-filter="alle">Alle</button><button type="button" data-filter="doppelt">Doppelte</button><button type="button" data-filter="offen">Ausführung offen</button><button type="button" data-filter="toploader">Toploader</button><button type="button" data-filter="huelle">Hülle</button></div>
-    <div id="selects"><select id="bySet" aria-label="Set"></select><select id="sort" aria-label="Sortierung"><option value="neu">Zuletzt gescannt</option><option value="wert">Wert</option><option value="name">Name</option><option value="nummer">Set und Nummer</option></select></div>
   </div>
+  <div id="selects" hidden><select id="bySet" aria-label="Set"></select><select id="sort" aria-label="Sortierung"><option value="neu">Neueste</option><option value="wert">Wert</option><option value="name">Name</option><option value="nummer">Set, Nummer</option></select><button id="choose" type="button">Auswählen</button></div>
   <button id="shiny" type="button" hidden>Alle offenen sind Holo oder Reverse Holo</button>
   <ul id="cards"></ul>
   <p id="nothing" hidden>Keine Karte passt zu Suche und Filter.</p>
   <button id="more" type="button" hidden>Mehr anzeigen</button>
-  <button id="cloudButton" type="button"></button>
-  <div id="backup"><button id="export" type="button">Sicherung speichern</button><button id="import" type="button">Sicherung laden</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+  <button id="manage" type="button">Sichern, laden oder leeren</button>
 </section>
 
-<nav id="tabs" aria-label="Bereiche"><button type="button" data-tab="scan" aria-current="page">Scannen</button><button type="button" data-tab="collection">Sammlung</button></nav>
+<section id="settingsView" hidden aria-label="Einstellungen">
+  <h1>Einstellungen</h1>
+  <h2>Scannen</h2>
+  <div class="group">
+    <label class="row"><span>Testmodus<small>Scans kommen nur ins Protokoll, nicht in die Sammlung.</small></span><input id="test" type="checkbox"></label>
+    <label class="row"><span>Kartenständer<small>An, wenn die Karten im Ständer übereinanderrutschen. Aus, wenn du sie mit der Hand wechselst.</small></span><input id="stand" type="checkbox"></label>
+    <label class="row"><span>Töne</span><input id="sound" type="checkbox"></label>
+    <label>Kamera<select id="camera"><option value="">Wird nach dem Start angezeigt</option></select></label>
+  </div>
+  <h2>Glanz</h2>
+  <div class="group">
+    <label>Meine Karten sind gerade<select id="finish"><option value="">gemischt, die App erkennt es</option><option value="glanz">alle Holo oder Reverse Holo</option><option value="normal">alle normal, ohne Glanz</option></select></label>
+    <button type="button" id="train">Glanz anlernen</button>
+  </div>
+  <h2>Schutz für Karten</h2>
+  <div class="group">
+    <label class="row"><span>Hülle ab €</span><input id="sleeveFrom" type="number" inputmode="decimal" min="0" step="0.5"></label>
+    <label class="row"><span>Hülle + Toploader ab €<small>Es zählt der Cardmarket-Preis je Karte.</small></span><input id="topFrom" type="number" inputmode="decimal" min="0" step="1"></label>
+  </div>
+  <h2 id="data">Sammlung und Sicherung</h2>
+  <div class="group">
+    <button id="cloudButton" type="button"></button>
+    <div id="backup"><button id="export" type="button">Als Datei sichern</button><button id="import" type="button">Datei laden</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
+    <button type="button" id="clear" class="danger">Scan-Liste leeren</button>
+    <button type="button" id="wipeOpen" class="danger">Sammlung leeren</button>
+  </div>
+  <small id="version"></small>
+</section>
+
+<div id="chosen" role="status" hidden><strong id="chosenText"></strong><button id="chosenAll" type="button">Alle</button><button id="chosenDelete" type="button" class="danger">Löschen</button><button id="chosenDone" type="button">Fertig</button></div>
+
+<nav id="tabs" aria-label="Bereiche"><button type="button" data-tab="scan" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg>Scannen</button><button type="button" data-tab="collection"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="10" height="14" rx="1.5"/><path d="M9 6V4.500a1 1 0 0 1 1.200-1l9 1.800a1 1 0 0 1 .8 1.200l-2.200 11a1 1 0 0 1-1.200.8l-3-.6"/></svg>Sammlung</button><button type="button" data-tab="settings" id="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Einstellungen</button></nav>
+
+<dialog id="wipe" aria-label="Sammlung leeren">
+  <form method="dialog">
+    <h2>Sammlung leeren?</h2>
+    <p id="wipeText"></p>
+    <button type="button" id="wipeSave">Vorher als Datei sichern</button>
+    <button value="yes" id="wipeYes" class="danger"></button>
+    <button value="no" class="main">Abbrechen</button>
+  </form>
+</dialog>
+
+<dialog id="reviewDialog" aria-label="Schnell prüfen">
+  <header><strong id="reviewCount" role="status"></strong><button id="reviewClose" type="button">Fertig</button></header>
+  <div id="reviewCard"></div>
+  <div id="reviewActions"></div>
+</dialog>
 
 <dialog id="detail" aria-label="Karte">
   <form method="dialog"><button>‹ Sammlung</button></form>
@@ -86,7 +131,7 @@
 <div id="undo" role="status" hidden><span id="undoText"></span><button id="undoButton" type="button">Rückgängig</button></div>
 
 <dialog id="cloud" aria-label="Sicherung auf GitHub">
-  <form method="dialog"><button>‹ Sammlung</button></form>
+  <form method="dialog"><button>‹ Zurück</button></form>
   <div id="cloudBody"></div>
 </dialog>
 
@@ -95,30 +140,6 @@
   <form method="dialog"><button>Schließen</button></form>
 </dialog>
 
-<dialog id="settingsDialog">
-  <form method="dialog">
-    <h2>Einstellungen</h2>
-    <label class="row">Testmodus <input id="test" type="checkbox"></label>
-    <p class="hint">Zum Ausprobieren: Die Scans kommen nicht in deine Sammlung, sondern nur in ein ausführliches Protokoll mit Bildern.</p>
-    <label>Kamera<select id="camera"></select></label>
-    <label>Zoom <output id="zoomText"></output><input id="zoom" type="range" min="1" max="5" step="0.1"></label>
-    <button type="button" id="aimOpen">Ausschnitt verschieben</button>
-    <label class="row">Kartenständer <input id="stand" type="checkbox"></label>
-    <p class="hint">Einschalten, wenn die Karten im Ständer übereinanderrutschen. Dann zählen auch zwei gleiche Karten direkt nacheinander. Ohne Ständer bitte ausschalten, sonst kann deine Hand im Bild eine Karte doppelt zählen.</p>
-    <p class="hint">Wird die Karte aus der Nähe unscharf, halte das iPhone weiter weg und stelle den Zoom höher.</p>
-    <label>Meine Karten sind gerade
-      <select id="finish"><option value="">gemischt, die App erkennt es</option><option value="glanz">alle Holo oder Reverse Holo</option><option value="normal">alle normal, ohne Glanz</option></select></label>
-    <p class="hint">Reverse Holo erkennt die App selbst. Nur wenn du sortierte Stapel scannst, kannst du es hier fest vorgeben.</p>
-    <button type="button" id="train">Glanz anlernen</button>
-    <label class="row">Hülle ab € <input id="sleeveFrom" type="number" inputmode="decimal" min="0" step="0.5"></label>
-    <label class="row">Hülle + Toploader ab € <input id="topFrom" type="number" inputmode="decimal" min="0" step="1"></label>
-    <p class="hint">Danach empfiehlt die App den Schutz. Es zählt der Cardmarket-Preis je Karte.</p>
-    <label class="row">Töne <input id="sound" type="checkbox"></label>
-    <button type="button" id="clear" class="danger">Scan-Liste leeren</button>
-    <button class="main">Fertig</button>
-    <small id="version"></small>
-  </form>
-</dialog>
 <dialog id="trainDialog">
   <form method="dialog">
     <h2>Anlernen</h2>
