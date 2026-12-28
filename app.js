@@ -58,7 +58,7 @@ function read(shot) {
   return new Promise((resolve, reject) => {
     const id = nextID++;
     waiting.set(id, { resolve: r => resolve({ ...r, size: r.size / shot.scale }), reject });
-    worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose }, [shot.image.data.buffer]);
+    worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose, exact: !!shot.exact }, [shot.image.data.buffer]);
   });
 }
 
@@ -293,6 +293,9 @@ function wideRegion() {
   const { region: r, vw, vh, k, guide } = view, w = Math.min(vw, guide.w / k * 2.4), h = Math.min(vh, guide.h / k * 2.4), cx = r.x + r.w / 2, cy = r.y + r.h / 2;
   return { x: Math.min(Math.max(cx - w / 2, 0), vw - w), y: Math.min(Math.max(cy - h / 2, 0), vh - h), w, h };
 }
+/** Energien sehen in jedem Druck gleich aus, da hilft das Ausrichten am Katalogbild nicht. */
+const seenEnergy = () => { const e = engine.evidence; return !!e && (e.energy || !!(e.looks && matcher.looks.top(e.looks, 1)[0]?.card.energy)); };
+
 /** Stellt eine Aufnahme zusammen: das Bild und alle Stellen, an denen die Karte liegen könnte. Der Hintergrundprozess wählt die,
  *  die einer Katalogkarte am ähnlichsten sieht. Jede zweite Aufnahme richtet sich stattdessen nach dem Text. */
 function shotFor(found, attempt) {
@@ -315,7 +318,7 @@ function shotFor(found, attempt) {
   const cut = { x: x0, y: y0, w: Math.min(view.vw, Math.max(...used.map(p => p[0])) + 8) - x0, h: Math.min(view.vh, Math.max(...used.map(p => p[1])) + 8) - y0 };
   const width = Math.round(Math.min(1800, cut.w)), f = width / cut.w, local = quad => quad.map(([x, y]) => [(x - cut.x) * f, (y - cut.y) * f]);
   lastShot = { cut, scale: f };
-  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, scale: f };
+  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, exact: attempt % 2 === 1 && !seenEnergy(), scale: f };
 }
 
 let loggedAt = 0, loggedLines = 0, wasMoving = false, lastShot = null, exact = null, lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
@@ -634,7 +637,7 @@ $("allRight").onclick = () => {
 /** Alles, was die Erkennung bei einer einzelnen Aufnahme gesehen hat. */
 function describeRead(shot, result, e) {
   const r = matcher.recognize(e), top = matcher.looks.top(e.looks, 3).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ");
-  return [`Aufnahme ${engine.attempts + 1}, ${result.ms} ms, ${shot.places.length} mögliche Lagen, genommen ${(result.place ?? 0) + 1}, ${shot.loose ? "nach Text" : "nach Kante"}, Breite ${Math.round(result.size)} px`, `Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"}`, `Namen ${e.names.join(" ") || "–"}`, `Set ${e.codes.join(" ") || "–"}`, `KP ${e.hp ?? "–"}`, `Jahr ${e.year ?? "–"}`, e.energy ? "Energie" : "", `Bild ${top}`,
+  return [`Aufnahme ${engine.attempts + 1}, ${result.ms} ms, ${shot.places.length} mögliche Lagen, genommen ${(result.place ?? 0) + 1}, ${result.fitted ? `am Katalogbild ausgerichtet ${result.fitted.toFixed(2)}` : shot.loose ? "nach Text" : "nach Kante"}, Breite ${Math.round(result.size)} px`, `Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"}`, `Namen ${e.names.join(" ") || "–"}`, `Set ${e.codes.join(" ") || "–"}`, `KP ${e.hp ?? "–"}`, `Jahr ${e.year ?? "–"}`, e.energy ? "Energie" : "", `Bild ${top}`,
     `Urteil ${{ confident: "sicher", ambiguous: "unklar", none: "nichts" }[r.kind]}${r.reason ? ` (${r.reason})` : ""} ${r.matches.slice(0, 2).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ")}`].filter(Boolean).join(" · ");
 }
 const detail = ({ matches, evidence: e }) => [`Zusammen: Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"} · Namen ${e.names.join(" ") || "–"} · Set ${e.codes.join(" ") || "–"} · KP ${e.hp ?? "–"} · Jahr ${e.year ?? "–"} · Sprache ${e.languageCode ?? e.languageHints.join("/") ?? "–"}`,

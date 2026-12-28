@@ -43,6 +43,7 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 - Einstellungen → „Ausschnitt verschieben“: Das Kamerabild lässt sich ziehen und vergrößern, bis das Fach im Rahmen liegt. Ausschnitt und Größe werden gemerkt.
 - „Automatisch ausrichten“ liest den Namen der eingelegten Karte im ganzen Kamerabild und passt die Lage an ihrem Katalogbild an (`lib/locate.js`). Ist die Karte nicht sicher erkannt, wird nichts verstellt. Der Rahmen darf dabei über den Rand des Kamerabilds hinausragen. „Kartenständer“ wird mit eingeschaltet.
 - Im Stapel schaut oft die Nummer der Karte darunter hervor. Endet über der gelesenen Nummer schon eine Karte, wird weiter oben nach deren Nummer gesucht.
+- Bleibt eine Karte beim ersten Blick unklar, ihr Bild ist aber erkannt, wird ihre genaue Lage am Katalogbild bestimmt und nur sie gelesen. Das hilft, wenn sie schief auf dem Stapel liegt.
 - Nach dem Erkennen rückt `Looks.refine` die Lage am Katalogbild zurecht, damit Umriss, Bild und Ausführung nur die oberste Karte betreffen.
 - Wird eine Karte weitergeschoben, bevor sie fertig gelesen ist, wird sie nachgetragen oder zur Prüfung vorgelegt, sofern ihr Name schon lesbar war.
 - Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.

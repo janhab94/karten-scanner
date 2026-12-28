@@ -79,9 +79,16 @@ onmessage = async ({ data }) => {
     }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
     // Mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
-    const { scores, place, types } = compare(image, data.places), quad = data.places[place];
+    const { scores, place, types } = compare(image, data.places); let quad = data.places[place];
+    // Beim zweiten Blick, wenn das Bild schon klar ist: Lage der obersten Karte am Katalogbild bestimmen und nur sie lesen.
+    // Sonst liefert ein schiefer Stapel die Nummer der Karte darunter.
+    let fitted = null;
+    if (data.exact) {
+      let row = 0; for (let i = 1; i < scores.length; i++) if (scores[i] > scores[row]) row = i;
+      if (scores[row] >= 0.75) { const small = shrink(image, 330), f = small.width / image.width, r = looks.refine(small, quad.map(p => p.map(v => v * f)), row); if (r.score >= 0.85) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); } }
+    }
     last = { image, quad };
-    const lines = await (data.loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
-    postMessage({ type: "lines", id: data.id, lines, place, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!data.loose, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    const loose = data.loose && !fitted, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
+    postMessage({ type: "lines", id: data.id, lines, place, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };
