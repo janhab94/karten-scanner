@@ -41,7 +41,12 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 ## Kartenständer
 
 - Einstellungen → „Ausschnitt verschieben“: Das Kamerabild lässt sich ziehen und vergrößern, bis das Fach im Rahmen liegt. Ausschnitt und Größe werden gemerkt.
+- „Automatisch ausrichten“ sucht die eingelegte Karte im ganzen Kamerabild und stellt Lage und Größe ein.
 - Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.
+
+## Licht
+
+`lib/light.js` misst die hellsten 5 % im Rahmen. Unter 125 geht im Modus „Auto“ die Taschenlampe an (gute Fotos: 160 bis 235, dunkler Ständer: 109). Sie geht aus, wenn sie zu stark spiegelt oder 45 Sekunden nichts passiert. Die Werte stehen im Protokoll und sind mit echter Lampe noch nicht geprüft.
 
 ## Sicherung auf GitHub
 

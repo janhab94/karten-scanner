@@ -3,10 +3,11 @@ import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
+import { brightness, Light } from "./lib/light.js";
 import { PROTECTION } from "./lib/collection.js";
 import { FINISHES, Training } from "./training.js";
 import { parse } from "./lib/text.js";
-import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
+import { ASPECT, findAnywhere, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
 const $ = id => document.getElementById(id), video = $("video");
 const languages = { de: "Deutsch", en: "Englisch", fr: "Französisch", it: "Italienisch", es: "Spanisch", "es-mx": "Spanisch", pt: "Portugiesisch", ja: "Japanisch", ko: "Koreanisch", "zh-tw": "Chinesisch", "zh-cn": "Chinesisch", nl: "Niederländisch", pl: "Polnisch", ru: "Russisch" };
@@ -15,7 +16,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", ...stored("einstellungen", {}) };
 let items = stored("ergebnisse", []);
 function saveSettings() { try { localStorage.setItem("einstellungen", JSON.stringify(settings)); } catch { /* privater Modus */ } }
 function save() {
@@ -149,7 +150,7 @@ async function openCamera() {
   const devices = await fixedLens();
   const track = stream.getVideoTracks()[0], can = track.getCapabilities?.() ?? {};
   if (can.focusMode?.includes?.("continuous")) track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
-  $("torch").hidden = !can.torch; $("torch").setAttribute("aria-pressed", "false");
+  $("torch").hidden = !can.torch; lit = false; light.reset(performance.now() / 1000); showLight(); if (can.torch && settings.light === "an") setLight(true);
   if (tab !== "scan") { stream.getTracks().forEach(t => t.stop()); return; } // inzwischen zur Sammlung gewechselt
   video.srcObject = stream;
   await video.play();
@@ -291,7 +292,7 @@ function shotFor(found, attempt) {
   return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, scale: f };
 }
 
-let lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
+let lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
 function setStatus(text, style = "", seconds = 0) { $("status").textContent = text; $("status").className = style; statusUntil = performance.now() + seconds * 1000; }
 
 function loop() {
@@ -304,8 +305,10 @@ function loop() {
   // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
   const { hash, cells, contrast } = fingerprint(small, corners(guide)), change = lastCells ? cells.reduce((s, v, n) => s + Math.abs(v - lastCells[n]), 0) / cells.length : 255;
   lastCells = cells;
+  if (performance.now() < quietUntil) return;
   const mean = cells.reduce((a, b) => a + b, 0) / cells.length;
   const card = contrast > 9 || (found && contrast > 5) ? { x: 0.5, y: 0.5, area: 1, hash, cells: cells.map(v => (v - mean) / Math.max(8, contrast)), moving: change > MOVING } : null;
+  watchLight(small, guide, card, change > MOVING);
   const before = engine.phase, shouldRead = engine.observe(performance.now() / 1000, card);
   if (before === "reading" && engine.phase === "searching") { setStatus("Zu früh entfernt – nicht gezählt. Bitte noch einmal", "warn", 3); beep("low"); }
   if (engine.phase !== "waiting") outcomeStyle = "";
@@ -354,7 +357,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
     id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, candidates: outcome.matches.map(m => m.card.id),
     reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, size: Math.round(size / (view.guide.w / view.k) * 100), attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
-    image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k),
+    image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit,
   });
   if (ok) { book(items[0]); if (!settings.finish) judge(items[0]); } else takeProof(items[0].id);
   save(); render();
@@ -377,8 +380,7 @@ async function learn(card, sure) {
   if (training.isFull) { setStatus("Genug Karten. Tippe oben und teile die Bilder", "good", 5); return; }
   isManual = true; outcomeStyle = "good"; setStatus("Karte liegen lassen …", "", 10);
   let ok = false;
-  const light = $("torch").getAttribute("aria-pressed") === "true";
-  try { ok = await training.capture(card?.id ?? "unbekannt", lookAtCard, sure, `Licht ${light ? "an" : "aus"} | ${APP_VERSION.number} | ${stream.getVideoTracks()[0].label} | Zoom ${settings.zoom}`); } catch { /* wird unten gemeldet */ }
+  try { ok = await training.capture(card?.id ?? "unbekannt", lookAtCard, sure, `Licht ${lit ? "an" : "aus"} | ${APP_VERSION.number} | ${stream.getVideoTracks()[0].label} | Zoom ${settings.zoom}`); } catch { /* wird unten gemeldet */ }
   isManual = false;
   if (ok) { beep("high"); setStatus(`${sure ? card.name : "Karte"} gespeichert. Nächste Karte`, "good", 3); } else { beep("low"); setStatus("Bild ließ sich nicht speichern. Karte neu hinlegen", "warn", 4); }
   showTraining();
@@ -397,7 +399,7 @@ $("train").onclick = $("training").onclick = () => {
 };
 $("trainDialog").onclose = () => {
   const v = $("trainDialog").returnValue;
-  if (v === "start") { training.start($("trainFinish").value); if ($("torch").getAttribute("aria-pressed") === "true") $("torch").click(); } else if (v === "stop") training.stop();
+  if (v === "start") { training.start($("trainFinish").value); setLight(false); } else if (v === "stop") training.stop();
   showTraining();
 };
 $("trainShare").onclick = async () => {
@@ -514,7 +516,7 @@ function report() {
   const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, verschoben ${Math.round(settings.shiftX * 100)}|${Math.round(settings.shiftY * 100)} %, Kartenständer ${settings.stand ? "an" : "aus"}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Objektive: ${lensNote || "–"}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
-    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
+    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
 }
 $("share").onclick = async () => {
   const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" }), order = [...items].reverse();
@@ -534,16 +536,43 @@ $("settings").onclick = () => { $("zoom").value = settings.zoom; $("sound").chec
 
 $("aimOpen").onclick = () => {
   $("settingsDialog").close(); if (!stream) { setStatus("Starte zuerst die Kamera", "warn", 3); return; }
-  $("aimZoom").value = settings.zoom; $("aim").hidden = false; document.body.classList.add("aiming"); draw(null); scrollTo(0, 0); setStatus("Bild ziehen, bis das Fach den Rahmen füllt", "", 1e6);
+  $("aimZoom").value = settings.zoom; $("aim").hidden = false; document.body.classList.add("aiming"); draw(null); scrollTo(0, 0); setStatus("Lege eine Karte ins Fach", "", 1e6);
+};
+/** Verschiebt den Ausschnitt um Bildpunkte der Kamera. */
+function moveTo(x, y) {
+  settings.shiftX = x / view.vw; settings.shiftY = y / view.vh; layout();
+  const free = [Math.max(0, (view.vw - view.screen.w) / 2), Math.max(0, (view.vh - view.screen.h) / 2)], over = Math.abs(x) > free[0] + 2 || Math.abs(y) > free[1] + 2;
+  settings.shiftX = Math.min(free[0], Math.max(-free[0], x)) / view.vw; settings.shiftY = Math.min(free[1], Math.max(-free[1], y)) / view.vh;
+  setStatus(over ? "Hier endet das Kamerabild. Stelle die Größe höher" : "Die Karte soll den Rahmen fast füllen", over ? "warn" : "", 1e6);
+}
+const middle = () => [view.screen.x + view.screen.w / 2 - view.vw / 2, view.screen.y + view.screen.h / 2 - view.vh / 2];
+for (const b of document.querySelectorAll("[data-move]")) b.onclick = () => { const [x, y] = b.dataset.move.split(",").map(Number), [mx, my] = middle(), step = view.guide.w / view.k * 0.06; moveTo(mx - x * step, my - y * step); saveSettings(); };
+/** Sucht die Karte im ganzen Kamerabild und stellt Lage und Größe danach ein. */
+$("aimAuto").onclick = async () => {
+  if (!view) return;
+  $("aimAuto").disabled = true; setStatus("Karte wird gesucht …", "", 1e6); await new Promise(r => setTimeout(r, 60));
+  try {
+    if (settings.light === "auto" && !lit && !$("torch").hidden && lastBright < 125 && await setLight(true)) { light.on = true; await new Promise(r => setTimeout(r, 1000)); }
+    const whole = { x: 0, y: 0, w: view.vw, h: view.vh }, f = 300 / view.vw, places = findAnywhere(grab(smallContext, 300, whole)).map(c => c.quad.map(p => p.map(v => v / f)));
+    if (!places.length) throw new Error();
+    const image = grab(largeContext, Math.min(1500, view.vw), whole), g = image.width / view.vw;
+    const { place, looks } = await ask({ type: "locate", buffer: image.data.buffer, width: image.width, height: image.height, places: places.map(q => q.map(p => p.map(v => v * g))) }, [image.data.buffer]);
+    if (matcher.looks.top(looks, 1)[0].score < 0.7) throw new Error();
+    const q = places[place], w = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2, base = view.k / settings.zoom;
+    settings.zoom = Math.min(5, Math.max(1, Math.round(view.guide.w * 0.92 / w / base * 10) / 10)); $("aimZoom").value = settings.zoom; layout();
+    moveTo(q.reduce((s, p) => s + p[0], 0) / 4 - view.vw / 2, q.reduce((s, p) => s + p[1], 0) / 4 - view.vh / 2); saveSettings();
+    if ($("status").className !== "warn") setStatus("Ausgerichtet. Passt es? Dann „Fertig“", "good", 1e6);
+  } catch { setStatus("Keine Karte gefunden. Mehr Licht, oder ziehe das Bild mit dem Finger", "warn", 1e6); }
+  $("aimAuto").disabled = false;
 };
 $("aimZoom").oninput = () => { settings.zoom = +$("aimZoom").value; saveSettings(); layout(); };
 $("aimReset").onclick = () => { settings.shiftX = settings.shiftY = 0; saveSettings(); layout(); };
 $("aimDone").onclick = () => { $("aim").hidden = true; document.body.classList.remove("aiming"); saveSettings(); layout(); lastCells = null; setStatus("Gespeichert", "good", 2); };
 $("stage").addEventListener("pointerdown", e => {
   if ($("aim").hidden || !view || e.target.closest("button, input")) return;
-  const from = { x: e.clientX, y: e.clientY, midX: view.screen.x + view.screen.w / 2 - view.vw / 2, midY: view.screen.y + view.screen.h / 2 - view.vh / 2 }, { k, vw, vh } = view;
+  const [midX, midY] = middle(), { k } = view;
   $("stage").setPointerCapture(e.pointerId);
-  $("stage").onpointermove = m => { settings.shiftX = (from.midX - (m.clientX - from.x) / k) / vw; settings.shiftY = (from.midY - (m.clientY - from.y) / k) / vh; layout(); };
+  $("stage").onpointermove = m => { moveTo(midX - (m.clientX - e.clientX) / k, midY - (m.clientY - e.clientY) / k); };
   $("stage").onpointerup = $("stage").onpointercancel = () => { $("stage").onpointermove = $("stage").onpointerup = $("stage").onpointercancel = null; saveSettings(); };
 });
 const shield = item => item?.card && item.entry ? PROTECTION[collection?.guard(item.entry, item.card)] ?? null : null;
@@ -562,10 +591,29 @@ $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
 $("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
 $("clear").onclick = () => { if (items.length && confirm(`${items.length} Scans aus der Liste löschen? Deine Sammlung bleibt erhalten.`)) { items = []; save(); render(); } };
+// MARK: Licht
+
+const light = new Light(), modes = { auto: "Auto", an: "An", aus: "Aus" };
+let lit = false, quietUntil = 0;
+function showLight() { $("torch").textContent = `Licht: ${modes[settings.light]}`; $("torch").setAttribute("aria-pressed", lit); }
+async function setLight(on) {
+  if (on === lit) { showLight(); return true; }
+  quietUntil = performance.now() + 900; // Belichtung pendelt sich ein, das ist kein Kartenwechsel
+  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); lit = on; showLight(); return true; } catch { setStatus("Licht lässt sich nicht schalten", "warn", 3); return false; }
+}
 $("torch").onclick = async () => {
-  const on = $("torch").getAttribute("aria-pressed") !== "true";
-  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); $("torch").setAttribute("aria-pressed", on); } catch { setStatus("Licht lässt sich nicht schalten", "warn", 3); }
+  settings.light = { auto: "an", an: "aus", aus: "auto" }[settings.light]; saveSettings(); light.reset(performance.now() / 1000); showLight();
+  await setLight(settings.light === "an");
 };
+/** Schaltet im Modus Auto. Beim Anlernen bleibt das Licht aus. */
+function watchLight(small, guide, card, moving) {
+  const value = brightness(small, guide); lastBright = value.top;
+  if (settings.light !== "auto" || $("torch").hidden || training.active) return;
+  const change = light.update(performance.now() / 1000, value, settings.stand || Boolean(card) && ["settling", "reading", "waiting"].includes(engine.phase), moving);
+  if (!change) return;
+  setLight(light.on).then(ok => { if (!ok) { settings.light = "aus"; showLight(); } });
+  if (change === "an") setStatus("Zu dunkel, Licht geht an", "", 1.5); else if (change === "spiegelt") setStatus("Das Licht spiegelt und geht aus. Mehr Licht im Raum hilft", "warn", 4);
+}
 
 // MARK: Bereiche
 

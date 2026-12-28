@@ -60,11 +60,15 @@ onmessage = async ({ data }) => {
       postMessage({ type: "crop", id: data.id, crop: c }, c ? [c.data.buffer] : []); return;
     }
     if (data.type === "shine") { postMessage({ type: "shine", id: data.id, result: measure(data.crop, data.reference) }); return; }
+    if (data.type === "locate") { // welche der möglichen Lagen zeigt wirklich eine Karte?
+      const { scores, place } = compare({ data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, data.places);
+      postMessage({ type: "locate", id: data.id, place, looks: scores }); return;
+    }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
     // Mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
     const { scores, place, types } = compare(image, data.places), quad = data.places[place];
     last = { image, quad };
     const lines = await (data.loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
-    postMessage({ type: "lines", id: data.id, lines, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!data.loose, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    postMessage({ type: "lines", id: data.id, lines, place, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!data.loose, ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

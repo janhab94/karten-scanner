@@ -22,10 +22,6 @@
   <div id="top"><span id="count"><b>0</b> Karten</span><span id="open"></span></div>
   <button id="update" type="button" hidden>Neue Version da – hier tippen</button>
   <button id="training" type="button" hidden></button>
-  <div id="aim" hidden>
-    <label>Größe<input id="aimZoom" type="range" min="1" max="5" step="0.1"></label>
-    <div><button id="aimReset" type="button">Zur Mitte</button><button id="aimDone" class="main" type="button">Fertig</button></div>
-  </div>
   <div id="status" role="status">Wird vorbereitet …</div>
   <div id="intro">
     <h1>Karten-Scanner</h1>
@@ -36,10 +32,16 @@
     <small id="loadinfo">Beim ersten Mal werden rund 52 MB geladen, am besten im WLAN. Alles bleibt auf deinem Gerät.</small>
   </div>
 </section>
+<div id="aim" hidden>
+  <button id="aimAuto" type="button" class="main">Automatisch ausrichten</button>
+  <div class="arrows"><button type="button" data-move="-1,0" aria-label="Bild nach links">←</button><button type="button" data-move="1,0" aria-label="Bild nach rechts">→</button><button type="button" data-move="0,-1" aria-label="Bild nach oben">↑</button><button type="button" data-move="0,1" aria-label="Bild nach unten">↓</button></div>
+  <label>Größe<input id="aimZoom" type="range" min="1" max="5" step="0.1"></label>
+  <div><button id="aimReset" type="button">Zur Mitte</button><button id="aimDone" type="button">Fertig</button></div>
+</div>
 <nav id="tools" hidden>
   <button id="again" class="main" hidden>Kamera neu starten</button>
   <button id="read">Jetzt lesen</button>
-  <button id="torch" hidden aria-pressed="false">Licht</button>
+  <button id="torch" hidden aria-pressed="false">Licht: Auto</button>
   <button id="settings">Einstellungen</button>
 </nav>
 <main>

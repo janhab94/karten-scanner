@@ -361,3 +361,12 @@ test("Schutz: nach Preis, offene Ausführung vorsichtig, ohne Preis keine Empfeh
   const p = (value, top = null, limits) => protection({ value, top }, limits);
   assert.deepEqual([p(.99), p(1), p(9.99), p(10), p(.5, 12), p(null), p(3, null, { sleeve: 5, toploader: 20 })], ["ohne", "huelle", "huelle", "toploader", "toploader", null, "ohne"]);
 });
+
+test("Licht: geht im Dunkeln an, bei Spiegelung und Stillstand aus, blinkt nicht", async () => {
+  const { brightness, Light } = await import("../lib/light.js"), l = new Light(), run = (from, to, value, card, moving) => { const out = []; for (let t = from; t < to; t += .1) { const r = l.update(t, value, card, moving); if (r) out.push(r); } return out; };
+  const dark = { top: 109, glare: 0 }, good = { top: 170, glare: 0 }, glare = { top: 255, glare: .1 };
+  assert.deepEqual(run(0, 5, good, true, true), []); assert.deepEqual(run(5, 10, dark, false, true), [], "leerer dunkler Tisch");
+  assert.deepEqual(run(10, 12, dark, true, true), ["an"]); assert.deepEqual(run(12, 70, good, true, false), ["ruhe"]); assert.deepEqual(run(70, 90, dark, true, false), [], "bleibt aus, bis sich etwas bewegt");
+  assert.deepEqual(run(90, 92, dark, true, true), ["an"]); assert.deepEqual(run(92, 94, glare, true, true), ["spiegelt"]); assert.deepEqual(run(94, 120, dark, true, true), [], "Pause nach Spiegelung");
+  const data = new Uint8ClampedArray(40 * 40 * 4).fill(60); for (let i = 0; i < 40 * 40 * .1; i++) data.fill(200, i * 4, i * 4 + 3); assert.equal(brightness({ data, width: 40 }, { x: 0, y: 0, w: 40, h: 40 }).top, 200);
+});
