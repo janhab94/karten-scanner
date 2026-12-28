@@ -556,3 +556,16 @@ test("Test mit 6.4: Nummer der Karte darunter, Kontrast, Licht als Hilfe", async
   const { Light } = await import("../lib/light.js"), l = new Light(); l.reset(0);
   assert.deepEqual([l.help(1, { top: 180 }), l.help(1, { top: 5 }), l.help(1, { top: 118 }), l.on, l.help(2, { top: 118 })], [false, false, true, true, false]);
 });
+test("Test mit 6.5: verlesene Nummern im Halbdunkel, Sandan nur einmal zur Prüfung, Reverse vor 2023", async () => {
+  const { finishOf } = await import("../lib/shine.js"), m = (pattern, id) => finishOf({ match: .94, pattern, sharp: .53, wheel: .09 }, { set: { id }, category: "Pokemon" });
+  assert.deepEqual([m(3.99, "swsh9"), m(5.5, "swsh9"), m(3.99, "sv01")], ["", "reverse", "reverse"]);
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), x = new Matcher(catalog); x.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), x.cards);
+  const run = (looks, ...frames) => { const v = new Float32Array(x.looks.count).fill(.3), a = new Accumulator(); for (const [id, s] of Object.entries(looks)) v[x.looks.row.get(id)] = s; for (const f of frames) a.add({ ...parse(f), looks: v }); const r = x.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : null; };
+  const sandan = [L("Basis-Pokémon", .04), L("Sandan", .05), L("40 KP", .05), L("verteidigende Pokémon während des", .7)], shapes = { "base4-91": .91, "lc-91": .89, "xy12-54": .87, "base1-62": .74 };
+  assert.equal(run(shapes, [...sandan, L("427102", .95)], sandan), "base1-62"); assert.equal(run(shapes, [...sandan, L("427102", .95)]), null); // erst ab zwei Aufnahmen
+  const water = [L("Karnimani", .05), L("40 KP", .05)], near = { "neo1-80": .76, "ecard3-20": .69, "ecard1-135": .62 };
+  assert.equal(run(near, [...water, L("88/111", .95)], [...water, L("00/111", .95)], [...water, L("80/11", .95)]), "neo1-80");
+  assert.equal(run(near, [...water, L("88/111", .95)], [...water, L("00/111", .95)]), null); // ohne die richtige Nummer reicht das Bild nicht
+  // Weitergeschobene Aufnahme derselben Karte, einmal deutsch, einmal englisch benannt
+  const named = id => x.byID.get(id).keys.map(k => k.key); assert.ok(named("xy12-54").some(k => named("base4-91").includes(k)));
+});

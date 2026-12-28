@@ -806,9 +806,9 @@ $("torch").onclick = async () => {
   await setLight(settings.light === "an");
 };
 let lastLight = null;
-/** Nach drei Aufnahmen ohne Kartennummer kommt das Licht dazu, auch wenn es noch nicht richtig dunkel ist. */
+/** Nach drei Aufnahmen ohne Ergebnis kommt das Licht dazu, auch wenn es noch nicht richtig dunkel ist. */
 async function helpWithLight() {
-  if (settings.light !== "auto" || !settings.stand || $("torch").hidden || lit || !lastLight || engine.phase !== "reading" || engine.attempts < 3 || seenEnergy() || engine.evidence?.numbers.some(n => n.total)) return;
+  if (settings.light !== "auto" || !settings.stand || $("torch").hidden || lit || !lastLight || engine.phase !== "reading" || engine.attempts < 3 || seenEnergy()) return;
   if (!light.help(performance.now() / 1000, lastLight)) return;
   engine.more(3); setStatus("Nummer nicht lesbar, Licht geht an", "", 1.5);
   if (!await setLight(true)) { light.on = false; settings.light = "aus"; showLight(); }

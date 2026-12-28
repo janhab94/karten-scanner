@@ -118,6 +118,8 @@ export class CollectionView {
     if (!info) return null;
     const usual = variants(info).filter(v => !v.special), types = new Set(usual.map(v => v.type));
     if (usual.length === 1) return { note: `${usual[0].name}, andere Ausführungen gibt es nicht`, only: usual[0].name };
+    // Alte Karten: Holo oder nicht steht durch die Nummer fest, offen ist nur, ob es die 1. Auflage ist.
+    if (usual.length > 1 && types.size === 1) { const name = `${usual[0].name.split(" · ")[0]}, Auflage offen`; return { note: `${name} (Stempel der 1. Auflage wird noch nicht geprüft)`, only: name }; }
     if (!info.image && types.has("reverse") && types.size > 1) return { note: "offen, kein Vergleichsbild vorhanden" };
     if (!info.image || !types.has("reverse") || types.size < 2) return null;
     // Das Originalbild muss dieselbe Sprache haben, sonst gilt der andere Text als Muster.
