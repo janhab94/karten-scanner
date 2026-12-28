@@ -89,7 +89,7 @@ async function judge(item) {
     }
     note("Lage", `${card}: ${quad ? "am Katalogbild nachgerückt" : "Kante war gut genug"}${fit ? `, Ähnlichkeit vorher ${fit[0].toFixed(2)}, nachher ${fit[1].toFixed(2)}` : ""}`);
     if (!crop) return;
-    const found = await collection.judge(item.entry, card, item.language, async reference => (await ask({ type: "shine", crop, reference })).result);
+    const found = await collection.judge(item.entry, card, item.language, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit }; });
     if (!found) return;
     item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
     if (found.only && item.card === card) item.finish = found.only;

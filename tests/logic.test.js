@@ -573,5 +573,17 @@ test("Schwert & Schild: Reverse und Normal aus den Messungen im Kartenständer",
   const f = (pattern, match, sharp, category = "Pokemon") => finishOf({ pattern, match, sharp, wheel: .05 }, { set: { id: "swsh12" }, category });
   assert.deepEqual([f(9.21, .73, .29), f(8.16, .78, .34), f(12.43, .8, .29), f(11.39, .8, .35, "Trainer")], Array(4).fill("reverse"));
   assert.deepEqual([f(2.78, .92, .5), f(2.37, .96, .54), f(3.56, .92, .53), f(2.79, .93, .51), f(3.99, .94, .53), f(1.13, .93, .49), f(2.63, .9, .8), f(2.88, .83, .91), f(1.83, .94, .46, "Trainer")], Array(9).fill("flach"));
-  assert.deepEqual([f(6.26, .75, .44), f(9, .6, .3), f(3.6, .9, .8), f(2, .9, .5, "Energie")], ["", "", "", ""]); // Schatten, Bild passt nicht, Spiegelung, Energie
+  assert.deepEqual([f(6.26, .75, .44), f(9, .6, .3), f(2, .9, .5, "Energie")], ["", "", ""]); // Schatten, Bild passt nicht, Energie
+  const lamp = (pattern, match, sharp) => finishOf({ pattern, match, sharp, wheel: .05, lit: true }, { set: { id: "swsh12" }, category: "Pokemon" });
+  assert.deepEqual([lamp(7.85, .6, .35), lamp(13.97, .32, .44), lamp(5.81, .17, .44), lamp(13.47, .32, .4)], Array(4).fill("reverse"));
+  assert.deepEqual([lamp(1.49, .63, .63), lamp(2.63, .9, .8), lamp(2.88, .83, .91), lamp(1.93, .87, .83)], Array(4).fill("flach"));
+  assert.equal(lamp(4, .8, .6), "");
+});
+test("Test mit 6.7: Blitza war trotz einer unlesbaren Aufnahme eine Karte, Dunkles Simsala unter der Spiegelung", () => {
+  const card = { x: .5, y: .5, area: .4, hash: [1, 2] }, scan = lines => { const e = new ScanEngine(matcher, { stand: true }); let t = 0, n = 0; for (let i = 0; i < 40 && n < 2; i++) if (e.observe(t += .07, card)) { n++; e.finishedReading(parse(lines)); } return e.sawCard; };
+  assert.equal(scan([L("Entsteht aus Evoli", .04), L("Blitza", .05), L("70 KP", .05)]), true); assert.equal(scan([L("Blitza", .05)]), false); assert.equal(scan([]), false);
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), x = new Matcher(catalog); x.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), x.cards);
+  const run = (n, number = "18/82") => { const v = new Float32Array(x.looks.count).fill(.3), a = new Accumulator(); for (const [id, s] of [["base5-14", .69], ["base5-18", .64], ["base3-3", .64], ["base3-18", .49]]) v[x.looks.row.get(id)] = s;
+    for (let i = 0; i < n; i++) a.add({ ...parse([L("Dunkl", .08), L("50 KP", .07), L(number, .96), L("©1995,96, 98 Nintendo, Creatures, GAMEFREAK. ©1999–2000 Wizards.", .97)]), looks: v }); const r = x.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : null; };
+  assert.deepEqual([run(3), run(2), run(3, "17/82")], ["base5-18", null, null]);
 });
