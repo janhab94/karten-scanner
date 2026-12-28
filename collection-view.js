@@ -1,5 +1,6 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
+import { Cloud } from "./lib/cloud.js";
 import { Collection, CONDITIONS, facts, priceOf, rarityOf, settledVariant, valueOf, variants } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describeShine, shineOf } from "./lib/foil.js";
@@ -60,13 +61,28 @@ export class CollectionView {
       const left = open(); alert(`${before - left} eingetragen.${left ? ` Bei ${left} gibt es mehrere glänzende Ausführungen. Tippe sie an und wähle selbst.` : ""}`);
     };
     $("export").onclick = () => this.export(); $("import").onclick = () => $("importFile").click(); $("importFile").onchange = () => this.import();
+    this.cloud = new Cloud({
+      store: { get: () => { try { return JSON.parse(localStorage.getItem("github")); } catch { return null; } }, set: v => { try { v ? localStorage.setItem("github", JSON.stringify(v)) : localStorage.removeItem("github"); } catch { /* Speicher voll: gilt bis zum Schließen */ } } },
+      entries: () => this.readable ? this.collection.entries : null, name: id => this.card(id).name, changed: () => this.renderCloud(),
+      replace: entries => {
+        const before = this.collection; this.collection = new Collection(entries);
+        if (!this.store()) { this.collection = before; return false; }
+        if ($("detail").open && !this.collection.get(this.open)) $("detail").close();
+        if (this.visible) this.show(); return true;
+      }
+    });
+    $("cloudButton").onclick = () => this.showCloud();
+    addEventListener("online", () => this.cloud.sync()); document.addEventListener("visibilitychange", () => { if (!this.cloud.conflict) this.cloud.sync(); });
+    this.renderCloud(); this.cloud.sync();
     $("detail").addEventListener("close", () => { this.open = null; this.render(); });
   }
 
   save() {
     if (!this.readable) return this.message("Die gespeicherte Sammlung ist nicht lesbar und wird nicht überschrieben. Bitte melden.", "warn", 8);
-    try { localStorage.setItem(STORE, JSON.stringify(this.collection.export())); return true; } catch { this.message("Sammlung nicht gespeichert: Speicher voll", "warn", 8); }
+    if (this.store()) { this.cloud.touch(); return true; }
+    this.message("Sammlung nicht gespeichert: Speicher voll", "warn", 8);
   }
+  store() { try { localStorage.setItem(STORE, JSON.stringify(this.collection.export())); return true; } catch { return false; } }
 
   // MARK: Vom Scanner
 
@@ -335,7 +351,63 @@ export class CollectionView {
     return element("figure", {}, svg, element("figcaption", {}, element("span", { textContent: `${day(days[0][0])}: ${euro(v[0])}` }), element("span", { textContent: `${day(days.at(-1)[0])}: ${euro(v.at(-1))}` })));
   }
 
-  // MARK: Sicherung
+  // MARK: Sicherung auf GitHub
+
+  cloudText() {
+    const c = this.cloud, when = c.at ? new Date(c.at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null, last = when ? ` Zuletzt gesichert: ${when}.` : "";
+    return { aus: "Noch nicht verbunden.", bereit: `Verbunden.${last}`, wartet: `Neue Änderungen werden gleich gesichert.${last}`, laeuft: "Wird gesichert …", gut: `Alles gesichert, ${when}.`, offline: `${c.error}${last}`, fehler: `${c.error}${last}`, streit: "Auf GitHub liegt ein anderer Stand. Bitte entscheide, welcher gilt." }[c.state];
+  }
+  renderCloud() {
+    const bad = ["fehler", "streit"].includes(this.cloud.state), text = this.cloudText();
+    $("cloudButton").replaceChildren(element("strong", { textContent: this.cloud.connected ? "Sicherung auf GitHub" : "Auf GitHub sichern" }), element("small", { textContent: text })); $("cloudButton").classList.toggle("bad", bad);
+    if (!$("cloud").open) return;
+    const status = $("cloudStatus"); if (!status || this.cloudShown !== `${this.cloud.connected}${Boolean(this.cloud.conflict)}`) return this.drawCloud();
+    status.textContent = text; status.classList.toggle("warning", bad);
+  }
+  showCloud() { this.renewing = false; $("cloud").showModal(); this.drawCloud(); $("cloud").scrollTop = 0; }
+  drawCloud() {
+    const c = this.cloud, bad = ["fehler", "streit"].includes(c.state); this.cloudShown = `${c.connected}${Boolean(c.conflict)}`;
+    const parts = [element("h2", { textContent: "Sicherung auf GitHub" }), element("p", { id: "cloudStatus", className: bad ? "warning" : "", role: "status", textContent: this.cloudText() })];
+    if (c.conflict) parts.push(element("p", { textContent: `Auf diesem Gerät: ${this.collection.count} Karten. Auf GitHub: ${c.conflict.count} Karten. Der andere Stand bleibt im Verlauf und geht nicht verloren.` }),
+      ...[["geraet", "Stand dieses Geräts behalten"], ["github", "Stand von GitHub übernehmen"]].map(([keep, textContent]) => element("button", { type: "button", textContent, onclick: () => c.decide(keep) })));
+    else if (c.connected && !this.renewing) {
+      const list = element("div"), load = element("button", { type: "button", textContent: "Verlauf anzeigen", onclick: async () => {
+        load.disabled = true; list.replaceChildren(element("p", { className: "sub", textContent: "Wird geladen …" }));
+        try { const all = await c.history(); list.replaceChildren(all.length ? element("ol", {}, ...all.map((v, i) => this.cloudVersion(v, i === 0))) : element("p", { textContent: "Noch keine Stände." })); } catch (e) { list.replaceChildren(element("p", { className: "warning", textContent: e.message })); }
+        load.disabled = false;
+      } });
+      parts.push(element("button", { type: "button", className: "main", textContent: "Jetzt sichern", onclick: () => c.sync() }), load, list,
+        element("p", { className: "hint", textContent: `Speicherort: ${c.saved.repo}. Die App sichert nach jeder Änderung von selbst.` }),
+        element("button", { type: "button", textContent: "Neuen Schlüssel eintragen", onclick: () => { this.renewing = true; this.drawCloud(); } }),
+        element("button", { type: "button", className: "danger", textContent: "Verbindung trennen", onclick: () => { if (confirm("Verbindung trennen? Der Schlüssel wird von diesem Gerät gelöscht. Deine Karten bleiben hier und auf GitHub erhalten.")) c.disconnect(); } }));
+    } else {
+      const owner = location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : "", repo = element("input", { type: "text", name: "speicherort", value: c.saved.repo ?? (owner ? `${owner}/karten-sammlung` : ""), autocomplete: "off", autocapitalize: "off", spellcheck: false, required: true });
+      const secret = element("input", { type: "password", name: "schluessel", autocomplete: "off", required: true, placeholder: "github_pat_…" }), button = element("button", { className: "main", textContent: "Verbinden" }), note = element("p", { className: "warning", role: "alert" });
+      const link = element("a", { href: `https://github.com/settings/personal-access-tokens/new?name=Karten-Scanner&expires_in=365&contents=write${owner ? `&target_name=${owner}` : ""}`, target: "_blank", rel: "noopener noreferrer", textContent: "Schlüssel auf GitHub erstellen" });
+      const form = element("form", { onsubmit: async event => {
+        event.preventDefault(); button.disabled = true; button.textContent = "Wird geprüft …"; note.textContent = "";
+        try { await c.connect(repo.value, secret.value); this.renewing = false; secret.value = ""; this.drawCloud(); } catch (e) { note.textContent = e.message; }
+        button.disabled = false; button.textContent = "Verbinden";
+      } }, element("label", {}, "Speicherort", repo), element("label", {}, "Schlüssel", secret), button, note);
+      parts.push(element("p", { textContent: "Deine Sammlung wird nach jeder Änderung in deinen privaten Speicherort auf GitHub kopiert. Ältere Stände kannst du zurückholen." }),
+        element("ol", { className: "steps" }, element("li", {}, link), element("li", { textContent: "Bei „Repository access“ wähle „Only select repositories“ und dort nur „karten-sammlung“." }), element("li", { textContent: "Bei „Permissions“ muss „Contents“ auf „Read and write“ stehen." }), element("li", { textContent: "Tippe unten auf „Generate token“, kopiere den Schlüssel und füge ihn hier ein." })), form,
+        element("p", { className: "hint", textContent: "Der Schlüssel bleibt nur auf diesem Gerät. Gib ihn niemandem und schicke ihn nicht in einem Chat." }));
+    }
+    $("cloudBody").replaceChildren(...parts);
+  }
+  cloudVersion(v, newest) {
+    const button = element("button", { type: "button", textContent: "Diesen Stand zurückholen", onclick: async () => {
+      button.disabled = true;
+      try {
+        const entries = await this.cloud.version(v.sha), n = entries.reduce((s, e) => s + e.count, 0);
+        if (confirm(`Deine Sammlung (${this.collection.count} Karten) durch diesen Stand (${n} Karten) ersetzen? Der jetzige Stand bleibt im Verlauf.`)) { await this.cloud.restore(entries); this.drawCloud(); }
+      } catch (e) { alert(e instanceof SyntaxError ? "Dieser Stand ist nicht lesbar." : e.message); }
+      button.disabled = false;
+    } });
+    return element("li", {}, element("details", {}, element("summary", {}, element("strong", { textContent: v.title }), element("small", { textContent: new Date(v.at).toLocaleString("de-DE", { dateStyle: "medium", timeStyle: "short" }) + (newest ? " · neuester Stand" : "") })), v.details ? element("pre", { textContent: v.details }) : null, newest ? null : button));
+  }
+
+  // MARK: Sicherung als Datei
 
   async export() {
     const file = new File([JSON.stringify(this.collection.export())], `sammlung-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });

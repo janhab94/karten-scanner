@@ -28,11 +28,20 @@ Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kame
 
 Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/collection.js`, Kartendaten und Preise in `lib/cards.js`, Oberfläche in `collection-view.js`.
 
-- Kartendaten und Cardmarket-Preise kommen von [TCGdex](https://tcgdex.dev) und werden höchstens alle 12 Stunden neu geladen. Es werden nur Karten-IDs angefragt, die Sammlung selbst bleibt auf dem Gerät.
+- Kartendaten und Cardmarket-Preise kommen von [TCGdex](https://tcgdex.dev) und werden höchstens alle 12 Stunden neu geladen. Es werden nur Karten-IDs angefragt, die Sammlung selbst wird nicht mitgeschickt.
 - Normal und Reverse Holo teilen sich bei Cardmarket oft ein Produkt; der Reverse-Preis steht dann in den Feldern mit `-holo`. Fehlt ein Preis, bleibt er leer.
 - Der Wertverlauf besteht nur aus Tagesständen, die auf dem Gerät gespeichert wurden.
 - Ob eine Karte Reverse Holo ist, misst `lib/shine.js` am aufgedruckten Muster im Textfeld (Vergleich mit dem Originalbild, dafür ist Internet nötig). Kein Muster zählt nur bei Pokémon ab Karmesin & Purpur als Beleg für Normal oder Holo. Ball- und Kosmos-Muster werden nicht unterschieden.
 - Die Ausführung wird nur eingetragen, wenn danach oder nach den Angaben des Nutzers genau eine übrig bleibt. Sonst ist sie „offen“ und zählt mit dem niedrigsten möglichen Preis.
+
+## Sicherung auf GitHub
+
+`lib/cloud.js` kopiert die Sammlung freiwillig in einen eigenen, privaten Speicherort (`sammlung.json`, eine Karte je Zeile). Jede Übertragung ist ein Commit mit den geänderten Karten.
+
+- Gespeichert wird zuerst auf dem Gerät, übertragen danach gesammelt. Ohne Internet wird es nachgeholt.
+- Öffentliche Speicherorte und Schlüssel, die für alles gelten, lehnt die App ab. Der Schlüssel liegt im Speicher des Browsers und steht weder in der Sicherungsdatei noch im Protokoll.
+- Wurde nur auf GitHub etwas geändert, übernimmt die App diesen Stand. Wurde beides geändert, entscheidet der Nutzer; der andere Stand bleibt im Verlauf.
+- Der Verlauf ist nicht revisionssicher: Wer den Speicherort besitzt, kann ihn ändern oder löschen.
 
 ## Zustand prüfen
 

@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import { parse, number, key } from "../lib/text.js";
 import { Matcher } from "../lib/matcher.js";
 import { Looks } from "../lib/looks.js";
+import { createHash } from "node:crypto";
+import { Cloud, checksum, read, write } from "../lib/cloud.js";
 import { creases } from "../lib/creases.js";
 import { balance, findings, grade, inspect } from "../lib/condition.js";
 import { Accumulator, ScanEngine } from "../lib/engine.js";
@@ -283,4 +285,56 @@ test("Zustand gilt für genau ein Exemplar und übersteht die Sicherung", () => 
   c.more(e.id); assert.deepEqual([c.count, c.entries.length, e.count, c.entries.filter(x => x.check).length], [4, 2, 1, 1]);
   assert.deepEqual(Collection.parse(c.export()).find(x => x.id === e.id).check, { best: "EX", worst: "GD", at: 5 });
   assert.equal(Collection.parse({ ...c.export(), entries: [{ ...e, check: { best: "<b>", worst: "GD", at: 1 } }] })[0].check, undefined);
+});
+
+/** Nachgebautes GitHub: leerer Speicherort, Prüfsummen, Verlauf, Ausfälle. */
+function hub() {
+  const commits = [], answer = (status, body) => new Response(typeof body === "string" ? body : JSON.stringify(body), { status }), h = { commits, private: true, fail: null, calls: 0 };
+  h.request = async (url, o) => {
+    h.calls++; const path = new URL(url).pathname.replace("/repos/a/b", ""), ref = new URL(url).searchParams.get("ref"), last = commits.at(-1);
+    if (h.fail === "netz") throw new TypeError("Load failed");
+    if (o.headers.Authorization !== "Bearer github_pat_x") return answer(401, {});
+    if (path === "") return answer(200, { private: h.private });
+    if (path === "/contents") return last ? answer(200, [{ name: "README.md", sha: "r" }, { name: "sammlung.json", sha: last.blob }]) : answer(404, {});
+    if (path === "/commits") return answer(200, [...commits].reverse().map((c, i) => ({ sha: `c${commits.length - 1 - i}`, commit: { message: c.message, committer: { date: "2026-12-28T10:00:00Z" } } })));
+    if (o.method === "PUT") {
+      const b = JSON.parse(o.body); if ((b.sha ?? null) !== (last?.blob ?? null)) return answer(409, {});
+      const text = Buffer.from(b.content, "base64").toString(); commits.push({ text, message: b.message, blob: await checksum(text) });
+      if (h.fail === "antwort") { h.fail = null; throw new TypeError("Load failed"); }
+      return answer(201, {});
+    }
+    return answer(200, (ref ? commits[+ref.slice(1)] : last).text);
+  };
+  return h;
+}
+function device(h, entries = []) {
+  let saved = null; const d = { collection: new Collection(entries) };
+  d.cloud = new Cloud({ store: { get: () => saved, set: v => { saved = v && structuredClone(v); } }, entries: () => d.collection.entries, replace: e => { d.collection = new Collection(e); }, name: id => id.toUpperCase(), request: h.request, wait: 1e6 });
+  return d;
+}
+test("GitHub: sichern, Verlauf, Funkloch und zwei Geräte ohne Verlust", async () => {
+  assert.equal(await checksum("hallo\n"), createHash("sha1").update("blob 6\0hallo\n").digest("hex"));
+  const h = hub(), one = device(h), two = device(h), card = (c, at) => ({ card: c, language: "de", at });
+  const first = one.collection.add(card("base1-4", 1)); one.collection.add(card("neo4-39", 2)); one.collection.checked(first.id, { best: "NM", worst: "EX" }, 5);
+  assert.equal(write(read(write(one.collection.entries))), write(one.collection.entries), "gleicher Text nach dem Zurücklesen");
+  await one.cloud.connect("a/b", " github_pat_x\n"); assert.equal(one.cloud.state, "gut"); assert.match(h.commits[0].message, /^\+2 Karten: BASE1-4, NEO4-39\n\n- BASE1-4 \(base1-4\): nicht vorhanden → 1× de, Ausführung offen, EX/);
+  assert.ok(!h.commits[0].text.includes("github_pat")); await one.cloud.sync(); assert.equal(h.commits.length, 1, "ohne Änderung kein neuer Stand");
+
+  await two.cloud.connect("a/b", "github_pat_x"); assert.equal(two.collection.count, 2, "leeres Gerät holt die Sammlung");
+  h.fail = "netz"; one.collection.add(card("neo4-39", 3)); assert.equal(await one.cloud.sync(), false); assert.equal(one.cloud.state, "offline");
+  h.fail = "antwort"; await one.cloud.sync(); assert.equal(h.commits.length, 2); await one.cloud.sync(); assert.deepEqual([one.cloud.state, h.commits.length, one.cloud.conflict], ["gut", 2, null], "verlorene Antwort ist kein Streit");
+  await two.cloud.sync(); assert.equal(two.collection.count, 3, "unverändertes Gerät zieht nach");
+
+  one.collection.add(card("sv1-1", 6)); await one.cloud.sync(); two.collection.add(card("sv1-2", 7)); assert.equal(await two.cloud.sync(), false);
+  assert.deepEqual([two.cloud.state, two.cloud.conflict.count, two.collection.count, h.commits.length], ["streit", 4, 4, 3], "beide geändert: nichts überschrieben");
+  assert.equal(await two.cloud.decide("github"), true); assert.ok(two.collection.entries.some(e => e.card === "sv1-1")); assert.ok(h.commits.some(c => c.text.includes("sv1-2")), "eigener Stand bleibt im Verlauf");
+
+  const versions = await two.cloud.history(); assert.equal(versions.length, h.commits.length); await two.cloud.restore(await two.cloud.version(versions.at(-1).sha)); assert.equal(two.collection.count, 2); assert.equal(h.commits.at(-1).text, h.commits[0].text);
+  for (const d of [one, two]) d.cloud.disconnect(); assert.equal(one.cloud.connected, false);
+});
+test("GitHub: öffentlicher Speicherort, falscher Schlüssel und unlesbare Sammlung", async () => {
+  const h = hub(), d = device(h, [{ id: "a", card: "base1-4", count: 1, added: 1 }]);
+  await assert.rejects(d.cloud.connect("a/b", "ghp_x"), /kein passender/); await assert.rejects(d.cloud.connect("a/b", "github_pat_y"), /ungültig/);
+  h.private = false; await assert.rejects(d.cloud.connect("a/b", "github_pat_x"), /öffentlich/); assert.equal(d.cloud.connected, false);
+  h.private = true; d.collection = { entries: null }; await d.cloud.connect("a/b", "github_pat_x"); assert.deepEqual([d.cloud.state, h.commits.length], ["fehler", 0]); d.cloud.disconnect();
 });

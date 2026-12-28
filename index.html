@@ -60,6 +60,7 @@
   <ul id="cards"></ul>
   <p id="nothing" hidden>Keine Karte passt zu Suche und Filter.</p>
   <button id="more" type="button" hidden>Mehr anzeigen</button>
+  <button id="cloudButton" type="button"></button>
   <div id="backup"><button id="export" type="button">Sicherung speichern</button><button id="import" type="button">Sicherung laden</button><input id="importFile" type="file" accept=".json,application/json" hidden></div>
 </section>
 
@@ -68,6 +69,11 @@
 <dialog id="detail" aria-label="Karte">
   <form method="dialog"><button>‹ Sammlung</button></form>
   <div id="detailBody"></div>
+</dialog>
+
+<dialog id="cloud" aria-label="Sicherung auf GitHub">
+  <form method="dialog"><button>‹ Sammlung</button></form>
+  <div id="cloudBody"></div>
 </dialog>
 
 <dialog id="check" aria-label="Zustand prüfen">
