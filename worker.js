@@ -1,4 +1,5 @@
 // Hintergrundprozess: lädt die Texterkennung und liest Karten, damit die Kameravorschau flüssig bleibt.
+import { stampOf } from "./lib/stamp.js";
 import * as ort from "./vendor/ort.wasm.min.mjs";
 import { parse } from "./lib/text.js";
 import { CardReader } from "./lib/ocr.js";
@@ -64,7 +65,8 @@ onmessage = async ({ data }) => {
         if (r.score >= 0.75 && r.score > r.before + 0.02) { exact = last.quad = r.quad.map(p => p.map(v => v / f)); thumb = warp(last.image, homography(exact), [0, 0, 1, 1], 189, 264).data.buffer; }
       }
       const c = last && warp(last.image, homography(last.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
-      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, place: last?.quad ?? null, thumb, fit }, c ? [c.data.buffer] : []); return;
+      const stamp = last && data.stamp ? stampOf(last.image, last.quad, data.stamp) : null; // Stempel der 1. Auflage, in voller Auflösung
+      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, place: last?.quad ?? null, thumb, fit, stamp }, c ? [c.data.buffer] : []); return;
     }
     if (data.type === "shine") { const result = measure(data.crop, data.reference); if (result) delete result.print; postMessage({ type: "shine", id: data.id, result }); return; }
     if (data.type === "locate") { // Karte im ganzen Kamerabild suchen: erst das Bild merken …

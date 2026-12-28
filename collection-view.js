@@ -112,12 +112,22 @@ export class CollectionView {
 
   /** Vergleicht die Aufnahme mit dem Originalbild und trägt die Ausführung ein, wenn sie klar ist.
    *  @param compare führt die Messung im Hintergrund aus @returns { entry, name, note } oder null */
-  async judge(id, card, language, compare) {
+  async judge(id, card, language, compare, stamp = null) {
     const into = this.trial ?? this.collection, real = !this.trial;
     const info = this.cards.info(card) ?? await this.cards.load(card);
     if (!info) return null;
     const usual = variants(info).filter(v => !v.special), types = new Set(usual.map(v => v.type));
     if (usual.length === 1) return { note: `${usual[0].name}, andere Ausführungen gibt es nicht`, only: usual[0].name };
+    // Holo oder nicht steht bei alten Karten durch die Nummer fest, die Auflage zeigt der Stempel.
+    if (stamp && usual.some(v => v.first) && types.size === 1) {
+      const kind = usual[0].name.split(" · ")[0], said = { stempel: "1. Auflage", ohne: "ohne Stempel" }[stamp.finish] ?? "Auflage offen", only = `${kind}, ${said}`, note = `Stempel ${stamp.whole.toFixed(2)}, Schriftbogen ${stamp.arc.toFixed(2)} → ${said}`;
+      if (!stamp.finish) return { note, only };
+      return { note, only, apply: () => {
+        const e = into.judge(id, card, stamp.finish, info); if (!e) return null;
+        if (real) this.save(); if (this.visible) this.render();
+        return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? only };
+      } };
+    }
     // Alte Karten: Holo oder nicht steht durch die Nummer fest, offen ist nur, ob es die 1. Auflage ist.
     if (usual.length > 1 && types.size === 1) { const name = `${usual[0].name.split(" · ")[0]}, Auflage offen`; return { note: `${name} (Stempel der 1. Auflage wird noch nicht geprüft)`, only: name }; }
     if (!info.image && types.has("reverse") && types.size > 1) return { note: "offen, kein Vergleichsbild vorhanden" };
@@ -176,7 +186,7 @@ export class CollectionView {
     img.src = `${info.image}/${large ? "high" : "low"}.webp`;
     return img;
   }
-  variantName(r) { return r.entry.variant ? r.options.find(v => v.id === r.entry.variant)?.name ?? "Unbekannt" : r.open ? "Ausführung offen" : null; }
+  variantName(r) { return r.entry.variant ? r.options.find(v => v.id === r.entry.variant)?.name ?? "Unbekannt" : r.entry.finish === "stempel" ? "1. Auflage" : r.open ? "Ausführung offen" : null; }
 
   render() {
     const all = this.collection.entries.map(e => this.row(e)), needle = key($("find").value), set = $("bySet").value;
@@ -380,7 +390,9 @@ export class CollectionView {
     } }), element("div", { id: "other", hidden: true }));
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", {}, ...mine));
     parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `Alle ${entry.count} löschen`]] : [[1, "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
-    if (["reverse", "flach"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
+    if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.language)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
+    const own = options.find(v => v.id === entry.variant), other = own && options.find(v => !v.special && v.type === own.type && v.first !== own.first && v.market?.idProduct && v.market.idProduct === own.market?.idProduct);
+    if (other) parts.push(element("p", { className: "hint", textContent: `Cardmarket führt diese Karte mit und ohne Stempel „Edition 1“ als ein Produkt. ${own.first ? "Mit Stempel ist sie oft mehr wert als der angezeigte Preis." : "Angebote mit Stempel sind im Preis enthalten."}` }));
     if (r.price.value != null) parts.push(element("p", { className: "hint", textContent: "Der Preis gilt für alle Zustände und Sprachen zusammen. Cardmarket gibt ihn nicht getrennt heraus." }));
 
     if (options.length) parts.push(element("h3", { textContent: "So sehen die Ausführungen aus" }), element("div", { className: "looks" }, ...options.map(v => element("figure", {}, this.shiny(entry, info, v), element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("p", { textContent: describeShine(shineOf(info, v), v.foil) }))))),

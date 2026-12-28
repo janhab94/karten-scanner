@@ -1,4 +1,5 @@
 /* global APP_VERSION: aus version.js */
+import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
@@ -82,14 +83,14 @@ const ask = message => new Promise((resolve, reject) => { const id = nextID++; w
 async function judge(item) {
   const card = item.card;
   try {
-    const { cut, scale } = lastShot ?? {}, { crop, quad, thumb, fit } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null }); // sofort, bevor die nächste Karte gelesen wird
+    const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
     if (quad && cut) { // Umriss und Bild zeigen jetzt genau die erkannte Karte, nicht den Stapel darunter
       const px = SMALL / view.region.w; if (engine.phase === "waiting") exact = quad.map(([x, y]) => [(cut.x + x / scale - view.region.x) * px, (cut.y + y / scale - view.region.y) * px]);
       item.image = thumbnail(thumb); save(); render();
     }
     note("Lage", `${card}: ${quad ? "am Katalogbild nachgerückt" : "Kante war gut genug"}${fit ? `, Ähnlichkeit vorher ${fit[0].toFixed(2)}, nachher ${fit[1].toFixed(2)}` : ""}`);
     if (!crop) return;
-    const found = await collection.judge(item.entry, card, item.language, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit }; });
+    const found = await collection.judge(item.entry, card, item.language, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
     if (!found) return;
     item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
     if (found.only && item.card === card) item.finish = found.only;

@@ -587,3 +587,25 @@ test("Test mit 6.7: Blitza war trotz einer unlesbaren Aufnahme eine Karte, Dunkl
     for (let i = 0; i < n; i++) a.add({ ...parse([L("Dunkl", .08), L("50 KP", .07), L(number, .96), L("©1995,96, 98 Nintendo, Creatures, GAMEFREAK. ©1999–2000 Wizards.", .97)]), looks: v }); const r = x.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : null; };
   assert.deepEqual([run(3), run(2), run(3, "17/82")], ["base5-18", null, null]);
 });
+test("Stempel der 1. Auflage: finden, eintragen, Preis zuordnen", async () => {
+  const { stampOf, stampFinish, STAMPED } = await import("../lib/stamp.js");
+  assert.deepEqual(["base1", "base4", "base5", "neo4", "ecard1", "gym2"].map(s => STAMPED.test(s)), [true, false, true, true, false, true]);
+  assert.deepEqual([[{ whole: .94, arc: .93 }, .4], [{ whole: .58, arc: .27 }, .83], [{ whole: .57, arc: .33 }, .55], [{ whole: .75, arc: .47 }, .8], [{ whole: .7, arc: .57 }, .9], [{ whole: 0, arc: 0 }, .9], [null, .9]].map(([m, fit]) => stampFinish(m, fit)), ["stempel", "ohne", "", "ohne", "", "", ""]);
+  const flat = { data: new Uint8ClampedArray(300 * 420 * 4).fill(90), width: 300, height: 420 }; assert.equal(stampOf(flat, [[0, 0], [300, 0], [300, 420], [0, 420]], "Pokémon").whole, 0);
+  const market = idProduct => ({ cardmarket: { idProduct, trend: idProduct }, tcgplayer: { "1st-edition": { marketPrice: 9 }, unlimited: { marketPrice: 4 } } });
+  const blitza = { id: "base2-20", set: { id: "base2" }, variants_detailed: [{ type: "Normal", variantId: "n", pricing: market(11) }, { type: "Normal", stamp: ["1. Auflage"], variantId: "e", pricing: market(57) }] };
+  assert.deepEqual(["stempel", "ohne", "", "flach"].map(f => settledVariant(blitza, f, "de")), ["e", "n", null, null]);
+  assert.deepEqual(["n", "e"].map(v => [priceOf(blitza, v).trend, priceOf(blitza, v).us]), [[11, 4], [57, 9]]); assert.deepEqual(variants(blitza).map(v => v.name), ["Normal", "Normal · 1. Auflage"]);
+  const base = { set: { id: "base1" }, variants_detailed: [{ type: "Holo", subtype: "unbegrenzt", variantId: "u" }, { type: "Holo", subtype: "schattenlos", stamp: ["1. Auflage"], variantId: "s1" }, { type: "Holo", subtype: "schattenlos", variantId: "s" }, { type: "Holo", subtype: "Copyright 1999-2000", variantId: "c" }] };
+  assert.deepEqual([["ohne", "de"], ["stempel", "de"], ["ohne", "en"], ["stempel", "en"], ["ohne", null]].map(([f, l]) => settledVariant(base, f, l)), ["u", null, null, "s1", null]);
+  const c = new Collection([]), a = c.add({ card: "x", language: "de" }); c.add({ card: "x", language: "de" });
+  const e = c.judge(a.id, "x", "stempel", blitza); assert.deepEqual([e.variant, e.count, c.count], ["e", 1, 2]); assert.equal(Collection.parse(c.export()).find(x => x.variant).finish, "stempel");
+});
+test("Datenbank nennt pauschal nur Normal: Ausführungen vom US-Markt, gespeicherte Karten bleiben zugeordnet", () => {
+  const card = (keys, more = {}) => ({ set: { id: "sm8" }, category: "Pokémon", variants_detailed: [{ type: "normal", variantId: "generated" }], pricing: { cardmarket: { idProduct: 5, trend: .11, "trend-holo": .38 }, tcgplayer: keys && Object.fromEntries([["unit", "USD"], ["updated", "x"], ...keys.map(k => [k, { marketPrice: 1 }])]) }, ...more }), look = i => variants(i).map(v => `${v.name}/${v.id}`);
+  const common = card(["normal", "reverse-holofoil"]);
+  assert.deepEqual(look(common), ["Normal/generated", "Reverse Holo/generated-reverse"]); assert.equal(settledVariant(common), null);
+  assert.deepEqual(["generated", "generated-reverse"].map(v => priceOf(common, v).trend), [.11, .38]); assert.equal(settledVariant(common, "reverse"), "generated-reverse");
+  assert.deepEqual(look(card(["holofoil", "reverse-holofoil"])), ["Holo/generated", "Reverse Holo/generated-reverse"]); assert.deepEqual(look(card(["holofoil"])), ["Holo/generated"]);
+  assert.deepEqual(look(card(null)), ["Normal/generated"]); assert.deepEqual(look(card(null, { suffix: "TAG TEAM-GX" })), ["Holo/generated"]); assert.deepEqual(look(card(null, { rarity: "Versteckt Selten" })), ["Holo/generated"]);
+});
