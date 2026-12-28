@@ -63,7 +63,11 @@ const ask = message => new Promise((resolve, reject) => { const id = nextID++; w
 async function judge(item) {
   const card = item.card;
   try {
-    const { crop } = await ask({ type: "crop" }); // sofort, bevor die nächste Karte gelesen wird
+    const { cut, scale } = lastShot ?? {}, { crop, quad, thumb } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null }); // sofort, bevor die nächste Karte gelesen wird
+    if (quad && cut) { // Umriss und Bild zeigen jetzt genau die erkannte Karte, nicht den Stapel darunter
+      const px = SMALL / view.region.w; if (engine.phase === "waiting") exact = quad.map(([x, y]) => [(cut.x + x / scale - view.region.x) * px, (cut.y + y / scale - view.region.y) * px]);
+      item.image = thumbnail(thumb); save(); render();
+    }
     if (!crop) return;
     const found = await collection.judge(item.entry, card, item.language, async reference => (await ask({ type: "shine", crop, reference })).result);
     if (!found) return;
@@ -219,8 +223,8 @@ function layout() {
   if (!vw || !W) { view = null; return; }
   const k = Math.max(W / vw, H / vh) * settings.zoom, w = Math.min(W * 0.76, H * 0.8 * ASPECT), h = w / ASPECT;
   const guide = { x: (W - w) / 2, y: (H - h) / 2, w, h };
-  // Verschobener Ausschnitt: Im Kartenständer liegt die Karte nicht unter der Kamera. Nie über das Kamerabild hinaus.
-  const limit = (v, all, seen) => { const free = Math.max(0, (all - seen) / 2); return Math.min(free, Math.max(-free, v * all)); }, midX = vw / 2 + limit(settings.shiftX, vw, W / k), midY = vh / 2 + limit(settings.shiftY, vh, H / k);
+  // Verschobener Ausschnitt: Im Kartenständer liegt die Karte nicht unter der Kamera. Am Bildrand darf der Rahmen etwas überstehen, sonst wäre eine Karte ganz außen nicht zu treffen.
+  const limit = (v, all, size) => { const free = Math.max(0, all / 2 - size * 0.4); return Math.min(free, Math.max(-free, v * all)); }, midX = vw / 2 + limit(settings.shiftX, vw, w / k), midY = vh / 2 + limit(settings.shiftY, vh, h / k);
   for (const [name, value] of Object.entries({ x: guide.x, y: guide.y, width: w, height: h })) $("guide").setAttribute(name, value);
   const m = w * MARGIN, part = (x, y, w, h) => ({ x: (x - W / 2) / k + midX, y: (y - H / 2) / k + midY, w: w / k, h: h / k });
   view = { k, W, H, guide, m, vw, vh, region: part(guide.x - m, guide.y - m, w + 2 * m, h + 2 * m), screen: part(0, 0, W, H) };
@@ -238,17 +242,29 @@ function preview(now) {
   previewAt = now;
   if (!isCurrent()) { layout(); if (!view) return; }
   const { screen: r } = view, c = $("preview");
-  c.getContext("2d", { alpha: false }).drawImage(video, r.x, r.y, r.w, r.h, 0, 0, c.width, c.height);
+  paint(c.getContext("2d", { alpha: false }), r, c.width, c.height);
 }
 requestAnimationFrame(preview);
 addEventListener("resize", layout); video.addEventListener("resize", layout);
 
 const canvas = (w = 1, h = 1) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+/** Zeichnet einen Ausschnitt des Kamerabilds. Ragt er darüber hinaus, bleibt der Rest dunkel oder setzt die Randfarbe fort, damit dort keine falsche Kante entsteht. */
+function paint(context, r, w, h, extend = false) {
+  const { videoWidth: vw, videoHeight: vh } = video, x0 = Math.max(0, r.x), y0 = Math.max(0, r.y), x1 = Math.min(vw, r.x + r.w), y1 = Math.min(vh, r.y + r.h), fx = w / r.w, fy = h / r.h;
+  if (r.x >= 0 && r.y >= 0 && r.x + r.w <= vw && r.y + r.h <= vh) { context.drawImage(video, r.x, r.y, r.w, r.h, 0, 0, w, h); return; }
+  context.fillStyle = "#10141a"; context.fillRect(0, 0, w, h);
+  if (x1 <= x0 || y1 <= y0) return;
+  const a = (x0 - r.x) * fx, b = (y0 - r.y) * fy, c = (x1 - r.x) * fx, d = (y1 - r.y) * fy, part = (sx, sy, sw, sh, dx, dy, dw, dh) => { if (dw > 0 && dh > 0) context.drawImage(video, sx, sy, sw, sh, dx, dy, dw, dh); };
+  part(x0, y0, x1 - x0, y1 - y0, a, b, c - a, d - b);
+  if (!extend) return;
+  part(0, y0, 1, y1 - y0, 0, b, a, d - b); part(vw - 1, y0, 1, y1 - y0, c, b, w - c, d - b);
+  part(x0, 0, x1 - x0, 1, a, 0, c - a, b); part(x0, vh - 1, x1 - x0, 1, a, d, c - a, h - d);
+}
 const smallContext = canvas().getContext("2d", { willReadFrequently: true }), largeContext = canvas().getContext("2d", { willReadFrequently: true });
 function grab(context, width, region = view.region) {
   const w = Math.round(width), h = Math.round(width * region.h / region.w), c = context.canvas;
   if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
-  context.drawImage(video, region.x, region.y, region.w, region.h, 0, 0, w, h);
+  paint(context, region, w, h, true);
   return context.getImageData(0, 0, w, h);
 }
 const SMALL = 300;
@@ -289,10 +305,11 @@ function shotFor(found, attempt) {
   const used = [...places, ...(loose ? [area] : [])].flat(), x0 = Math.max(0, Math.floor(Math.min(...used.map(p => p[0])) - 8)), y0 = Math.max(0, Math.floor(Math.min(...used.map(p => p[1])) - 8));
   const cut = { x: x0, y: y0, w: Math.min(view.vw, Math.max(...used.map(p => p[0])) + 8) - x0, h: Math.min(view.vh, Math.max(...used.map(p => p[1])) + 8) - y0 };
   const width = Math.round(Math.min(1800, cut.w)), f = width / cut.w, local = quad => quad.map(([x, y]) => [(x - cut.x) * f, (y - cut.y) * f]);
+  lastShot = { cut, scale: f };
   return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, scale: f };
 }
 
-let lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
+let lastShot = null, exact = null, lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
 function setStatus(text, style = "", seconds = 0) { $("status").textContent = text; $("status").className = style; statusUntil = performance.now() + seconds * 1000; }
 
 function loop() {
@@ -311,9 +328,9 @@ function loop() {
   watchLight(small, guide, card, change > MOVING);
   const before = engine.phase, shouldRead = engine.observe(performance.now() / 1000, card);
   if (before === "reading" && engine.phase === "searching") { setStatus("Zu früh entfernt – nicht gezählt. Bitte noch einmal", "warn", 3); beep("low"); }
-  if (engine.phase !== "waiting") outcomeStyle = "";
+  if (engine.phase !== "waiting") { outcomeStyle = ""; exact = null; }
   if (engine.phase !== "reading") started = 0;
-  if (engine.phase !== "empty") draw(card && found?.quad, outcomeStyle); else draw(null);
+  if (engine.phase !== "empty") draw(card && (exact ?? found?.quad), outcomeStyle); else draw(null);
   if (shouldRead) isManual ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
   lastCard = card;
   if (performance.now() > statusUntil && !isManual) {
@@ -541,9 +558,9 @@ $("aimOpen").onclick = () => {
 /** Verschiebt den Ausschnitt um Bildpunkte der Kamera. */
 function moveTo(x, y) {
   settings.shiftX = x / view.vw; settings.shiftY = y / view.vh; layout();
-  const free = [Math.max(0, (view.vw - view.screen.w) / 2), Math.max(0, (view.vh - view.screen.h) / 2)], over = Math.abs(x) > free[0] + 2 || Math.abs(y) > free[1] + 2;
-  settings.shiftX = Math.min(free[0], Math.max(-free[0], x)) / view.vw; settings.shiftY = Math.min(free[1], Math.max(-free[1], y)) / view.vh;
-  setStatus(over ? "Hier endet das Kamerabild. Stelle die Größe höher" : "Die Karte soll den Rahmen fast füllen", over ? "warn" : "", 1e6);
+  const [mx, my] = middle(), over = Math.abs(mx - x) > 2 || Math.abs(my - y) > 2;
+  settings.shiftX = mx / view.vw; settings.shiftY = my / view.vh;
+  setStatus(over ? "Hier endet das Kamerabild. Rücke das Handy etwas" : "Die Karte soll den Rahmen fast füllen", over ? "warn" : "", 1e6);
 }
 const middle = () => [view.screen.x + view.screen.w / 2 - view.vw / 2, view.screen.y + view.screen.h / 2 - view.vh / 2];
 for (const b of document.querySelectorAll("[data-move]")) b.onclick = () => { const [x, y] = b.dataset.move.split(",").map(Number), [mx, my] = middle(), step = view.guide.w / view.k * 0.06; moveTo(mx - x * step, my - y * step); saveSettings(); };
@@ -556,12 +573,13 @@ $("aimAuto").onclick = async () => {
     const whole = { x: 0, y: 0, w: view.vw, h: view.vh }, f = 300 / view.vw, places = findAnywhere(grab(smallContext, 300, whole)).map(c => c.quad.map(p => p.map(v => v / f)));
     if (!places.length) throw new Error();
     const image = grab(largeContext, Math.min(1500, view.vw), whole), g = image.width / view.vw;
-    const { place, looks } = await ask({ type: "locate", buffer: image.data.buffer, width: image.width, height: image.height, places: places.map(q => q.map(p => p.map(v => v * g))) }, [image.data.buffer]);
-    if (matcher.looks.top(looks, 1)[0].score < 0.7) throw new Error();
-    const q = places[place], w = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2, base = view.k / settings.zoom;
+    const { quad, score } = await ask({ type: "locate", buffer: image.data.buffer, width: image.width, height: image.height, places: places.map(q => q.map(p => p.map(v => v * g))) }, [image.data.buffer]);
+    if (score < 0.75) throw new Error();
+    const q = quad.map(p => p.map(v => v / g)), w = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2, base = view.k / settings.zoom;
     settings.zoom = Math.min(5, Math.max(1, Math.round(view.guide.w * 0.92 / w / base * 10) / 10)); $("aimZoom").value = settings.zoom; layout();
     moveTo(q.reduce((s, p) => s + p[0], 0) / 4 - view.vw / 2, q.reduce((s, p) => s + p[1], 0) / 4 - view.vh / 2); saveSettings();
-    if ($("status").className !== "warn") setStatus("Ausgerichtet. Passt es? Dann „Fertig“", "good", 1e6);
+    settings.stand = engine.options.stand = true; saveSettings(); // Wer ein Fach einrichtet, scannt im Ständer. Ohne das zählen zwei gleiche Karten nacheinander nur einmal.
+    if ($("status").className !== "warn") setStatus("Ausgerichtet, Kartenständer ist an. Tippe auf „Fertig“", "good", 1e6);
   } catch { setStatus("Keine Karte gefunden. Mehr Licht, oder ziehe das Bild mit dem Finger", "warn", 1e6); }
   $("aimAuto").disabled = false;
 };

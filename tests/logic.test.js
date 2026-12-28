@@ -376,3 +376,8 @@ test("Sammlung: Löschen lässt sich zurücknehmen", () => {
   const copy = structuredClone(e); c.setCount(e.id, 2); c.putBack(copy, 1); assert.equal(c.count, 3); c.setCount(e.id, 0); assert.equal(c.entries.length, 0);
   c.add({ card: "base5-20", language: "de" }); c.putBack(copy, 3); assert.deepEqual([c.entries.length, c.count], [1, 4], "wird mit neu gescannter Karte zusammengelegt");
 });
+
+test("Stapel: Text der oberen Karte zählt, auch wenn die Nummer der Karte darunter hervorschaut", () => {
+  const e = parse([["BASIS", .04], ["Flattutu", .06], ["KP40", .07], ["SVIDE", .89], ["101/198", .9], ["©2023 Pokémon/Nintendo/Creatures/GAME FREAK", .91], ["PALDE", .94], ["058/193", .94]].map(([text, y]) => ({ text, y, confidence: 1 })));
+  const r = matcher.recognize(e); assert.equal(r.kind, "confident"); assert.equal(r.matches[0].card.id, "sv01-101");
+});

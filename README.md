@@ -41,7 +41,9 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 ## Kartenständer
 
 - Einstellungen → „Ausschnitt verschieben“: Das Kamerabild lässt sich ziehen und vergrößern, bis das Fach im Rahmen liegt. Ausschnitt und Größe werden gemerkt.
-- „Automatisch ausrichten“ sucht die eingelegte Karte im ganzen Kamerabild und stellt Lage und Größe ein.
+- „Automatisch ausrichten“ sucht die eingelegte Karte im ganzen Kamerabild und stellt Lage und Größe ein. Der Rahmen darf dabei über den Rand des Kamerabilds hinausragen. „Kartenständer“ wird mit eingeschaltet.
+- Im Stapel schaut oft die Nummer der Karte darunter hervor. Endet über der gelesenen Nummer schon eine Karte, wird weiter oben nach deren Nummer gesucht.
+- Nach dem Erkennen rückt `Looks.refine` die Lage am Katalogbild zurecht, damit Umriss, Bild und Ausführung nur die oberste Karte betreffen.
 - Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.
 
 ## Licht

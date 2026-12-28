@@ -56,13 +56,20 @@ onmessage = async ({ data }) => {
   try {
     if (data.type === "init") { await init(data); postMessage({ type: "ready" }); return; }
     if (data.type === "crop") { // Ausschnitt der zuletzt gelesenen Karte für den Vergleich mit dem Originalbild
+      let exact = null, thumb = null;
+      if (last && data.row != null) { // Karte ist erkannt: Lage am Katalogbild nachrücken, falls die Kante nicht klar war
+        const small = shrink(last.image, 330), f = small.width / last.image.width, r = looks.refine(small, last.quad.map(p => p.map(v => v * f)), data.row);
+        if (r.score >= 0.75 && r.score > r.before + 0.02) { exact = last.quad = r.quad.map(p => p.map(v => v / f)); thumb = warp(last.image, homography(exact), [0, 0, 1, 1], 189, 264).data.buffer; }
+      }
       const c = last && warp(last.image, homography(last.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
-      postMessage({ type: "crop", id: data.id, crop: c }, c ? [c.data.buffer] : []); return;
+      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, thumb }, c ? [c.data.buffer] : []); return;
     }
     if (data.type === "shine") { postMessage({ type: "shine", id: data.id, result: measure(data.crop, data.reference) }); return; }
     if (data.type === "locate") { // welche der möglichen Lagen zeigt wirklich eine Karte?
-      const { scores, place } = compare({ data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, data.places);
-      postMessage({ type: "locate", id: data.id, place, looks: scores }); return;
+      const image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, small = shrink(image, 450), f = small.width / image.width;
+      const tries = data.places.map(q => { const quad = q.map(p => p.map(v => v * f)), scores = looks.compare(small, quad); let row = 0; scores.forEach((v, i) => { if (v > scores[row]) row = i; }); return { quad, row, score: scores[row] }; });
+      const best = tries.sort((a, b) => b.score - a.score).slice(0, 5).map(t => looks.refine(small, t.quad, t.row)).sort((a, b) => b.score - a.score)[0];
+      postMessage({ type: "locate", id: data.id, score: best.score, quad: best.quad.map(p => p.map(v => v / f)) }); return;
     }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
     // Mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
