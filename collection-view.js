@@ -1,7 +1,7 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
 import { Cloud } from "./lib/cloud.js";
-import { Collection, CONDITIONS, facts, priceOf, rarityOf, settledVariant, valueOf, variants } from "./lib/collection.js";
+import { Collection, CONDITIONS, facts, priceOf, PROTECTION, protection, rarityOf, settledVariant, valueOf, variants } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describeShine, shineOf } from "./lib/foil.js";
 import { finishOf } from "./lib/shine.js";
@@ -44,8 +44,8 @@ function marked({ image, mask }) {
 
 export class CollectionView {
   /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
-  constructor(matcher, languages, photoOf, message) {
-    this.matcher = matcher; this.languages = languages; this.photoOf = photoOf; this.message = message;
+  constructor(matcher, languages, photoOf, message, { limits = () => ({}), priced = () => {} } = {}) {
+    this.matcher = matcher; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
     this.cards = new Cards(matcher.byID); this.filter = "alle"; this.failed = 0; this.visible = false; this.limit = 120;
     this.collection = new Collection();
     this.readable = true;
@@ -90,10 +90,16 @@ export class CollectionView {
     const known = this.matcher.looks?.row.has(card), entry = this.collection.add({ card, language, finish, photo: known ? null : this.photoOf(card) });
     this.cards.info(card) && this.collection.settle(card, this.cards.info(card));
     this.save();
-    if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && this.collection.settle(card, info)) this.save(); if (this.visible) this.render(); }).catch(() => {});
+    if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && this.collection.settle(card, info)) this.save(); if (this.visible) this.render(); if (info) this.priced(card); }).catch(() => {});
     return entry.id;
   }
   remove(id, card) { if (this.collection.remove(id, card)) this.save(); }
+
+  /** Empfohlener Schutz für einen Scan: Name aus PROTECTION oder null, solange kein Preis da ist */
+  guard(id, card) {
+    const e = this.collection.get(id) ?? this.collection.entries.find(e => e.card === card);
+    return e ? protection(valueOf(this.cards.info(e.card), e), this.limits()) : null;
+  }
 
   /** Vergleicht die Aufnahme mit dem Originalbild und trägt die Ausführung ein, wenn sie klar ist.
    *  @param compare führt die Messung im Hintergrund aus @returns { entry, name, note } oder null */
@@ -138,7 +144,7 @@ export class CollectionView {
   card(id) { return this.matcher.byID.get(id) ?? { id, name: id, local: "", set: { name: "", official: 0, id: "" }, names: {} }; }
   row(entry) {
     const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry);
-    return { entry, card, info, price, options: variants(info), open: !entry.variant && variants(info).length > 1 };
+    return { entry, card, info, price, guard: protection(price, this.limits()), options: variants(info), open: !entry.variant && variants(info).length > 1 };
   }
   /** Bild mit nachgestelltem Glanz der Ausführung. */
   shiny(entry, info, variant, large = false) {
@@ -167,12 +173,14 @@ export class CollectionView {
     $("total").textContent = all.length && without === count ? "–" : `${vague ? "ab " : ""}${euro(total)}`;
     const notes = [this.progress, !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
     $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t }))); $("notes").hidden = !notes.length;
+    const need = kind => all.filter(r => r.guard === kind).reduce((s, r) => s + r.entry.count, 0);
+    $("protect").hidden = !all.length; $("protect").textContent = `Schutz: ${need("toploader")}× Hülle + Toploader, ${need("huelle")}× nur Hülle, ${need("ohne")}× ohne${need(null) ? `, ${need(null)}× Preis fehlt` : ""}`;
     $("collectionTools").hidden = !all.length;
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(s.name, s.id, false, s.id === set)));
     const copies = new Map(); for (const e of this.collection.entries) copies.set(e.card, (copies.get(e.card) ?? 0) + e.count);
     for (const b of document.querySelectorAll("#filters button")) b.setAttribute("aria-pressed", b.dataset.filter === this.filter);
-    const rows = all.filter(r => (this.filter !== "doppelt" || copies.get(r.entry.card) > 1) && (this.filter !== "offen" || r.open) && (!$("bySet").value || r.card.set.id === $("bySet").value)
+    const rows = all.filter(r => (this.filter !== "doppelt" || copies.get(r.entry.card) > 1) && (this.filter !== "offen" || r.open) && (!PROTECTION[this.filter] || r.guard === this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && (!needle || [...Object.values(r.card.names), r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => key(t).includes(needle))));
     const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => a.card.name.localeCompare(b.card.name, "de"), nummer: (a, b) => a.card.set.name.localeCompare(b.card.set.name, "de") || a.card.local.localeCompare(b.card.local, "de", { numeric: true }) }[$("sort").value];
     rows.sort(order);
@@ -300,6 +308,7 @@ export class CollectionView {
     if (price?.trend != null) parts.push(element("p", { className: "worth", textContent: euro(price.trend) }), element("p", { className: "sub", textContent: `Preistrend Cardmarket, Stand ${day(price.updated)}${entry.count > 1 ? ` · ${entry.count} Stück: ${euro(price.trend * entry.count)}` : ""}` }));
     else if (r.price.value != null) parts.push(element("p", { className: "worth", textContent: r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value) }), element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." }));
     else parts.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
+    if (r.guard) parts.push(element("p", { className: `guard ${r.guard === "toploader" ? "strong" : ""}`, textContent: `Schutz: ${PROTECTION[r.guard]}${r.open ? ". Vorsichtshalber nach dem höchsten möglichen Preis" : ""}` }));
 
     // Mein Exemplar
     const mine = [];

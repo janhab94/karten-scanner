@@ -3,6 +3,7 @@ import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
+import { PROTECTION } from "./lib/collection.js";
 import { FINISHES, Training } from "./training.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
@@ -14,7 +15,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, ...stored("einstellungen", {}) };
 let items = stored("ergebnisse", []);
 function saveSettings() { try { localStorage.setItem("einstellungen", JSON.stringify(settings)); } catch { /* privater Modus */ } }
 function save() {
@@ -102,8 +103,8 @@ async function prepare() {
     const [data] = await Promise.all([catalog, start]);
     matcher = new Matcher(data);
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
-    engine = new ScanEngine(matcher);
-    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); });
+    engine = new ScanEngine(matcher, { stand: settings.stand });
+    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced });
     isReady = true;
     navigator.storage?.persist?.();
     $("start").disabled = false; $("progress").hidden = true;
@@ -217,8 +218,10 @@ function layout() {
   if (!vw || !W) { view = null; return; }
   const k = Math.max(W / vw, H / vh) * settings.zoom, w = Math.min(W * 0.76, H * 0.8 * ASPECT), h = w / ASPECT;
   const guide = { x: (W - w) / 2, y: (H - h) / 2, w, h };
+  // Verschobener Ausschnitt: Im Kartenständer liegt die Karte nicht unter der Kamera. Nie über das Kamerabild hinaus.
+  const limit = (v, all, seen) => { const free = Math.max(0, (all - seen) / 2); return Math.min(free, Math.max(-free, v * all)); }, midX = vw / 2 + limit(settings.shiftX, vw, W / k), midY = vh / 2 + limit(settings.shiftY, vh, H / k);
   for (const [name, value] of Object.entries({ x: guide.x, y: guide.y, width: w, height: h })) $("guide").setAttribute(name, value);
-  const m = w * MARGIN, part = (x, y, w, h) => ({ x: (x - W / 2) / k + vw / 2, y: (y - H / 2) / k + vh / 2, w: w / k, h: h / k });
+  const m = w * MARGIN, part = (x, y, w, h) => ({ x: (x - W / 2) / k + midX, y: (y - H / 2) / k + midY, w: w / k, h: h / k });
   view = { k, W, H, guide, m, vw, vh, region: part(guide.x - m, guide.y - m, w + 2 * m, h + 2 * m), screen: part(0, 0, W, H) };
   const f = Math.min(2, devicePixelRatio || 1), c = $("preview");
   c.width = Math.round(W * f); c.height = Math.round(H * f);
@@ -295,7 +298,7 @@ function loop() {
   setTimeout(loop, 70);
   if (document.hidden) return;
   watchWorker();
-  if (tab !== "scan" || !watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
+  if (tab !== "scan" || !$("aim").hidden || !watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
   if (!isCurrent()) { layout(); if (!view) return; }
   const small = grab(smallContext, SMALL), guide = guideIn(SMALL), found = findCard(small, guide);
   // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
@@ -330,7 +333,8 @@ async function recognize(shot, hasEdges) {
   if (engine.phase === "reading" && !started) started = performance.now();
   try {
     const result = await read(shot), evidence = evidenceOf(result);
-    if (!hasEdges && !looksLikeCard(evidence) && engine.attempts >= 2) { engine.markEmpty(); return; }
+    // Auch ein leeres Fach hat Kanten. Ohne lesbaren Text und ohne ähnliche Karte ist es keine.
+    if (!looksLikeCard(evidence) && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { engine.markEmpty(); return; }
     const outcome = engine.finishedReading(evidence);
     if (outcome) { conclude(outcome, result, performance.now() - started); started = 0; }
   } catch (error) { engine.abortReading(); setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
@@ -354,7 +358,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
   });
   if (ok) { book(items[0]); if (!settings.finish) judge(items[0]); } else takeProof(items[0].id);
   save(); render();
-  setStatus(ok ? `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
+  setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   beep(ok ? (outcome.repeats ? "double" : "high") : "low");
 }
 
@@ -471,6 +475,7 @@ function render() {
   $("list").replaceChildren(...items.map(item => {
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
+    const guard = shield(item); if (guard) text.append(element("div", { className: `guard ${guard.includes("Toploader") ? "strong" : ""}`, textContent: guard }));
     if (item.reason && !item.verdict) text.append(element("div", { className: "why", textContent: item.reason }));
     const actions = element("div", { className: "actions" });
     if (item.verdict) {
@@ -506,7 +511,7 @@ function choose(item) {
 
 function report() {
   const n = v => items.filter(v).length;
-  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Objektive: ${lensNote || "–"}`,
+  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, verschoben ${Math.round(settings.shiftX * 100)}|${Math.round(settings.shiftY * 100)} %, Kartenständer ${settings.stand ? "an" : "aus"}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Objektive: ${lensNote || "–"}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
     `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
@@ -524,7 +529,34 @@ $("share").onclick = async () => {
 // MARK: Einstellungen
 
 const showZoom = () => { $("zoomText").textContent = `${settings.zoom.toFixed(1).replace(".", ",")}×`; };
-$("settings").onclick = () => { $("zoom").value = settings.zoom; $("sound").checked = settings.sound; $("finish").value = settings.finish; showZoom(); $("settingsDialog").showModal(); };
+$("settings").onclick = () => { $("zoom").value = settings.zoom; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; showZoom(); $("settingsDialog").showModal(); };
+// MARK: Ausschnitt einrichten
+
+$("aimOpen").onclick = () => {
+  $("settingsDialog").close(); if (!stream) { setStatus("Starte zuerst die Kamera", "warn", 3); return; }
+  $("aimZoom").value = settings.zoom; $("aim").hidden = false; document.body.classList.add("aiming"); draw(null); scrollTo(0, 0); setStatus("Bild ziehen, bis das Fach den Rahmen füllt", "", 1e6);
+};
+$("aimZoom").oninput = () => { settings.zoom = +$("aimZoom").value; saveSettings(); layout(); };
+$("aimReset").onclick = () => { settings.shiftX = settings.shiftY = 0; saveSettings(); layout(); };
+$("aimDone").onclick = () => { $("aim").hidden = true; document.body.classList.remove("aiming"); saveSettings(); layout(); lastCells = null; setStatus("Gespeichert", "good", 2); };
+$("stage").addEventListener("pointerdown", e => {
+  if ($("aim").hidden || !view || e.target.closest("button, input")) return;
+  const from = { x: e.clientX, y: e.clientY, midX: view.screen.x + view.screen.w / 2 - view.vw / 2, midY: view.screen.y + view.screen.h / 2 - view.vh / 2 }, { k, vw, vh } = view;
+  $("stage").setPointerCapture(e.pointerId);
+  $("stage").onpointermove = m => { settings.shiftX = (from.midX - (m.clientX - from.x) / k) / vw; settings.shiftY = (from.midY - (m.clientY - from.y) / k) / vh; layout(); };
+  $("stage").onpointerup = $("stage").onpointercancel = () => { $("stage").onpointermove = $("stage").onpointerup = $("stage").onpointercancel = null; saveSettings(); };
+});
+const shield = item => item?.card && item.entry ? PROTECTION[collection?.guard(item.entry, item.card)] ?? null : null;
+/** Der Preis kommt oft erst nach dem Scan. Liegt die Karte noch da, steht die Empfehlung auch über dem Kamerabild. */
+function priced(card) {
+  render(); const item = items[0];
+  if (item?.card === card && engine.phase === "waiting" && !isManual && shield(item)) setStatus(`${label(card).name} → ${shield(item)}`, "good", 4);
+}
+for (const [id, name] of [["sleeveFrom", "sleeve"], ["topFrom", "toploader"]]) $(id).onchange = () => {
+  const v = $(id).valueAsNumber; if (v >= 0) settings[name] = v; settings.toploader = Math.max(settings.sleeve, settings.toploader);
+  $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; saveSettings(); render();
+};
+$("stand").onchange = () => { settings.stand = $("stand").checked; if (engine) engine.options.stand = settings.stand; saveSettings(); };
 $("zoom").oninput = () => { settings.zoom = +$("zoom").value; showZoom(); saveSettings(); layout(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };

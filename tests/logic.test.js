@@ -168,7 +168,7 @@ test("spätes Ergebnis der vorigen Karte wird verworfen", () => {
 });
 
 // MARK: Sammlung
-const { Collection, addDay, facts, priceOf, settledVariant, valueOf, variants } = await import("../lib/collection.js");
+const { Collection, addDay, facts, priceOf, protection, settledVariant, valueOf, variants } = await import("../lib/collection.js");
 const M = (idProduct, trend, holo = 0) => ({ cardmarket: { updated: "2026-12-26T14:33:54.121Z", idProduct, trend, "trend-holo": holo, low: .02 } });
 const common = { variants_detailed: [{ type: "Normal", variantId: "n", pricing: M(1, .04, .11) }, { type: "Reverse", variantId: "r", pricing: M(1, .04, .11) }] };
 const elfun = { variants_detailed: [{ type: "Reverse", variantId: "r", pricing: M(1, .06, .07) }, { type: "Holo", variantId: "h", pricing: M(1, .06, .07) }, { type: "Reverse", foil: "Pokéball", variantId: "p", pricing: M(2, .68, .31) }] };
@@ -343,4 +343,21 @@ test("GitHub: öffentlicher Speicherort, falscher Schlüssel und unlesbare Samml
   await assert.rejects(d.cloud.connect("a/b", "ghp_x"), /kein passender/); await assert.rejects(d.cloud.connect("a/b", "github_pat_y"), /ungültig/);
   h.private = false; await assert.rejects(d.cloud.connect("a/b", "github_pat_x"), /öffentlich/); assert.equal(d.cloud.connected, false);
   h.private = true; d.collection = { entries: null }; await d.cloud.connect("a/b", "github_pat_x"); assert.deepEqual([d.cloud.state, h.commits.length], ["fehler", 0]); d.cloud.disconnect();
+});
+
+test("Kartenständer: rutscht dieselbe Karte noch einmal darüber, zählt sie, verrutscht sie nur, nicht", () => {
+  const card = { id: "base5-20", local: "20" }, fake = { recognize: () => ({ kind: "confident", settled: true, margin: 1, matches: [{ card, nameSimilarity: 1 }] }) };
+  const evidence = { numbers: [], names: [], codes: [], languageHints: [] }, picture = v => ({ x: .5, y: .5, area: 1, hash: [0, 0], cells: Array.from({ length: 40 }, (_, i) => (i % 2 ? 1 : -1) * v) });
+  const run = (stand, middle) => {
+    const e = new ScanEngine(fake, { stand }); let t = 0; const lie = () => { for (let i = 0; i < 12; i++) if (e.observe(t += .07, { ...picture(1), moving: false })) return e.finishedReading(evidence)?.type; return null; };
+    const first = lie(); for (const v of middle) e.observe(t += .07, { ...picture(v), moving: true }); return [first, lie()];
+  };
+  assert.deepEqual(run(true, [.4, 0, 0, .5]), ["accepted", "accepted"]); // Unterschied bis 1,0
+  assert.deepEqual(run(true, [.5, .4, .4, .5]), ["accepted", "same"]); // Unterschied bis 0,6
+  assert.deepEqual(run(false, [.4, 0, 0, .5]), ["accepted", "same"]);
+});
+
+test("Schutz: nach Preis, offene Ausführung vorsichtig, ohne Preis keine Empfehlung", () => {
+  const p = (value, top = null, limits) => protection({ value, top }, limits);
+  assert.deepEqual([p(.99), p(1), p(9.99), p(10), p(.5, 12), p(null), p(3, null, { sleeve: 5, toploader: 20 })], ["ohne", "huelle", "huelle", "toploader", "toploader", null, "ohne"]);
 });

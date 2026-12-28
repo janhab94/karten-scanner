@@ -34,6 +34,15 @@ Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/col
 - Ob eine Karte Reverse Holo ist, misst `lib/shine.js` am aufgedruckten Muster im Textfeld (Vergleich mit dem Originalbild, dafür ist Internet nötig). Kein Muster zählt nur bei Pokémon ab Karmesin & Purpur als Beleg für Normal oder Holo. Ball- und Kosmos-Muster werden nicht unterschieden.
 - Die Ausführung wird nur eingetragen, wenn danach oder nach den Angaben des Nutzers genau eine übrig bleibt. Sonst ist sie „offen“ und zählt mit dem niedrigsten möglichen Preis.
 
+## Schutz
+
+Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglich“, „Hülle“ (ab 1 €) oder „Hülle + Toploader“ (ab 10 €). Die Grenzen sind einstellbar. Der Preis berücksichtigt den Zustand der Karte nicht.
+
+## Kartenständer
+
+- Einstellungen → „Ausschnitt verschieben“: Das Kamerabild lässt sich ziehen und vergrößern, bis das Fach im Rahmen liegt. Ausschnitt und Größe werden gemerkt.
+- Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.
+
 ## Sicherung auf GitHub
 
 `lib/cloud.js` kopiert die Sammlung freiwillig in einen eigenen, privaten Speicherort (`sammlung.json`, eine Karte je Zeile). Jede Übertragung ist ein Commit mit den geänderten Karten.
