@@ -215,10 +215,10 @@ test("Glanz: Bereich und Muster je Ausführung", () => {
 
 const { finishOf, wheelOf } = await import("../lib/shine.js"), { WHEEL, WHEEL_SIZE } = await import("../lib/wheel.js");
 test("Ausführung aus der Messung", () => {
-  const sv = { set: { id: "sv03" }, category: "Pokémon", variants_detailed: common.variants_detailed }, m = (pattern, match = .92, sharp = .6) => ({ pattern, match, sharp });
-  assert.deepEqual([4.8, 8, 2.1, 3.2].map(p => finishOf(m(p), sv)), ["reverse", "reverse", "flach", ""]);
-  assert.deepEqual([finishOf(null, sv), finishOf(m(7, .78), sv), finishOf(m(1.5, .9, .1), sv), finishOf(m(1.6), { ...sv, set: { id: "swsh9" } }), finishOf(m(1.6), { ...sv, category: "Trainer" }), finishOf(m(1.4), { ...sv, variants_detailed: elfun.variants_detailed })], ["", "", "", "", "", ""]);
-  assert.deepEqual([finishOf({ ...m(9, .64), wheel: .63 }, sv), finishOf({ ...m(9, .64), wheel: .05 }, sv), finishOf({ ...m(1.5), wheel: .2 }, sv)], ["reverse", "", ""], "Zahnrad zählt auch bei Schatten, Lichtflecke allein nicht");
+  const sv = { set: { id: "sv03" }, category: "Pokémon", variants_detailed: common.variants_detailed }, m = (pattern, match = .92, sharp = .6, wheel = .05) => ({ pattern, match, sharp, wheel });
+  assert.deepEqual([4.8, 8, 2.1, 3.5].map(p => finishOf(m(p), sv)), ["reverse", "reverse", "flach", "flach"]);
+  assert.deepEqual([finishOf(null, sv), finishOf(m(7, .78), sv), finishOf(m(1.5, .9, .1), sv), finishOf(m(1.6), { ...sv, set: { id: "swsh9" } }), finishOf(m(1.6), { ...sv, category: "Energie" }), finishOf(m(1.4), { ...sv, variants_detailed: elfun.variants_detailed })], ["", "", "", "", "", ""]);
+  assert.deepEqual([finishOf({ ...m(9, .64), wheel: .63 }, sv), finishOf({ ...m(9, .64), wheel: .05 }, sv), finishOf({ ...m(1.5), wheel: .22 }, sv), finishOf({ ...m(1.5), wheel: null }, sv), finishOf({ ...m(11, .77), wheel: 0 }, sv), finishOf(m(1.8), { ...sv, category: "Trainer" })], ["reverse", "", "", "", "", "flach"], "Zahnrad zählt auch bei Schatten, Lichtflecke allein nicht");
   const flat = Float32Array.from(WHEEL, (v, i) => i % 7 ? v / 50 + (i % WHEEL_SIZE[0]) / 100 : NaN); assert.equal(WHEEL.length, WHEEL_SIZE[0] * WHEEL_SIZE[1]);
   assert.ok(wheelOf(flat) > .8); assert.ok(Math.abs(wheelOf(flat.map((_, i) => Math.sin(i * 1.7)))) < .1); assert.equal(wheelOf(flat.map(() => NaN)), null);
   const rare = { variants_detailed: [{ type: "Holo", variantId: "h" }, { type: "Holo", foil: "Kosmos", variantId: "k" }, { type: "Reverse", variantId: "r" }] };

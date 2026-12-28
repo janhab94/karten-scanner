@@ -35,7 +35,7 @@ const reports = new Reports({ put: (...a) => collection.cloud.put(...a), text: (
 function trouble(text) { note("Fehler", text); reports.touch(); }
 addEventListener("error", e => trouble(`${e.message ?? "unbekannt"} (${String(e.filename ?? "").split("/").pop()}:${e.lineno ?? "?"}) ${e.error?.stack?.split("\n").slice(0, 3).join(" | ") ?? ""}`));
 addEventListener("unhandledrejection", e => trouble(`${e.reason?.message ?? e.reason} ${e.reason?.stack?.split("\n").slice(0, 3).join(" | ") ?? ""}`));
-document.addEventListener("visibilitychange", () => { if (document.hidden) { note("Seite", "in den Hintergrund"); reports.send(); } else note("Seite", "wieder im Vordergrund"); });
+document.addEventListener("visibilitychange", () => { if (document.hidden) { note("Seite", "in den Hintergrund"); reports.send(); } else { note("Seite", "wieder im Vordergrund"); if (reports.waiting) reports.send(true); } }); // im Hintergrund hält iOS das Senden an
 function saveSettings() { try { localStorage.setItem("einstellungen", JSON.stringify(settings)); } catch { /* privater Modus */ } }
 function save() {
   reports.touch();
