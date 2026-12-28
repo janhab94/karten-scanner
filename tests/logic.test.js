@@ -627,3 +627,7 @@ test("Feuer-Energie SVE 002: Nummer ohne lesbare Sprache genügt, widerspricht a
   const e = parse([L("Basis-Energie", .05), L("ENERGIE", .05), L("SVE 002", .96)]); assert.deepEqual([e.numbers, e.codes, e.languageCode, e.energy], [[{ number: "2", total: null }], ["SVE"], null, true]);
   assert.equal(matcher.recognize(e).matches[0].card.id, "sve-002");
 });
+test("Verlesenes Sprachkürzel: Der Name entscheidet", () => {
+  const lang = (name, foot) => matcher.recognize(parse([L("BASIS", .04), L(name, .06), L(foot, .95), L("013/198", .97)])).matches[0];
+  assert.deepEqual(["Felori", "Sprigatito"].map(n => { const m = lang(n, "SVI ES"); return [m.card.id, m.language]; }), [["sv01-013", "de"], ["sv01-013", "es"]]);
+});

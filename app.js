@@ -180,6 +180,8 @@ async function openCamera() {
   }
   const devices = await fixedLens();
   const track = stream.getVideoTracks()[0], can = track.getCapabilities?.() ?? {};
+  const range = v => Array.isArray(v) ? v.join("/") : v && typeof v === "object" ? `${v.min}–${v.max}` : String(v);
+  note("Kamera", `steuerbar: ${Object.entries(can).filter(([k]) => !/Id$|label/i.test(k)).map(([k, v]) => `${k} ${range(v)}`).join(", ") || "nichts gemeldet"}`);
   if (can.focusMode?.includes?.("continuous")) track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
   $("torch").hidden = !can.torch; lit = false; light.reset(performance.now() / 1000); showLight(); if (can.torch && settings.light === "an") setLight(true);
   if (tab !== "scan") { stream.getTracks().forEach(t => t.stop()); return; } // inzwischen zur Sammlung gewechselt
