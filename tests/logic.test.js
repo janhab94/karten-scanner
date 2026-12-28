@@ -233,8 +233,8 @@ test("Glanz: Bereich und Muster je Ausführung", () => {
 const { finishOf, wheelOf } = await import("../lib/shine.js"), { WHEEL, WHEEL_SIZE } = await import("../lib/wheel.js");
 test("Ausführung aus der Messung", () => {
   const sv = { set: { id: "sv03" }, category: "Pokémon", variants_detailed: common.variants_detailed }, m = (pattern, match = .92, sharp = .6, wheel = .05) => ({ pattern, match, sharp, wheel });
-  assert.deepEqual([4.8, 8, 2.1, 3.5].map(p => finishOf(m(p), sv)), ["reverse", "reverse", "flach", "flach"]);
-  assert.deepEqual([finishOf(null, sv), finishOf(m(7, .78), sv), finishOf(m(1.5, .9, .1), sv), finishOf(m(1.6), { ...sv, set: { id: "xy9" } }), finishOf(m(1.6), { ...sv, category: "Energie" }), finishOf(m(1.4), { ...sv, variants_detailed: elfun.variants_detailed })], ["", "", "", "", "", ""]);
+  assert.deepEqual([4.8, 8, 2.1, 3.5].map(p => finishOf(m(p), sv)), ["flach", "flach", "flach", "flach"]); // ohne Zahnrad ist es nur Licht
+  assert.deepEqual([finishOf(null, sv), finishOf(m(9.5, .78), sv), finishOf(m(1.5, .9, .1), sv), finishOf(m(1.6), { ...sv, set: { id: "xy9" } }), finishOf(m(1.6), { ...sv, category: "Energie" }), finishOf(m(1.4), { ...sv, variants_detailed: elfun.variants_detailed })], ["", "", "", "", "", ""]);
   assert.deepEqual([finishOf({ ...m(9, .64), wheel: .63 }, sv), finishOf({ ...m(9, .64), wheel: .05 }, sv), finishOf({ ...m(1.5), wheel: .22 }, sv), finishOf({ ...m(1.5), wheel: null }, sv), finishOf({ ...m(11, .77), wheel: 0 }, sv), finishOf(m(1.8), { ...sv, category: "Trainer" })], ["reverse", "", "", "", "", "flach"], "Zahnrad zählt auch bei Schatten, Lichtflecke allein nicht");
   const flat = Float32Array.from(WHEEL, (v, i) => i % 7 ? v / 50 + (i % WHEEL_SIZE[0]) / 100 : NaN); assert.equal(WHEEL.length, WHEEL_SIZE[0] * WHEEL_SIZE[1]);
   assert.ok(wheelOf(flat) > .8); assert.ok(Math.abs(wheelOf(flat.map((_, i) => Math.sin(i * 1.7)))) < .1); assert.equal(wheelOf(flat.map(() => NaN)), null);
@@ -609,9 +609,19 @@ test("Datenbank nennt pauschal nur Normal: Ausführungen vom US-Markt, gespeiche
   assert.deepEqual(look(card(["holofoil", "reverse-holofoil"])), ["Holo/generated", "Reverse Holo/generated-reverse"]); assert.deepEqual(look(card(["holofoil"])), ["Holo/generated"]);
   assert.deepEqual(look(card(null)), ["Normal/generated"]); assert.deepEqual(look(card(null, { suffix: "TAG TEAM-GX" })), ["Holo/generated"]); assert.deepEqual(look(card(null, { rarity: "Versteckt Selten" })), ["Holo/generated"]);
 });
-test("Erste echte Karten: Tenterra ist normal, Feuer-Energie im Halbdunkel", () => {
-  const f = (pattern, wheel) => finishOf({ pattern, wheel, match: .91, sharp: .45 }, { set: { id: "sv01" }, category: "Pokemon" });
-  assert.deepEqual([f(3.92, .06), f(3.88, .02), f(4.5, .06), f(11, 0), f(6.3, .61)], ["flach", "flach", "", "reverse", "reverse"]);
+test("Erste echte Karten im Halbdunkel: Muster ohne Zahnrad ist bis zum Set 151 kein Reverse", () => {
+  const f = (pattern, wheel, match = .82, id = "sv01") => finishOf({ pattern, wheel, match, sharp: .45 }, { set: { id }, category: "Pokemon" });
+  assert.deepEqual([f(3.92, .06, .91), f(5.76, -.02), f(8.36, .02, .66), f(6.24, .01, .75, "sv02"), f(6.3, .61), f(8, .2), f(11, 0)], ["flach", "flach", "flach", "flach", "reverse", "", ""]);
+  assert.deepEqual([f(11, 0, .9, "sv04"), f(6, 0, .9, "sv04"), f(2, 0, .9, "sv04")], ["reverse", "", "flach"]); // „Vergangenheit“-Reverse trägt kein Zahnrad
+});
+test("Basis-Energie ab 2023: richtige Ausgabe vorschlagen, Symbol und Nummer genügen", () => {
+  const looks = new Float32Array(matcher.looks?.count ?? 40000), types = (i, v = .85) => Float32Array.from({ length: 18 }, (_, k) => k % 9 === i ? v : .5);
+  const head = [L("Basis-Energie", .04), L("ENERGIE", .05), L("Basis--Energie", .1)], e = (foot, i, v) => ({ ...parse([...head, L(foot, .95)]), types: types(i, v), looks, frames: 1 });
+  assert.deepEqual([e("SVEm", 5).modern, e("SVEm", 5).codes, parse([L("Basis-Pokémon", .04)]).modern], [true, ["SVE"], false]);
+  const m = new Matcher(catalog); m.looks = { row: new Map(), top: () => [{ card: m.cards[0], score: 0 }] };
+  const kampf = m.recognize(e("SVEm", 5)), psycho = m.recognize(e("SVED 005", 4)), widerspruch = m.recognize(e("SVE DE 005", 5));
+  assert.deepEqual([kampf.kind, kampf.matches[0].card.id, psycho.kind, psycho.matches[0].card.id], ["ambiguous", "sve-006", "confident", "sve-005"]);
+  assert.equal(widerspruch.kind === "confident" && widerspruch.matches[0].card.id !== "sve-005", false);
 });
 test("Feuer-Energie SVE 002: Nummer ohne lesbare Sprache genügt, widerspricht aber nicht dem Symbol", () => {
   const e = parse([L("Basis-Energie", .05), L("ENERGIE", .05), L("SVE 002", .96)]); assert.deepEqual([e.numbers, e.codes, e.languageCode, e.energy], [[{ number: "2", total: null }], ["SVE"], null, true]);
