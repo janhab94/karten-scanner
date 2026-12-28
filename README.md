@@ -41,14 +41,15 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 ## Kartenständer
 
 - Einstellungen → „Ausschnitt verschieben“: Das Kamerabild lässt sich ziehen und vergrößern, bis das Fach im Rahmen liegt. Ausschnitt und Größe werden gemerkt.
-- „Automatisch ausrichten“ sucht die eingelegte Karte im ganzen Kamerabild und stellt Lage und Größe ein. Der Rahmen darf dabei über den Rand des Kamerabilds hinausragen. „Kartenständer“ wird mit eingeschaltet.
+- „Automatisch ausrichten“ liest den Namen der eingelegten Karte im ganzen Kamerabild und passt die Lage an ihrem Katalogbild an (`lib/locate.js`). Ist die Karte nicht sicher erkannt, wird nichts verstellt. Der Rahmen darf dabei über den Rand des Kamerabilds hinausragen. „Kartenständer“ wird mit eingeschaltet.
 - Im Stapel schaut oft die Nummer der Karte darunter hervor. Endet über der gelesenen Nummer schon eine Karte, wird weiter oben nach deren Nummer gesucht.
 - Nach dem Erkennen rückt `Looks.refine` die Lage am Katalogbild zurecht, damit Umriss, Bild und Ausführung nur die oberste Karte betreffen.
+- Wird eine Karte weitergeschoben, bevor sie fertig gelesen ist, wird sie nachgetragen oder zur Prüfung vorgelegt, sofern ihr Name schon lesbar war.
 - Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.
 
 ## Licht
 
-`lib/light.js` misst die hellsten 5 % im Rahmen. Unter 125 geht im Modus „Auto“ die Taschenlampe an (gute Fotos: 160 bis 235, dunkler Ständer: 109). Sie geht aus, wenn sie zu stark spiegelt oder 45 Sekunden nichts passiert. Die Werte stehen im Protokoll und sind mit echter Lampe noch nicht geprüft.
+`lib/light.js` misst die hellsten 5 % im Rahmen. Unter 110 geht im Modus „Auto“ die Taschenlampe an (gute Fotos: 160 bis 235, dunkler Ständer: 109). Sie geht aus, wenn sie zu stark spiegelt oder 45 Sekunden nichts passiert. Die Werte stehen im Protokoll und sind mit echter Lampe noch nicht geprüft.
 
 ## Sicherung auf GitHub
 

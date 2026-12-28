@@ -381,3 +381,23 @@ test("Stapel: Text der oberen Karte zählt, auch wenn die Nummer der Karte darun
   const e = parse([["BASIS", .04], ["Flattutu", .06], ["KP40", .07], ["SVIDE", .89], ["101/198", .9], ["©2023 Pokémon/Nintendo/Creatures/GAME FREAK", .91], ["PALDE", .94], ["058/193", .94]].map(([text, y]) => ({ text, y, confidence: 1 })));
   const r = matcher.recognize(e); assert.equal(r.kind, "confident"); assert.equal(r.matches[0].card.id, "sv01-101");
 });
+
+test("Kartenständer: zu schnell weitergeschobene Karte geht nicht verloren, verstellter Ausschnitt zählt nicht doppelt", () => {
+  const picture = n => ({ x: .5, y: .5, area: 1, hash: [n * 7919, n * 104729], cells: Array.from({ length: 72 }, (_, i) => Math.sin(i * n) * 1.4) });
+  const e = new ScanEngine(matcher, { stand: true, fastAccept: true }); let t = 0; const out = [];
+  const until = (card, test) => { for (let i = 0; i < 30; i++) if (e.observe(t += .07, { ...card, moving: false }) === test) return; };
+  const put = (n, c) => { until(picture(n), true); const r = e.finishedReading(parse(c.lines)); if (r) out.push(r.type + r.matches[0].card.id); const m = e.takeMissed(); if (m) out.push("nachgeholt " + m.outcome.type + m.outcome.matches[0].card.id + m.tag); };
+  put(1, glurak); until(picture(2), true); e.observe(t += .07, { ...picture(3), moving: true });
+  assert.equal(e.finishedReading(parse(bisasam.lines), "Bild"), null); put(3, glurak);
+  assert.equal(out.length, 3, out.join()); assert.match(out[2], /nachgeholt acceptedsv03\.5-001Bild|nachgeholt accepted.*Bild/);
+  e.hold(); e.observe(t += .07, { ...picture(5), moving: true }); until(picture(5), true); assert.equal(e.finishedReading(parse(glurak.lines)).type, "same");
+  until(picture(6), true); e.observe(t += .07, { ...picture(7), moving: true }); e.finishedReading(parse(glurak.lines), "Bild"); put(7, bisasam); assert.equal(out.length, 4, "verrutschte Karte wird nicht nachgeholt");
+});
+
+test("Ausrichtung: Ohne bestätigte Karte bleibt alles, wie es ist", async () => {
+  const { findByText, guesses } = await import("../lib/locate.js"), scene = { width: 1800, height: 3200, first: { x: 0, y: 1000, w: 1200, h: 1700 } };
+  const extent = { top: .05, bottom: .97, left: .05, right: .95, headLeft: .05, headRight: .9 };
+  assert.ok(Math.abs(guesses(extent, { x: 0, y: 0, w: 630, h: 880 })[0].w - 630) < 1); let probes = 0;
+  const run = (score, name) => findByText(scene, { probe: async () => (probes++, { lines: [], extent }), align: async quad => ({ quad, score, row: 1 }), rows: () => name ? [1] : [], card: () => ({ name: "Pii" }), recognize: () => null });
+  assert.equal(await run(.9, false), null); assert.equal(await run(.3, true), null); assert.equal((await run(.9, true)).name, "Pii");
+});

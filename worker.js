@@ -5,7 +5,7 @@ import { Looks } from "./lib/looks.js";
 import { CROP, EDGE, measure } from "./lib/shine.js";
 import { homography, warp } from "./lib/vision.js";
 
-let reader, looks, last = null;
+let reader, looks, last = null, scene = null;
 
 async function load(url, done) {
   const response = await fetch(url);
@@ -65,11 +65,16 @@ onmessage = async ({ data }) => {
       postMessage({ type: "crop", id: data.id, crop: c, quad: exact, thumb }, c ? [c.data.buffer] : []); return;
     }
     if (data.type === "shine") { postMessage({ type: "shine", id: data.id, result: measure(data.crop, data.reference) }); return; }
-    if (data.type === "locate") { // welche der möglichen Lagen zeigt wirklich eine Karte?
-      const image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, small = shrink(image, 450), f = small.width / image.width;
-      const tries = data.places.map(q => { const quad = q.map(p => p.map(v => v * f)), scores = looks.compare(small, quad); let row = 0; scores.forEach((v, i) => { if (v > scores[row]) row = i; }); return { quad, row, score: scores[row] }; });
-      const best = tries.sort((a, b) => b.score - a.score).slice(0, 5).map(t => looks.refine(small, t.quad, t.row)).sort((a, b) => b.score - a.score)[0];
-      postMessage({ type: "locate", id: data.id, score: best.score, quad: best.quad.map(p => p.map(v => v / f)) }); return;
+    if (data.type === "locate") { // Karte im ganzen Kamerabild suchen: erst das Bild merken …
+      scene = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
+      postMessage({ type: "locate", id: data.id }); return;
+    }
+    if (data.type === "probe") { // … dann nachsehen, ob dort wirklich eine Karte zu lesen ist
+      const lines = await (data.exact ? reader.read(scene, data.quad) : reader.readLoose(scene, data.quad)); postMessage({ type: "probe", id: data.id, lines, extent: reader.extent }); return;
+    }
+    if (data.type === "align") { // … und die Lage am Katalogbild genau einstellen
+      const small = shrink(scene, 450), f = small.width / scene.width, r = looks.refine(small, data.quad.map(p => p.map(v => v * f)), data.rows);
+      postMessage({ type: "align", id: data.id, score: r.score, row: r.row, quad: r.quad.map(p => p.map(v => v / f)) }); return;
     }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
     // Mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.

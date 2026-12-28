@@ -3,11 +3,12 @@ import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
+import { findByText } from "./lib/locate.js";
 import { brightness, Light } from "./lib/light.js";
 import { PROTECTION } from "./lib/collection.js";
 import { FINISHES, Training } from "./training.js";
 import { parse } from "./lib/text.js";
-import { ASPECT, findAnywhere, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
+import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
 const $ = id => document.getElementById(id), video = $("video");
 const languages = { de: "Deutsch", en: "Englisch", fr: "Französisch", it: "Italienisch", es: "Spanisch", "es-mx": "Spanisch", pt: "Portugiesisch", ja: "Japanisch", ko: "Koreanisch", "zh-tw": "Chinesisch", "zh-cn": "Chinesisch", nl: "Niederländisch", pl: "Polnisch", ru: "Russisch" };
@@ -355,12 +356,14 @@ async function recognize(shot, hasEdges) {
     const result = await read(shot), evidence = evidenceOf(result);
     // Auch ein leeres Fach hat Kanten. Ohne lesbaren Text und ohne ähnliche Karte ist es keine.
     if (!looksLikeCard(evidence) && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { engine.markEmpty(); return; }
-    const outcome = engine.finishedReading(evidence);
+    const outcome = engine.finishedReading(evidence, result);
+    const missed = engine.takeMissed();
+    if (missed?.tag && !training.active) conclude(missed.outcome, missed.tag, missed.tag.ms, true);
     if (outcome) { conclude(outcome, result, performance.now() - started); started = 0; }
   } catch (error) { engine.abortReading(); setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
 }
 
-function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
+function conclude(outcome, { lines, thumb, ms, loose, size }, total, late = false) {
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
   if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
     outcomeStyle = "warn"; setStatus("Kein Text lesbar. Näher ran, mehr Licht oder Zoom ändern", "warn", 4); beep("low"); return;
@@ -376,7 +379,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total) {
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit,
   });
-  if (ok) { book(items[0]); if (!settings.finish) judge(items[0]); } else takeProof(items[0].id);
+  if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0]); } else if (!late) takeProof(items[0].id);
   save(); render();
   setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   beep(ok ? (outcome.repeats ? "double" : "high") : "low");
@@ -530,7 +533,7 @@ function choose(item) {
 
 function report() {
   const n = v => items.filter(v).length;
-  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, verschoben ${Math.round(settings.shiftX * 100)}|${Math.round(settings.shiftY * 100)} %, Kartenständer ${settings.stand ? "an" : "aus"}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Objektive: ${lensNote || "–"}`,
+  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, verschoben ${Math.round(settings.shiftX * 100)}|${Math.round(settings.shiftY * 100)} %, Kartenständer ${settings.stand ? "an" : "aus"}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Sammlung: ${collection?.collection.count ?? 0} Karten, Sicherung ${collection?.cloud.state ?? "aus"}, geöffnet ${navigator.standalone ? "vom Startbildschirm" : "im Browser"}`, `Objektive: ${lensNote || "–"}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
     `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
@@ -569,23 +572,25 @@ $("aimAuto").onclick = async () => {
   if (!view) return;
   $("aimAuto").disabled = true; setStatus("Karte wird gesucht …", "", 1e6); await new Promise(r => setTimeout(r, 60));
   try {
-    if (settings.light === "auto" && !lit && !$("torch").hidden && lastBright < 125 && await setLight(true)) { light.on = true; await new Promise(r => setTimeout(r, 1000)); }
-    const whole = { x: 0, y: 0, w: view.vw, h: view.vh }, f = 300 / view.vw, places = findAnywhere(grab(smallContext, 300, whole)).map(c => c.quad.map(p => p.map(v => v / f)));
-    if (!places.length) throw new Error();
-    const image = grab(largeContext, Math.min(1500, view.vw), whole), g = image.width / view.vw;
-    const { quad, score } = await ask({ type: "locate", buffer: image.data.buffer, width: image.width, height: image.height, places: places.map(q => q.map(p => p.map(v => v * g))) }, [image.data.buffer]);
-    if (score < 0.75) throw new Error();
-    const q = quad.map(p => p.map(v => v / g)), w = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2, base = view.k / settings.zoom;
-    settings.zoom = Math.min(5, Math.max(1, Math.round(view.guide.w * 0.92 / w / base * 10) / 10)); $("aimZoom").value = settings.zoom; layout();
+    if (settings.light === "auto" && !lit && !$("torch").hidden && lastBright < 110 && await setLight(true)) { light.on = true; await new Promise(r => setTimeout(r, 1000)); }
+    const image = grab(largeContext, Math.min(1800, view.vw), { x: 0, y: 0, w: view.vw, h: view.vh }), g = image.width / view.vw, { width, height } = image, { region } = view;
+    await ask({ type: "locate", buffer: image.data.buffer, width, height }, [image.data.buffer]);
+    const card = await findByText({ width, height, first: { x: region.x * g, y: region.y * g, w: region.w * g, h: region.h * g } }, {
+      probe: (quad, exact) => ask({ type: "probe", quad, exact }), align: (quad, rows) => ask({ type: "align", quad, rows }), rows: lines => matcher.rowsByName(parse(lines)),
+      card: row => matcher.looks.cardAt(row), recognize: lines => { const r = matcher.recognize(parse(lines)); return r.kind === "confident" ? r.matches[0].card : null; },
+    });
+    if (!card) throw new Error();
+    const q = card.quad.map(p => p.map(v => v / g)), w = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2, base = view.k / settings.zoom;
+    settings.zoom = Math.min(5, Math.max(1, Math.round(view.guide.w * 0.86 / w / base * 10) / 10)); $("aimZoom").value = settings.zoom; layout();
     moveTo(q.reduce((s, p) => s + p[0], 0) / 4 - view.vw / 2, q.reduce((s, p) => s + p[1], 0) / 4 - view.vh / 2); saveSettings();
     settings.stand = engine.options.stand = true; saveSettings(); // Wer ein Fach einrichtet, scannt im Ständer. Ohne das zählen zwei gleiche Karten nacheinander nur einmal.
-    if ($("status").className !== "warn") setStatus("Ausgerichtet, Kartenständer ist an. Tippe auf „Fertig“", "good", 1e6);
-  } catch { setStatus("Keine Karte gefunden. Mehr Licht, oder ziehe das Bild mit dem Finger", "warn", 1e6); }
+    if ($("status").className !== "warn") setStatus(`${card.name} erkannt und ausgerichtet. Tippe auf „Fertig“`, "good", 1e6);
+  } catch { setStatus("Keine Karte sicher erkannt, nichts verstellt. Ziehe das Bild mit dem Finger", "warn", 1e6); }
   $("aimAuto").disabled = false;
 };
 $("aimZoom").oninput = () => { settings.zoom = +$("aimZoom").value; saveSettings(); layout(); };
 $("aimReset").onclick = () => { settings.shiftX = settings.shiftY = 0; saveSettings(); layout(); };
-$("aimDone").onclick = () => { $("aim").hidden = true; document.body.classList.remove("aiming"); saveSettings(); layout(); lastCells = null; setStatus("Gespeichert", "good", 2); };
+$("aimDone").onclick = () => { $("aim").hidden = true; document.body.classList.remove("aiming"); saveSettings(); layout(); engine?.hold(); lastCells = null; setStatus("Gespeichert", "good", 2); };
 $("stage").addEventListener("pointerdown", e => {
   if ($("aim").hidden || !view || e.target.closest("button, input")) return;
   const [midX, midY] = middle(), { k } = view;
@@ -604,7 +609,7 @@ for (const [id, name] of [["sleeveFrom", "sleeve"], ["topFrom", "toploader"]]) $
   $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; saveSettings(); render();
 };
 $("stand").onchange = () => { settings.stand = $("stand").checked; if (engine) engine.options.stand = settings.stand; saveSettings(); };
-$("zoom").oninput = () => { settings.zoom = +$("zoom").value; showZoom(); saveSettings(); layout(); };
+$("zoom").oninput = () => { settings.zoom = +$("zoom").value; showZoom(); saveSettings(); layout(); engine?.hold(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
 $("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
@@ -627,7 +632,7 @@ $("torch").onclick = async () => {
 function watchLight(small, guide, card, moving) {
   const value = brightness(small, guide); lastBright = value.top;
   if (settings.light !== "auto" || $("torch").hidden || training.active) return;
-  const change = light.update(performance.now() / 1000, value, settings.stand || Boolean(card) && ["settling", "reading", "waiting"].includes(engine.phase), moving);
+  const change = light.update(performance.now() / 1000, value, Boolean(card) && ["settling", "reading", "waiting"].includes(engine.phase) || settings.stand && value.top < 70, moving);
   if (!change) return;
   setLight(light.on).then(ok => { if (!ok) { settings.light = "aus"; showLight(); } });
   if (change === "an") setStatus("Zu dunkel, Licht geht an", "", 1.5); else if (change === "spiegelt") setStatus("Das Licht spiegelt und geht aus. Mehr Licht im Raum hilft", "warn", 4);

@@ -377,10 +377,10 @@ export class CollectionView {
 
   cloudText() {
     const c = this.cloud, when = c.at ? new Date(c.at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null, last = when ? ` Zuletzt gesichert: ${when}.` : "";
-    return { aus: "Noch nicht verbunden.", bereit: `Verbunden.${last}`, wartet: `Neue Änderungen werden gleich gesichert.${last}`, laeuft: "Wird gesichert …", gut: this.collection.count ? `Alles gesichert: ${this.collection.count === 1 ? "1 Karte" : `${this.collection.count.toLocaleString("de-DE")} Karten`}, ${when}.` : "Verbunden, aber die Sammlung auf diesem Gerät ist leer. Es gibt noch nichts zu sichern.", offline: `${c.error}${last}`, fehler: `${c.error}${last}`, streit: "Auf GitHub liegt ein anderer Stand. Bitte entscheide, welcher gilt." }[c.state];
+    return { aus: this.collection.count ? `Nicht verbunden. ${this.collection.count === 1 ? "1 Karte ist" : `${this.collection.count.toLocaleString("de-DE")} Karten sind`} nur auf diesem Gerät gespeichert.` : "Noch nicht verbunden.", bereit: `Verbunden.${last}`, wartet: `Neue Änderungen werden gleich gesichert.${last}`, laeuft: "Wird gesichert …", gut: this.collection.count ? `Alles gesichert: ${this.collection.count === 1 ? "1 Karte" : `${this.collection.count.toLocaleString("de-DE")} Karten`}, ${when}.` : "Verbunden, aber die Sammlung auf diesem Gerät ist leer. Es gibt noch nichts zu sichern.", offline: `${c.error}${last}`, fehler: `${c.error}${last}`, streit: "Auf GitHub liegt ein anderer Stand. Bitte entscheide, welcher gilt." }[c.state];
   }
   renderCloud() {
-    const bad = ["fehler", "streit"].includes(this.cloud.state), text = this.cloudText();
+    const bad = ["fehler", "streit"].includes(this.cloud.state) || !this.cloud.connected && this.collection.count > 0, text = this.cloudText();
     $("cloudButton").replaceChildren(element("strong", { textContent: this.cloud.connected ? "Sicherung auf GitHub" : "Auf GitHub sichern" }), element("small", { textContent: text })); $("cloudButton").classList.toggle("bad", bad);
     if (!$("cloud").open) return;
     const status = $("cloudStatus"); if (!status || this.cloudShown !== `${this.cloud.connected}${Boolean(this.cloud.conflict)}`) return this.drawCloud();
