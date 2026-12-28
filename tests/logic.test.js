@@ -168,7 +168,7 @@ test("spätes Ergebnis der vorigen Karte wird verworfen", () => {
 });
 
 // MARK: Sammlung
-const { Collection, addDay, facts, priceOf, protection, settledVariant, valueOf, variants } = await import("../lib/collection.js");
+const { Collection, addDay, facts, moveOf, worthByDay, priceOf, protection, settledVariant, valueOf, variants } = await import("../lib/collection.js");
 const M = (idProduct, trend, holo = 0) => ({ cardmarket: { updated: "2026-12-26T14:33:54.121Z", idProduct, trend, "trend-holo": holo, low: .02 } });
 const common = { variants_detailed: [{ type: "Normal", variantId: "n", pricing: M(1, .04, .11) }, { type: "Reverse", variantId: "r", pricing: M(1, .04, .11) }] };
 const elfun = { variants_detailed: [{ type: "Reverse", variantId: "r", pricing: M(1, .06, .07) }, { type: "Holo", variantId: "h", pricing: M(1, .06, .07) }, { type: "Reverse", foil: "Pokéball", variantId: "p", pricing: M(2, .68, .31) }] };
@@ -423,4 +423,21 @@ test("Lampe spiegelt auf dem Namen", () => { // Protokoll 5.7, Scan 3 und 12
   assert.ok(r.matches[0].nameSimilarity < 0.9); // eine Aufnahme allein genügt nicht
   assert.notEqual(run([card("Amor", "138/165"), card("Amor", "138/165")])[0].kind, "confident"); // Nummer verlesen
   assert.notEqual(run([card("Am", "139/165"), card("Am", "139/165")])[0].kind, "confident"); // zu kurz
+});
+
+test("Preisbewegung nur bei echten Beträgen", () => {
+  const card = (trend, avg7, avg30) => ({ variants_detailed: [{ type: "Holo", variantId: "h" }], pricing: { cardmarket: { idProduct: 1, updated: "2026-12-28", trend, avg7, avg30 } } }), way = (...p) => moveOf(card(...p), { variant: "h" })?.way;
+  assert.equal(way(23.01, 26.1, 11.55), 1);
+  assert.equal(way(8, 8, 12), -1);
+  assert.equal(way(.04, .11, .03), 0); // Cent-Karte
+  assert.equal(way(318.4, 280.36, 300), 0); // unter 15 %
+  assert.equal(way(9, 13, 10), 0); // Preistrend widerspricht
+  assert.equal(way(5, null, 3), undefined);
+  assert.equal(moveOf(card(20, 20, 10), { variant: null }), null);
+});
+test("Wertverlauf der Sammlung", () => {
+  const info = { variants_detailed: [{ type: "Normal", variantId: "n" }, { type: "Reverse", variantId: "r" }] }, days = { a: { "2026-12-01": { n: 1, r: 3 }, "2026-12-03": { n: 2, r: 3 } }, b: { "2026-12-02": { n: 5 } }, c: {} };
+  assert.deepEqual(worthByDay([{ card: "a", variant: "n", count: 2 }, { card: "b", variant: "n", count: 1 }, { card: "c", variant: null, count: 1 }], () => info, id => days[id]), [["2026-12-01", 7], ["2026-12-02", 7], ["2026-12-03", 9]]);
+  assert.deepEqual(worthByDay([{ card: "a", variant: null, count: 1 }], () => info, id => days[id]), [["2026-12-01", 1], ["2026-12-03", 2]]);
+  assert.deepEqual(worthByDay([], () => info, () => null), []);
 });

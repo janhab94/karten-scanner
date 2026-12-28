@@ -2,16 +2,17 @@
 import { homography, warp } from "./lib/vision.js";
 
 export const FINISHES = { normal: "Normal", holo: "Holo", reverse: "Reverse Holo" };
-const W = 480, H = 672, TOP = 40, LIMIT = 20, AROUND = [-0.1, -0.1, 1.1, 1.1]; // etwas Rand, falls statt der Karte die Hülle erkannt wurde
+const W = 480, H = 672, TOP = 40, LIMIT = 60, PACK = 20, AROUND = [-0.1, -0.1, 1.1, 1.1]; // etwas Rand, falls statt der Karte die Hülle erkannt wurde
 const pause = ms => new Promise(r => setTimeout(r, ms));
 const canvas = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 
 export class Training {
-  active = null; shots = [];
+  /** shots: noch nicht geteilt, last: zuletzt geteiltes Paket, sent: Anzahl je Ausführung */
+  active = null; shots = []; last = []; sent = {};
   start(finish) { this.active = { finish }; }
   stop() { this.active = null; }
   get isFull() { return this.shots.length >= LIMIT; }
-  counts() { const n = {}; for (const s of this.shots) n[s.finish] = (n[s.finish] ?? 0) + 1; return n; }
+  counts() { const n = { ...this.sent }; for (const s of this.shots) n[s.finish] = (n[s.finish] ?? 0) + 1; return n; }
 
   /** Vier Bilder der Karte, eins davon zusätzlich groß. Ohne Licht: Der Lichtfleck der Lampe sieht auch auf normalen Karten wie Glanz aus.
    *  @param look liefert { image, quad } der aktuellen Kameraaufnahme @param sure Karte sicher erkannt? @param note kurze Angabe zu Kamera und Fassung */
@@ -35,5 +36,8 @@ export class Training {
   }
   #put(x, { image, quad }, left, top, w, h) { x.putImageData(new ImageData(warp(image, homography(quad), AROUND, w, h).data, w, h), left, top); }
 
-  files() { return this.shots.map((s, i) => new File([s.blob], `anlernen-${String(i + 1).padStart(2, "0")}-${s.finish}.jpg`, { type: "image/jpeg" })); }
+  /** Höchstens 20 Bilder auf einmal, mehr nimmt kaum eine App an. */
+  get pack() { return this.shots.slice(0, PACK); }
+  files(shots = this.pack) { return shots.map((s, i) => new File([s.blob], `anlernen-${String(i + 1).padStart(2, "0")}-${s.finish}-${s.id}.jpg`, { type: "image/jpeg" })); }
+  done(pack) { for (const s of pack) this.sent[s.finish] = (this.sent[s.finish] ?? 0) + 1; this.shots = this.shots.filter(s => !pack.includes(s)); this.last = pack; }
 }

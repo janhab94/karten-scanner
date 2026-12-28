@@ -410,10 +410,10 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total, late = fals
 // MARK: Anlernen
 
 const training = new Training();
-/** Aktuelle Aufnahme der Karte. Sind die Kanten nicht klar, zählt der eingezeichnete Rahmen mit etwas Rand: lieber ein loser Ausschnitt als gar keiner. */
-function lookAtCard() {
+/** Aktuelle Aufnahme der Karte. Im Kartenständer oder ohne klare Kante gilt `placed`, die am Katalogbild bestimmte Lage. Fehlt sie, zählt der eingezeichnete Rahmen mit etwas Rand: lieber ein loser Ausschnitt als gar keiner. */
+function lookAtCard(placed = null) {
   const guide = guideIn(SMALL), found = findCard(grab(smallContext, SMALL), guide), m = guide.w * 0.04;
-  const quad = found?.support >= 0.85 ? found.quad : corners({ x: guide.x - m, y: guide.y - m, w: guide.w + 2 * m, h: guide.h + 2 * m });
+  const quad = placed && (settings.stand || !(found?.support >= 0.85)) ? placed : found?.support >= 0.85 ? found.quad : corners({ x: guide.x - m, y: guide.y - m, w: guide.w + 2 * m, h: guide.h + 2 * m });
   const width = Math.round(Math.min(1500, view.region.w)), f = width / SMALL;
   return { image: grab(largeContext, width), quad: quad.map(p => p.map(v => v * f)) };
 }
@@ -421,8 +421,12 @@ async function learn(card, sure) {
   if (isManual) return;
   if (training.isFull) { setStatus("Genug Karten. Tippe oben und teile die Bilder", "good", 5); return; }
   isManual = true; outcomeStyle = "good"; setStatus("Karte liegen lassen …", "", 10);
-  let ok = false;
-  try { ok = await training.capture(card?.id ?? "unbekannt", lookAtCard, sure, `Licht ${lit ? "an" : "aus"} | ${APP_VERSION.number} | ${stream.getVideoTracks()[0].label} | Zoom ${settings.zoom}`); } catch { /* wird unten gemeldet */ }
+  let ok = false, placed = null;
+  try { // Lage am Katalogbild bestimmen: Im Stapel ist der Kartenrand kaum zu sehen.
+    const { cut, scale } = lastShot ?? {}, { quad, place, fit } = sure ? await ask({ type: "crop", row: matcher.looks.row.get(card.id) ?? null }) : {}, at = quad ?? (fit?.[1] >= 0.75 ? place : null), px = SMALL / view.region.w;
+    if (at && cut) placed = at.map(([x, y]) => [(cut.x + x / scale - view.region.x) * px, (cut.y + y / scale - view.region.y) * px]);
+  } catch { /* dann mit Kante oder Rahmen */ }
+  try { ok = await training.capture(card?.id ?? "unbekannt", () => lookAtCard(placed), sure, `Licht ${lit ? "an" : "aus"} | ${APP_VERSION.number} | ${stream.getVideoTracks()[0].label} | Zoom ${settings.zoom}`); } catch { /* wird unten gemeldet */ }
   isManual = false;
   if (ok) { beep("high"); setStatus(`${sure ? card.name : "Karte"} gespeichert. Nächste Karte`, "good", 3); } else { beep("low"); setStatus("Bild ließ sich nicht speichern. Karte neu hinlegen", "warn", 4); }
   showTraining();
@@ -432,24 +436,29 @@ function showTraining() {
   $("training").hidden = !a;
   if (a) $("training").textContent = `Anlernen: ${FINISHES[a.finish]} · ${training.counts()[a.finish] ?? 0}`;
 }
-$("train").onclick = $("training").onclick = () => {
+function fillTraining() {
   const n = training.counts();
-  $("trainCount").textContent = `Bisher gesammelt: ${Object.entries(FINISHES).map(([k, t]) => `${n[k] ?? 0} ${t}`).join(", ")}. Die Bilder gehen beim Neuladen der Seite verloren.`;
-  $("trainShare").hidden = !training.shots.length; $("trainShare").textContent = `${training.shots.length} Bilder teilen`;
-  $("trainDialog").returnValue = ""; $("trainDialog").showModal();
-};
+  $("trainCount").textContent = `Bisher gesammelt: ${Object.entries(FINISHES).map(([k, t]) => `${n[k] ?? 0} ${t}`).join(", ")}. Noch nicht geteilt: ${training.shots.length}. Bilder gehen beim Neuladen der Seite verloren.`;
+  $("trainShare").hidden = !training.shots.length; const pack = training.pack.length; $("trainShare").textContent = pack < training.shots.length ? `Die ersten ${pack} von ${training.shots.length} Bildern teilen` : `${pack} ${pack === 1 ? "Bild" : "Bilder"} teilen`;
+  $("trainAgain").hidden = !training.last.length;
+}
+$("train").onclick = $("training").onclick = () => { fillTraining(); $("trainDialog").returnValue = ""; $("trainDialog").showModal(); };
 $("trainDialog").onclose = () => {
   const v = $("trainDialog").returnValue;
   if (v === "start") { training.start($("trainFinish").value); goTo("scan"); setLight(false); } else if (v === "stop") training.stop();
   showTraining();
 };
-$("trainShare").onclick = async () => {
+async function shareTraining(pack, again) {
   try {
-    const trainFiles = training.files();
+    const trainFiles = training.files(pack);
     if (navigator.canShare?.({ files: trainFiles })) await navigator.share({ files: trainFiles });
     else for (const f of trainFiles) { const url = URL.createObjectURL(f); element("a", { href: url, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(url), 10000); await new Promise(r => setTimeout(r, 200)); }
+    if (!again) training.done(pack);
+    fillTraining();
   } catch (error) { if (error.name !== "AbortError") $("trainCount").textContent = `Teilen nicht möglich: ${error.message}`; }
-};
+}
+$("trainShare").onclick = () => shareTraining(training.pack, false);
+$("trainAgain").onclick = () => shareTraining(training.last, true);
 
 /** Hält die Sammlung passend zur Scan-Liste: genau ein Exemplar je Scan, auch nach einer Korrektur. */
 function book(item) {

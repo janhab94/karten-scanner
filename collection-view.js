@@ -1,7 +1,7 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
 import { Cloud } from "./lib/cloud.js";
-import { Collection, CONDITIONS, facts, priceOf, PROTECTION, protection, rarityOf, settledVariant, valueOf, variants } from "./lib/collection.js";
+import { Collection, CONDITIONS, facts, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, settledVariant, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describeShine, shineOf } from "./lib/foil.js";
 import { finishOf } from "./lib/shine.js";
@@ -10,6 +10,7 @@ import { key } from "./lib/text.js";
 const $ = id => document.getElementById(id);
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c != null)); return e; };
 const euro = v => v == null ? "–" : v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+const percent = v => `${v < 0 ? "−" : "+"}${Math.abs(v).toLocaleString("de-DE", { maximumFractionDigits: 0 })}\u00a0%`;
 const day = iso => iso ? iso.slice(0, 10).split("-").reverse().join(".") : "";
 const STORE = "sammlung";
 const problems = {
@@ -54,6 +55,7 @@ export class CollectionView {
     try { const raw = localStorage.getItem(STORE); if (raw) this.collection = new Collection(Collection.parse(JSON.parse(raw)).slice()); } catch { this.readable = false; }
     this.ready = this.cards.restore().then(() => { for (const id of new Set(this.collection.entries.map(e => e.card))) if (this.cards.info(id)) this.collection.settle(id, this.cards.info(id)); });
     for (const b of document.querySelectorAll("#filters button")) b.onclick = () => { this.filter = b.dataset.filter; this.limit = 120; this.render(); };
+    $("worth").ontoggle = () => { if ($("worth").open) this.renderWorth(); };
     $("find").oninput = $("sort").onchange = $("bySet").onchange = () => { this.limit = 120; this.render(); };
     $("more").onclick = () => { this.limit += 240; this.render(); };
     $("shiny").onclick = () => {
@@ -152,7 +154,7 @@ export class CollectionView {
   card(id) { return this.matcher.byID.get(id) ?? { id, name: id, local: "", set: { name: "", official: 0, id: "" }, names: {} }; }
   row(entry) {
     const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry);
-    return { entry, card, info, price, guard: protection(price, this.limits()), options: variants(info), open: !entry.variant && variants(info).length > 1 };
+    return { entry, card, info, price, move: moveOf(info, entry), guard: protection(price, this.limits()), options: variants(info), open: !entry.variant && variants(info).length > 1 };
   }
   /** Bild mit nachgestelltem Glanz der Ausführung. */
   shiny(entry, info, variant, large = false) {
@@ -185,8 +187,9 @@ export class CollectionView {
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${all.filter(r => r.card.set.id === s.id).reduce((n, r) => n + r.entry.count, 0)})`, s.id, false, s.id === set)));
     const copies = new Map(); for (const e of this.collection.entries) copies.set(e.card, (copies.get(e.card) ?? 0) + e.count);
-    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(r.entry.card) > 1 : f === "offen" ? r.open : r.guard === f), names = { alle: "Alle", doppelt: "Doppelte", offen: "Ausführung offen", toploader: "Toploader", huelle: "Hülle" };
-    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${all.filter(r => fits(r, f)).reduce((n, r) => n + r.entry.count, 0)}`; }
+    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(r.entry.card) > 1 : f === "offen" ? r.open : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", toploader: "Toploader", huelle: "Hülle" };
+    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.filter(r => fits(r, f)).reduce((n, r) => n + r.entry.count, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt"].includes(f); }
+    $("worth").hidden = !all.length; if ($("worth").open) this.renderWorth();
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && (!needle || [...Object.values(r.card.names), r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => key(t).includes(needle))));
     const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => a.card.name.localeCompare(b.card.name, "de"), nummer: (a, b) => a.card.set.name.localeCompare(b.card.set.name, "de") || a.card.local.localeCompare(b.card.local, "de", { numeric: true }) }[$("sort").value];
@@ -199,11 +202,11 @@ export class CollectionView {
     // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
     $("cards").replaceChildren(...rows.slice(0, this.limit).map(r => {
-      const variant = this.variantName(r), price = `${r.price.value != null && !r.price.exact ? "ab " : ""}${r.price.value == null ? "kein Preis" : euro(r.price.value)}`, picked = this.picking?.has(r.entry.id) ?? null, state = [picked, r.entry.count, variant, price, r.info?.image, r.card.name].join("|");
+      const variant = this.variantName(r), price = `${r.price.value != null && !r.price.exact ? "ab " : ""}${r.price.value == null ? "kein Preis" : euro(r.price.value)}`, picked = this.picking?.has(r.entry.id) ?? null, state = [picked, r.entry.count, variant, price, r.move?.way && r.move.percent, r.info?.image, r.card.name].join("|");
       const before = old.get(r.entry.id);
       if (before?.dataset.state === state) return before;
       const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } this.picking.has(r.entry.id) ? this.picking.delete(r.entry.id) : this.picking.add(r.entry.id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), r.entry.count > 1 ? element("span", { className: "times", textContent: `×${r.entry.count}` }) : null,
-        element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), variant ? element("small", { className: r.open ? "open" : "", textContent: variant }) : null));
+        element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, variant ? element("small", { className: r.open ? "open" : "", textContent: variant }) : null));
       li.dataset.id = r.entry.id; li.dataset.state = state;
       return li;
     }));
@@ -355,6 +358,7 @@ export class CollectionView {
     if (price?.trend != null) parts.push(element("p", { className: "worth", textContent: euro(price.trend) }), element("p", { className: "sub", textContent: `Preistrend Cardmarket, Stand ${day(price.updated)}${entry.count > 1 ? ` · ${entry.count} Stück: ${euro(price.trend * entry.count)}` : ""}` }));
     else if (r.price.value != null) parts.push(element("p", { className: "worth", textContent: r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value) }), element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." }));
     else parts.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
+    if (r.move?.way) parts.push(element("p", { className: `move-note ${r.move.way > 0 ? "up" : "down"}`, textContent: `${r.move.way > 0 ? "▲ Gestiegen" : "▼ Gefallen"}: 7 Tage ${euro(r.move.to)}, 30 Tage ${euro(r.move.from)} (${percent(r.move.percent)})` }));
     if (r.guard) parts.push(element("p", { className: `guard ${r.guard === "toploader" ? "strong" : ""}`, textContent: `Schutz: ${PROTECTION[r.guard]}${r.open ? ". Vorsichtshalber nach dem höchsten möglichen Preis" : ""}` }));
 
     // Mein Exemplar
@@ -381,7 +385,7 @@ export class CollectionView {
       const rows = [["Günstigstes Angebot", price.low], ["Durchschnitt 1 Tag", price.avg1], ["Durchschnitt 7 Tage", price.avg7], ["Durchschnitt 30 Tage", price.avg30]].filter(([, v]) => v != null).map(([k, v]) => line(k, euro(v)));
       if (price.us != null) rows.push(line("US-Markt (TCGplayer)", price.us.toLocaleString("de-DE", { style: "currency", currency: "USD" })));
       if (price.product) rows.push(line("Cardmarket-Produktnummer", String(price.product)));
-      parts.push(element("h3", { textContent: "Preise" }), element("dl", {}, ...rows), element("h3", { textContent: "Wertverlauf" }), this.chart(entry));
+      parts.push(element("h3", { textContent: "Preise" }), element("dl", {}, ...rows), element("h3", { textContent: "Wertverlauf" }), this.chart(Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1), "Preis"));
     }
     const list = facts(info, set);
     if (list.length) parts.push(element("h3", { textContent: "Karteninfos" }), element("dl", {}, ...list.map(([k, v]) => line(k, v))));
@@ -397,13 +401,19 @@ export class CollectionView {
     body.dataset.image = image; body.replaceChildren(...parts);
   }
 
+  /** Wert der ganzen Sammlung über die gespeicherten Tage */
+  renderWorth() {
+    const days = worthByDay(this.collection.entries, id => this.cards.info(id), id => this.cards.known.get(id)?.history), step = days.length > 1 ? days.at(-1)[1] - days[0][1] : 0;
+    $("worthBody").replaceChildren(this.chart(days, "Wert"), ...(days.length > 1 ? [element("p", { textContent: `${step < 0 ? "−" : "+"}${euro(Math.abs(step))} seit ${day(days[0][0])}. Gerechnet mit den Karten, die du heute hast.` })] : []),
+      element("p", { textContent: `Eine Karte gilt als gestiegen oder gefallen, wenn der Durchschnitt der letzten 7 Tage mindestens ${MOVE.percent}\u00a0% und ${euro(MOVE.amount)} vom 30-Tage-Durchschnitt abweicht. Karten unter ${euro(MOVE.price)} zählen nicht, ihre Preise schwanken zu stark.` }));
+  }
+
   /** Nur echte, an verschiedenen Tagen gespeicherte Werte. */
-  chart(entry) {
-    const days = Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1);
+  chart(days, name) {
     if (days.length < 2) return element("p", { className: "sub", textContent: "Ab dem zweiten Tag siehst du hier eine Kurve. Jeder Tag, an dem du die Sammlung öffnest, wird gespeichert." });
     const W = 340, H = 120, t = days.map(d => Date.parse(d[0])), v = days.map(d => d[1]), low = Math.min(...v), high = Math.max(...v), x = i => 6 + (t[i] - t[0]) / (t.at(-1) - t[0]) * (W - 12), y = i => high === low ? H / 2 : H - 10 - (v[i] - low) / (high - low) * (H - 20);
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), add = (tag, attributes) => { const e = document.createElementNS(svg.namespaceURI, tag); for (const [k, a] of Object.entries(attributes)) e.setAttribute(k, a); svg.append(e); };
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `Preis von ${euro(v[0])} am ${day(days[0][0])} bis ${euro(v.at(-1))} am ${day(days.at(-1)[0])}`);
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${name} von ${euro(v[0])} am ${day(days[0][0])} bis ${euro(v.at(-1))} am ${day(days.at(-1)[0])}`);
     add("polyline", { points: v.map((_, i) => `${x(i)},${y(i)}`).join(" ") }); v.forEach((_, i) => add("circle", { cx: x(i), cy: y(i), r: 3 }));
     return element("figure", {}, svg, element("figcaption", {}, element("span", { textContent: `${day(days[0][0])}: ${euro(v[0])}` }), element("span", { textContent: `${day(days.at(-1)[0])}: ${euro(v.at(-1))}` })));
   }

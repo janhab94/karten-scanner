@@ -60,11 +60,12 @@
   <header><h1>Sammlung</h1><button id="cloudChip" type="button"></button></header>
   <dl id="totals"><div><dt>Karten gesamt</dt><dd id="amount"></dd></div><div><dt>Gesamtwert</dt><dd id="total"></dd></div></dl>
   <p id="summary"></p>
+  <details id="worth" hidden><summary>Wertverlauf der Sammlung</summary><div id="worthBody"></div></details>
   <button id="adopt" class="main" hidden></button>
   <div id="notes" hidden></div>
   <div id="collectionTools" hidden>
     <input id="find" type="search" placeholder="Name, Nummer oder Set suchen" aria-label="Sammlung durchsuchen" autocomplete="off">
-    <div id="filters"><button type="button" data-filter="alle">Alle</button><button type="button" data-filter="doppelt">Doppelte</button><button type="button" data-filter="offen">Ausführung offen</button><button type="button" data-filter="toploader">Toploader</button><button type="button" data-filter="huelle">Hülle</button></div>
+    <div id="filters"><button type="button" data-filter="alle">Alle</button><button type="button" data-filter="steigt" hidden>▲ Gestiegen</button><button type="button" data-filter="faellt" hidden>▼ Gefallen</button><button type="button" data-filter="doppelt">Doppelte</button><button type="button" data-filter="offen">Ausführung offen</button><button type="button" data-filter="toploader">Toploader</button><button type="button" data-filter="huelle">Hülle</button></div>
   </div>
   <div id="selects" hidden><select id="bySet" aria-label="Set"></select><select id="sort" aria-label="Sortierung"><option value="neu">Neueste</option><option value="wert">Wert</option><option value="name">Name</option><option value="nummer">Set, Nummer</option></select><button id="choose" type="button">Auswählen</button></div>
   <button id="shiny" type="button" hidden>Alle offenen sind Holo oder Reverse Holo</button>
@@ -148,6 +149,7 @@
     <p id="trainCount" class="hint"></p>
     <button class="main" value="start">Stapel starten</button>
     <button type="button" id="trainShare" hidden>Bilder teilen</button>
+    <button type="button" id="trainAgain" hidden>Letzte Bilder noch einmal teilen</button>
     <button value="stop">Anlernen beenden</button>
   </form>
 </dialog>

@@ -30,7 +30,9 @@ Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/col
 
 - Kartendaten und Cardmarket-Preise kommen von [TCGdex](https://tcgdex.dev) und werden höchstens alle 12 Stunden neu geladen. Es werden nur Karten-IDs angefragt, die Sammlung selbst wird nicht mitgeschickt.
 - Normal und Reverse Holo teilen sich bei Cardmarket oft ein Produkt; der Reverse-Preis steht dann in den Feldern mit `-holo`. Fehlt ein Preis, bleibt er leer.
-- Der Wertverlauf besteht nur aus Tagesständen, die auf dem Gerät gespeichert wurden.
+- Der Wertverlauf besteht nur aus Tagesständen, die auf dem Gerät gespeichert wurden. Der Verlauf der Sammlung rechnet mit den heutigen Karten; vor ihrem ersten gespeicherten Preis zählt dieser.
+- „Gestiegen“ und „Gefallen“ (`moveOf`): 7-Tage-Durchschnitt von Cardmarket gegenüber 30 Tagen, mindestens 15 % und 0,50 €, ab 1 € je Karte, und der Preistrend zeigt in dieselbe Richtung. Bei offener Ausführung gibt es keinen Hinweis.
+- „Glanz anlernen“ sammelt Vergleichsbilder nur im Arbeitsspeicher und teilt sie in Paketen zu höchstens 20.
 - Ob eine Karte Reverse Holo ist, misst `lib/shine.js` am aufgedruckten Muster im Textfeld (Vergleich mit dem Originalbild, dafür ist Internet nötig). Kein Muster zählt nur bei Pokémon ab Karmesin & Purpur als Beleg für Normal oder Holo. Ball- und Kosmos-Muster werden nicht unterschieden.
 - Die Ausführung wird nur eingetragen, wenn danach oder nach den Angaben des Nutzers genau eine übrig bleibt. Sonst ist sie „offen“ und zählt mit dem niedrigsten möglichen Preis.
 

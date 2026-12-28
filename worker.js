@@ -63,7 +63,7 @@ onmessage = async ({ data }) => {
         if (r.score >= 0.75 && r.score > r.before + 0.02) { exact = last.quad = r.quad.map(p => p.map(v => v / f)); thumb = warp(last.image, homography(exact), [0, 0, 1, 1], 189, 264).data.buffer; }
       }
       const c = last && warp(last.image, homography(last.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
-      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, thumb, fit }, c ? [c.data.buffer] : []); return;
+      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, place: last?.quad ?? null, thumb, fit }, c ? [c.data.buffer] : []); return;
     }
     if (data.type === "shine") { postMessage({ type: "shine", id: data.id, result: measure(data.crop, data.reference) }); return; }
     if (data.type === "locate") { // Karte im ganzen Kamerabild suchen: erst das Bild merken …
