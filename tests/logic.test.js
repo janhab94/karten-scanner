@@ -401,3 +401,11 @@ test("Ausrichtung: Ohne bestätigte Karte bleibt alles, wie es ist", async () =>
   const run = (score, name) => findByText(scene, { probe: async () => (probes++, { lines: [], extent }), align: async quad => ({ quad, score, row: 1 }), rows: () => name ? [1] : [], card: () => ({ name: "Pii" }), recognize: () => null });
   assert.equal(await run(.9, false), null); assert.equal(await run(.3, true), null); assert.equal((await run(.9, true)).name, "Pii");
 });
+
+test("Testmodus: Verlauf mit Zeit und Zusammenfassung", async () => {
+  const { summary, TestLog } = await import("../lib/testlog.js"); let t = 0; const log = new TestLog(null, () => t); t = 61500; log.add("Licht", "an");
+  assert.deepEqual(log.lines, ["01:01.5 Licht      an"]); for (let i = 0; i < 4005; i++) log.add("x", ""); assert.deepEqual([log.lines.length, log.dropped], [4000, 6]);
+  assert.equal(new TestLog(JSON.parse(JSON.stringify(log.export()))).lines.length, 4000);
+  const a = { card: "a", total: 500, attempts: 1 }, text = summary([{ card: null, reason: "Kein Text", total: 900, attempts: 5 }, { ...a, verdict: "richtig" }, a], id => id.toUpperCase(), 4).join("\n");
+  for (const part of ["Eingelegt 4 · gescannt 3 · erkannt 2 · zur Prüfung 1 · Unterschied -1", "1× Kein Text", "#1 und #2 A", "2× a A", "längste 900 ms"]) assert.ok(text.includes(part), part);
+});

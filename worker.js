@@ -56,13 +56,14 @@ onmessage = async ({ data }) => {
   try {
     if (data.type === "init") { await init(data); postMessage({ type: "ready" }); return; }
     if (data.type === "crop") { // Ausschnitt der zuletzt gelesenen Karte für den Vergleich mit dem Originalbild
-      let exact = null, thumb = null;
+      let exact = null, thumb = null, fit = null;
       if (last && data.row != null) { // Karte ist erkannt: Lage am Katalogbild nachrücken, falls die Kante nicht klar war
         const small = shrink(last.image, 330), f = small.width / last.image.width, r = looks.refine(small, last.quad.map(p => p.map(v => v * f)), data.row);
+        fit = [r.before, r.score];
         if (r.score >= 0.75 && r.score > r.before + 0.02) { exact = last.quad = r.quad.map(p => p.map(v => v / f)); thumb = warp(last.image, homography(exact), [0, 0, 1, 1], 189, 264).data.buffer; }
       }
       const c = last && warp(last.image, homography(last.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
-      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, thumb }, c ? [c.data.buffer] : []); return;
+      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, thumb, fit }, c ? [c.data.buffer] : []); return;
     }
     if (data.type === "shine") { postMessage({ type: "shine", id: data.id, result: measure(data.crop, data.reference) }); return; }
     if (data.type === "locate") { // Karte im ganzen Kamerabild suchen: erst das Bild merken …

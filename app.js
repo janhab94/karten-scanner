@@ -3,9 +3,10 @@ import { ENERGY, Looks } from "./lib/looks.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
-import { findByText } from "./lib/locate.js";
+import { summary, TestLog } from "./lib/testlog.js";
+import { findByText, widthOf } from "./lib/locate.js";
 import { brightness, Light } from "./lib/light.js";
-import { PROTECTION } from "./lib/collection.js";
+import { Collection, PROTECTION } from "./lib/collection.js";
 import { FINISHES, Training } from "./training.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
@@ -17,11 +18,14 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", ...stored("einstellungen", {}) };
-let items = stored("ergebnisse", []);
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, ...stored("einstellungen", {}) };
+/** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
+const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
+let items = stored(listName(), []), testLog = new TestLog(stored("testverlauf", null));
+const note = (kind, text) => { if (settings.test) testLog.add(kind, typeof text === "function" ? text() : text); };
 function saveSettings() { try { localStorage.setItem("einstellungen", JSON.stringify(settings)); } catch { /* privater Modus */ } }
 function save() {
-  try { localStorage.setItem("ergebnisse", JSON.stringify(items)); } catch {
+  try { localStorage.setItem(listName(), JSON.stringify(items)); if (settings.test) localStorage.setItem("testverlauf", JSON.stringify(testLog.export())); } catch {
     // Speicher voll: Bilder der ältesten Karten opfern, nie die Ergebnisse.
     const withImage = items.filter(i => i.image);
     if (!withImage.length) { setStatus("Speicher voll – bitte Protokoll teilen und löschen", "warn"); return; }
@@ -64,18 +68,19 @@ const ask = message => new Promise((resolve, reject) => { const id = nextID++; w
 async function judge(item) {
   const card = item.card;
   try {
-    const { cut, scale } = lastShot ?? {}, { crop, quad, thumb } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null }); // sofort, bevor die nächste Karte gelesen wird
+    const { cut, scale } = lastShot ?? {}, { crop, quad, thumb, fit } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null }); // sofort, bevor die nächste Karte gelesen wird
     if (quad && cut) { // Umriss und Bild zeigen jetzt genau die erkannte Karte, nicht den Stapel darunter
       const px = SMALL / view.region.w; if (engine.phase === "waiting") exact = quad.map(([x, y]) => [(cut.x + x / scale - view.region.x) * px, (cut.y + y / scale - view.region.y) * px]);
       item.image = thumbnail(thumb); save(); render();
     }
+    note("Lage", `${card}: ${quad ? "am Katalogbild nachgerückt" : "Kante war gut genug"}${fit ? `, Ähnlichkeit vorher ${fit[0].toFixed(2)}, nachher ${fit[1].toFixed(2)}` : ""}`);
     if (!crop) return;
     const found = await collection.judge(item.entry, card, item.language, async reference => (await ask({ type: "shine", crop, reference })).result);
     if (!found) return;
-    item.shine = found.note;
+    item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
     if (item.card === card && item.booked === card) { const done = found.apply?.(); if (done) { item.entry = done.entry; item.finish = done.name; } }
     save(); render();
-  } catch { /* ohne Internet bleibt die Ausführung offen */ }
+  } catch (e) { note("Ausführung", `${card}: nicht bestimmt (${e.message})`); /* ohne Internet bleibt sie offen */ }
 }
 
 let stuck = 0;
@@ -83,6 +88,7 @@ let stuck = 0;
 async function watchWorker() {
   stuck = waiting.size && isReady ? stuck + 1 : 0;
   if (stuck < 150) return; // rund 12 Sekunden
+  note("Fehler", "Texterkennung antwortet nicht, Neustart");
   stuck = 0; isReady = false; setStatus("Texterkennung wird neu gestartet …", "warn", 10);
   worker.terminate();
   for (const w of waiting.values()) w.reject(new Error("keine Antwort"));
@@ -111,6 +117,7 @@ async function prepare() {
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
     engine = new ScanEngine(matcher, { stand: settings.stand });
     collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced });
+    if (settings.test) collection.trial = new Collection();
     isReady = true;
     navigator.storage?.persist?.();
     $("start").disabled = false; $("progress").hidden = true;
@@ -310,7 +317,7 @@ function shotFor(found, attempt) {
   return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, scale: f };
 }
 
-let lastShot = null, exact = null, lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
+let loggedAt = 0, loggedLines = 0, wasMoving = false, lastShot = null, exact = null, lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
 function setStatus(text, style = "", seconds = 0) { $("status").textContent = text; $("status").className = style; statusUntil = performance.now() + seconds * 1000; }
 
 function loop() {
@@ -327,7 +334,14 @@ function loop() {
   const mean = cells.reduce((a, b) => a + b, 0) / cells.length;
   const card = contrast > 9 || (found && contrast > 5) ? { x: 0.5, y: 0.5, area: 1, hash, cells: cells.map(v => (v - mean) / Math.max(8, contrast)), moving: change > MOVING } : null;
   watchLight(small, guide, card, change > MOVING);
+  const state = () => `Änderung ${change.toFixed(1)}, Kontrast ${contrast.toFixed(1)}, Kante ${found ? found.support.toFixed(2) : "keine"}, Helligkeit ${lastBright}${lit ? " mit Licht" : ""}`;
   const before = engine.phase, shouldRead = engine.observe(performance.now() / 1000, card);
+  if (settings.test) {
+    const names = { searching: "sucht", settling: "wartet auf Ruhe", reading: "liest", waiting: "fertig, wartet", empty: "Fach leer" };
+    if (engine.phase !== before) note("Ablauf", `${names[before]} → ${names[engine.phase]} (${state()})`);
+    else if (change > MOVING && !wasMoving) note("Bewegung", state()); else if (performance.now() - loggedAt > 5000) note("Stand", `${names[engine.phase]}, ${state()}`);
+    wasMoving = change > MOVING; if (testLog.lines.length !== loggedLines) { loggedAt = performance.now(); loggedLines = testLog.lines.length; }
+  }
   if (before === "reading" && engine.phase === "searching") { setStatus("Zu früh entfernt – nicht gezählt. Bitte noch einmal", "warn", 3); beep("low"); }
   if (engine.phase !== "waiting") { outcomeStyle = ""; exact = null; }
   if (engine.phase !== "reading") started = 0;
@@ -354,16 +368,19 @@ async function recognize(shot, hasEdges) {
   if (engine.phase === "reading" && !started) started = performance.now();
   try {
     const result = await read(shot), evidence = evidenceOf(result);
+    note("Lesen", () => describeRead(shot, result, evidence));
     // Auch ein leeres Fach hat Kanten. Ohne lesbaren Text und ohne ähnliche Karte ist es keine.
-    if (!looksLikeCard(evidence) && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { engine.markEmpty(); return; }
+    if (!looksLikeCard(evidence) && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { note("Leer", "keine Karte zu erkennen"); engine.markEmpty(); return; }
     const outcome = engine.finishedReading(evidence, result);
     const missed = engine.takeMissed();
+    if (missed) note("Nachtrag", `${missed.outcome.matches[0].card.id}: ${missed.outcome.type === "accepted" ? "zu früh weitergeschoben, trotzdem gezählt" : missed.outcome.reason}`);
     if (missed?.tag && !training.active) conclude(missed.outcome, missed.tag, missed.tag.ms, true);
     if (outcome) { conclude(outcome, result, performance.now() - started); started = 0; }
-  } catch (error) { engine.abortReading(); setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
+  } catch (error) { note("Fehler", `Lesen: ${error.message}`); engine.abortReading(); setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
 }
 
 function conclude(outcome, { lines, thumb, ms, loose, size }, total, late = false) {
+  note("Ergebnis", () => `${{ accepted: "gezählt", same: "dieselbe Karte, nicht noch einmal gezählt", review: "zur Prüfung" }[outcome.type]}: ${outcome.matches[0] ? `${outcome.matches[0].card.id} ${outcome.matches[0].card.name}` : "–"}${outcome.reason ? ` [${outcome.reason}]` : ""}, ${outcome.attempts} Aufnahmen, ${Math.round(total)} ms`);
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
   if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
     outcomeStyle = "warn"; setStatus("Kein Text lesbar. Näher ran, mehr Licht oder Zoom ändern", "warn", 4); beep("low"); return;
@@ -379,6 +396,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total, late = fals
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit,
   });
+  if (settings.test) { Object.assign(items[0], { more: detail(outcome) }); if (!late) takeSheet(items[0], items.length); }
   if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0]); } else if (!late) takeProof(items[0].id);
   save(); render();
   setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
@@ -443,7 +461,7 @@ function takeProof(id) {
   const w = 1080, f = w / view.vw, h = Math.round(view.vh * f), c = canvas(w, h), x = c.getContext("2d"), r = view.region, m = view.m / view.k;
   x.drawImage(video, 0, 0, w, h);
   x.strokeStyle = "#f0f"; x.lineWidth = 3; x.strokeRect((r.x + m) * f, (r.y + m) * f, (r.w - 2 * m) * f, (r.h - 2 * m) * f);
-  c.toBlob(blob => { if (!blob) return; proofs.push({ id, blob }); if (proofs.length > 4) proofs.shift(); render(); }, "image/jpeg", 0.8);
+  c.toBlob(blob => { if (!blob) return; proofs.push({ id, blob }); if (proofs.length > (settings.test ? 8 : 4)) proofs.shift(); render(); }, "image/jpeg", 0.8);
 }
 
 function thumbnail(buffer) {
@@ -491,9 +509,9 @@ const label = id => { const c = matcher?.byID.get(id); return c ? { name: c.name
 
 function render() {
   const counted = items.filter(i => i.card).length, open = items.length - counted - items.filter(i => i.verdict === "unbekannt").length;
-  $("count").replaceChildren(element("b", { textContent: counted }), counted === 1 ? " Karte" : " Karten");
+  $("count").replaceChildren(settings.test ? "Test: " : "", element("b", { textContent: counted }), counted === 1 ? " Karte" : " Karten"); $("testBar").hidden = !settings.test;
   $("open").textContent = open ? `${open} prüfen` : "";
-  $("share").textContent = proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
+  $("share").textContent = sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
   $("list").replaceChildren(...items.map(item => {
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
@@ -535,12 +553,15 @@ function report() {
   const n = v => items.filter(v).length;
   const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, verschoben ${Math.round(settings.shiftX * 100)}|${Math.round(settings.shiftY * 100)} %, Kartenständer ${settings.stand ? "an" : "aus"}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Sammlung: ${collection?.collection.count ?? 0} Karten, Sicherung ${collection?.cloud.state ?? "aus"}, geöffnet ${navigator.standalone ? "vom Startbildschirm" : "im Browser"}`, `Objektive: ${lensNote || "–"}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
-  return [...head, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
-    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n"))].join("\n");
+  const test = settings.test ? ["\n=== TESTMODUS ===", `Beginn ${new Date(testLog.start).toLocaleString("de-DE")}, Dauer ${Math.round((Date.now() - testLog.start) / 1000)} s`, ...summary(items, id => label(id).name, testLog.placed), "", "=== EINSTELLUNGEN ===", JSON.stringify(settings), `Bild ${view ? `${view.W}×${view.H}, Rahmen ${Math.round(view.region.x)}|${Math.round(view.region.y)} ${Math.round(view.region.w)}×${Math.round(view.region.h)} im Kamerabild` : "–"}`, `Kamera ${JSON.stringify(stream?.getVideoTracks()[0]?.getSettings?.() ?? {}, (k, v) => /Id$/.test(k) ? undefined : v)}`, "", "=== SCANS ==="] : [];
+  const history = settings.test ? ["\n=== VERLAUF ===", ...(testLog.dropped ? [`(${testLog.dropped} ältere Zeilen entfernt)`] : []), ...testLog.lines] : [];
+  return [...head, ...test, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
+    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...(i.more ? i.more.map(l => `  ${l}`) : []), ...(settings.test ? [`  Uhrzeit ${new Date(i.at).toLocaleTimeString("de-DE")}, Sprache ${i.language ?? "offen"}, Ausführung ${i.finish ?? "offen"}, Schutz ${shield(i) ?? "–"}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n")), ...history].join("\n");
 }
 $("share").onclick = async () => {
   const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" }), order = [...items].reverse();
-  const images = proofs.filter(p => order.some(i => i.id === p.id)).map(p => new File([p.blob], `scan-${order.findIndex(i => i.id === p.id) + 1}.jpg`, { type: "image/jpeg" }));
+  const jpeg = (blob, name) => new File([blob], `${name}.jpg`, { type: "image/jpeg" });
+  const images = [...sheets.flatMap((s, k) => s.blob ? [jpeg(s.blob, `test-bilder-${k + 1}`)] : []), ...proofs.filter(p => order.some(i => i.id === p.id)).map(p => jpeg(p.blob, `scan-${order.findIndex(i => i.id === p.id) + 1}`))];
   try {
     if (images.length && navigator.canShare?.({ files: [file, ...images] })) await navigator.share({ files: [file, ...images] });
     else if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
@@ -548,10 +569,56 @@ $("share").onclick = async () => {
   } catch (error) { if (error.name !== "AbortError") setStatus(`Teilen nicht möglich: ${error.message}`, "warn", 4); }
 };
 
+// MARK: Testmodus
+
+/** Alles, was die Erkennung bei einer einzelnen Aufnahme gesehen hat. */
+function describeRead(shot, result, e) {
+  const r = matcher.recognize(e), top = matcher.looks.top(e.looks, 3).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ");
+  return [`Aufnahme ${engine.attempts + 1}, ${result.ms} ms, ${shot.places.length} mögliche Lagen, genommen ${(result.place ?? 0) + 1}, ${shot.loose ? "nach Text" : "nach Kante"}, Breite ${Math.round(result.size)} px`, `Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"}`, `Namen ${e.names.join(" ") || "–"}`, `Set ${e.codes.join(" ") || "–"}`, `KP ${e.hp ?? "–"}`, `Jahr ${e.year ?? "–"}`, e.energy ? "Energie" : "", `Bild ${top}`,
+    `Urteil ${{ confident: "sicher", ambiguous: "unklar", none: "nichts" }[r.kind]}${r.reason ? ` (${r.reason})` : ""} ${r.matches.slice(0, 2).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ")}`].filter(Boolean).join(" · ");
+}
+const detail = ({ matches, evidence: e }) => [`Zusammen: Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"} · Namen ${e.names.join(" ") || "–"} · Set ${e.codes.join(" ") || "–"} · KP ${e.hp ?? "–"} · Jahr ${e.year ?? "–"} · Sprache ${e.languageCode ?? e.languageHints.join("/") ?? "–"}`,
+  ...matches.slice(0, 5).map(m => `Kandidat ${m.card.id} ${m.card.name}: Punkte ${m.score.toFixed(2)}, Name ${m.nameSimilarity.toFixed(2)}, Nummer ${m.numberMatches ? "ja" : "nein"}, Set ${m.setConfirmed ? "ja" : "nein"}${m.looks != null ? `, Bild ${m.looks.toFixed(2)}` : ""}`)];
+
+/** Bilder aller Test-Scans, je neun auf einem Blatt. Nur im Arbeitsspeicher; fertig vorbereitet, weil iOS nach dem Tippen nicht wartet. */
+let sheets = [];
+function takeSheet(item, number) {
+  const r = view.region, m = view.m / view.k, grow = 0.18, part = { x: r.x - r.w * grow, y: r.y - r.h * grow, w: r.w * (1 + 2 * grow), h: r.h * (1 + 2 * grow) }, w = 480, h = 660, f = w / part.w;
+  let s = sheets.at(-1);
+  if (!s || s.count === 9) {
+    if (s) s.canvas = null;
+    s = { canvas: canvas(w * 3, (h + 34) * 3), count: 0, blob: null }; const x = s.canvas.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, w * 3, (h + 34) * 3);
+    sheets.push(s); if (sheets.length > 8) sheets.shift();
+  }
+  const x = s.canvas.getContext("2d"), a = s.count % 3 * w, b = Math.floor(s.count / 3) * (h + 34), cell = canvas(w, Math.round(part.h * f)), c = cell.getContext("2d"); s.count++;
+  paint(c, part, cell.width, cell.height); c.strokeStyle = "#f0f"; c.lineWidth = 2; c.strokeRect((r.x + m - part.x) * f, (r.y + m - part.y) * f, (r.w - 2 * m) * f, (r.h - 2 * m) * f);
+  x.save(); x.beginPath(); x.rect(a, b, w, h + 34); x.clip();
+  x.fillStyle = "#000"; x.font = "22px sans-serif"; x.fillText(`#${number} ${item.card ? `${item.card} ${label(item.card).name}` : `? ${item.reason ?? ""}`}`, a + 6, b + 25); x.drawImage(cell, a, b + 34);
+  x.restore(); s.canvas.toBlob(blob => { if (blob) { s.blob = blob; render(); } }, "image/jpeg", 0.8);
+}
+function newTest() {
+  items = []; testLog = new TestLog(); sheets = []; proofs.length = 0; $("placed").value = "";
+  collection.trial = new Collection(); engine = new ScanEngine(matcher, { stand: settings.stand });
+  note("Start", `Version ${APP_VERSION.number}, Kartenständer ${settings.stand ? "an" : "aus"}, Licht ${settings.light}`); save(); render();
+}
+/** Wechselt zwischen echtem Scannen und Test. Jede Seite behält ihre eigene Liste. */
+function setTest(on) {
+  if (settings.test === on || !collection) return;
+  save(); settings.test = on; saveSettings();
+  items = stored(listName(), []); collection.trial = on ? new Collection() : null; engine = new ScanEngine(matcher, { stand: settings.stand });
+  if (on) newTest(); else { sheets = []; proofs.length = 0; render(); }
+  setStatus(on ? "Testmodus an. Nichts kommt in deine Sammlung" : "Test beendet. Scans kommen wieder in deine Sammlung", "good", 4);
+}
+$("test").onchange = () => { if ($("test").checked) setTest(true); else $("testEnd").click(); $("test").checked = settings.test; };
+$("testNew").onclick = () => { if (!items.length || confirm("Neuen Test beginnen? Das bisherige Testprotokoll wird gelöscht. Teile es vorher, wenn du es noch brauchst.")) newTest(); };
+$("testEnd").onclick = () => { if (!items.length || confirm("Test beenden? Das Protokoll wird gelöscht. Teile es vorher, wenn du es noch brauchst.")) setTest(false); };
+$("placed").value = testLog.placed ?? "";
+$("placed").oninput = () => { const v = $("placed").valueAsNumber; testLog.placed = v >= 0 ? Math.floor(v) : null; save(); };
+
 // MARK: Einstellungen
 
 const showZoom = () => { $("zoomText").textContent = `${settings.zoom.toFixed(1).replace(".", ",")}×`; };
-$("settings").onclick = () => { $("zoom").value = settings.zoom; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; showZoom(); $("settingsDialog").showModal(); };
+$("settings").onclick = () => { $("test").checked = settings.test; $("zoom").value = settings.zoom; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; showZoom(); $("settingsDialog").showModal(); };
 // MARK: Ausschnitt einrichten
 
 $("aimOpen").onclick = () => {
@@ -576,9 +643,11 @@ $("aimAuto").onclick = async () => {
     const image = grab(largeContext, Math.min(1800, view.vw), { x: 0, y: 0, w: view.vw, h: view.vh }), g = image.width / view.vw, { width, height } = image, { region } = view;
     await ask({ type: "locate", buffer: image.data.buffer, width, height }, [image.data.buffer]);
     const card = await findByText({ width, height, first: { x: region.x * g, y: region.y * g, w: region.w * g, h: region.h * g } }, {
-      probe: (quad, exact) => ask({ type: "probe", quad, exact }), align: (quad, rows) => ask({ type: "align", quad, rows }), rows: lines => matcher.rowsByName(parse(lines)),
+      probe: async (quad, exact) => { const r = await ask({ type: "probe", quad, exact }); note("Ausrichten", () => `${exact ? "Gegenprobe" : "Suche"} bei ${quad[0].map(Math.round)} Breite ${Math.round(quad[1][0] - quad[0][0])}: ${r.lines.map(l => l.text).join(" | ")}`); return r; },
+      align: async (quad, rows) => { const r = await ask({ type: "align", quad, rows }); note("Ausrichten", () => `${rows.length} Karten mit diesem Namen, beste ${matcher.looks.cardAt(r.row).id}, Ähnlichkeit ${r.score.toFixed(2)}, Breite ${Math.round(widthOf(r.quad))}`); return r; }, rows: lines => matcher.rowsByName(parse(lines)),
       card: row => matcher.looks.cardAt(row), recognize: lines => { const r = matcher.recognize(parse(lines)); return r.kind === "confident" ? r.matches[0].card : null; },
     });
+    note("Ausrichten", card ? `gefunden: ${card.name}` : "keine Karte sicher erkannt, nichts verstellt");
     if (!card) throw new Error();
     const q = card.quad.map(p => p.map(v => v / g)), w = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2, base = view.k / settings.zoom;
     settings.zoom = Math.min(5, Math.max(1, Math.round(view.guide.w * 0.86 / w / base * 10) / 10)); $("aimZoom").value = settings.zoom; layout();
@@ -590,7 +659,7 @@ $("aimAuto").onclick = async () => {
 };
 $("aimZoom").oninput = () => { settings.zoom = +$("aimZoom").value; saveSettings(); layout(); };
 $("aimReset").onclick = () => { settings.shiftX = settings.shiftY = 0; saveSettings(); layout(); };
-$("aimDone").onclick = () => { $("aim").hidden = true; document.body.classList.remove("aiming"); saveSettings(); layout(); engine?.hold(); lastCells = null; setStatus("Gespeichert", "good", 2); };
+$("aimDone").onclick = () => { $("aim").hidden = true; document.body.classList.remove("aiming"); saveSettings(); layout(); engine?.hold(); note("Ausschnitt", `Zoom ${settings.zoom}, verschoben ${(settings.shiftX * 100).toFixed(1)}|${(settings.shiftY * 100).toFixed(1)} %`); lastCells = null; setStatus("Gespeichert", "good", 2); };
 $("stage").addEventListener("pointerdown", e => {
   if ($("aim").hidden || !view || e.target.closest("button, input")) return;
   const [midX, midY] = middle(), { k } = view;
@@ -613,7 +682,7 @@ $("zoom").oninput = () => { settings.zoom = +$("zoom").value; showZoom(); saveSe
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
 $("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
-$("clear").onclick = () => { if (items.length && confirm(`${items.length} Scans aus der Liste löschen? Deine Sammlung bleibt erhalten.`)) { items = []; save(); render(); } };
+$("clear").onclick = () => { if (items.length && confirm(`${items.length} ${settings.test ? "Test-Scans samt Verlauf" : "Scans aus der Liste"} löschen? Deine Sammlung bleibt erhalten.`)) { settings.test ? newTest() : (items = [], save(), render()); } };
 // MARK: Licht
 
 const light = new Light(), modes = { auto: "Auto", an: "An", aus: "Aus" };
@@ -622,7 +691,7 @@ function showLight() { $("torch").textContent = `Licht: ${modes[settings.light]}
 async function setLight(on) {
   if (on === lit) { showLight(); return true; }
   quietUntil = performance.now() + 900; // Belichtung pendelt sich ein, das ist kein Kartenwechsel
-  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); lit = on; showLight(); return true; } catch { setStatus("Licht lässt sich nicht schalten", "warn", 3); return false; }
+  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] }); lit = on; note("Licht", `${on ? "an" : "aus"} (Helligkeit ${lastBright})`); showLight(); return true; } catch { setStatus("Licht lässt sich nicht schalten", "warn", 3); return false; }
 }
 $("torch").onclick = async () => {
   settings.light = { auto: "an", an: "aus", aus: "auto" }[settings.light]; saveSettings(); light.reset(performance.now() / 1000); showLight();
@@ -651,7 +720,7 @@ for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => {
 };
 /** Scans aus früheren Fassungen, die es noch ohne Sammlung gab. */
 function offerOld() {
-  const old = items.filter(i => i.card && !i.booked);
+  const old = settings.test ? [] : items.filter(i => i.card && !i.booked);
   $("adopt").hidden = !old.length; $("adopt").textContent = old.length === 1 ? "1 früheren Scan übernehmen" : `${old.length} frühere Scans übernehmen`;
   $("adopt").onclick = () => { [...old].reverse().forEach(book); save(); $("adopt").hidden = true; collection.show(); };
 }

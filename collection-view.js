@@ -48,6 +48,7 @@ export class CollectionView {
     this.matcher = matcher; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
     this.cards = new Cards(matcher.byID); this.filter = "alle"; this.failed = 0; this.visible = false; this.limit = 120;
     this.collection = new Collection();
+    this.trial = null; // Testmodus: Scans landen hier statt in der Sammlung und werden nie gespeichert
     this.readable = true;
     try { const raw = localStorage.getItem(STORE); if (raw) this.collection = new Collection(Collection.parse(JSON.parse(raw)).slice()); } catch { this.readable = false; }
     this.ready = this.cards.restore().then(() => { for (const id of new Set(this.collection.entries.map(e => e.card))) if (this.cards.info(id)) this.collection.settle(id, this.cards.info(id)); });
@@ -87,23 +88,24 @@ export class CollectionView {
   // MARK: Vom Scanner
 
   add(card, language, finish) {
-    const known = this.matcher.looks?.row.has(card), entry = this.collection.add({ card, language, finish, photo: known ? null : this.photoOf(card) });
-    this.cards.info(card) && this.collection.settle(card, this.cards.info(card));
-    this.save();
-    if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && this.collection.settle(card, info)) this.save(); if (this.visible) this.render(); if (info) this.priced(card); }).catch(() => {});
+    const known = this.matcher.looks?.row.has(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, finish, photo: known ? null : this.photoOf(card) });
+    this.cards.info(card) && into.settle(card, this.cards.info(card));
+    if (real) this.save();
+    if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && into.settle(card, info) && real) this.save(); if (this.visible) this.render(); if (info) this.priced(card); }).catch(() => {});
     return entry.id;
   }
-  remove(id, card) { if (this.collection.remove(id, card)) this.save(); }
+  remove(id, card) { if (this.trial) { this.trial.remove(id, card); return; } if (this.collection.remove(id, card)) this.save(); }
 
   /** Empfohlener Schutz für einen Scan: Name aus PROTECTION oder null, solange kein Preis da ist */
   guard(id, card) {
-    const e = this.collection.get(id) ?? this.collection.entries.find(e => e.card === card);
+    const from = this.trial ?? this.collection, e = from.get(id) ?? from.entries.find(e => e.card === card);
     return e ? protection(valueOf(this.cards.info(e.card), e), this.limits()) : null;
   }
 
   /** Vergleicht die Aufnahme mit dem Originalbild und trägt die Ausführung ein, wenn sie klar ist.
    *  @param compare führt die Messung im Hintergrund aus @returns { entry, name, note } oder null */
   async judge(id, card, language, compare) {
+    const into = this.trial ?? this.collection, real = !this.trial;
     const info = this.cards.info(card) ?? await this.cards.load(card);
     const types = new Set(variants(info).filter(v => !v.special).map(v => v.type));
     if (!info?.image || !types.has("reverse") || types.size < 2) return null;
@@ -116,9 +118,9 @@ export class CollectionView {
     const number = v => v == null ? "–" : v.toFixed(2), note = `Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)} → ${finish || "offen"}`;
     if (!finish) return { note };
     return { note, finish, apply: () => {
-      const e = this.collection.judge(id, card, finish, info);
+      const e = into.judge(id, card, finish, info);
       if (!e) return null;
-      this.save(); if (this.visible) this.render();
+      if (real) this.save(); if (this.visible) this.render();
       return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? null };
     } };
   }

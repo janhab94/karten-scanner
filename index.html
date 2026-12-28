@@ -44,6 +44,11 @@
   <button id="torch" hidden aria-pressed="false">Licht: Auto</button>
   <button id="settings">Einstellungen</button>
 </nav>
+<section id="testBar" hidden aria-label="Testmodus">
+  <strong>Testmodus: nichts kommt in deine Sammlung</strong>
+  <label>Wie viele Karten legst du ein?<input id="placed" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 20"></label>
+  <div><button id="testNew" type="button">Neuer Test</button><button id="testEnd" type="button">Test beenden</button></div>
+</section>
 <main>
   <header><h2>Ergebnisse</h2><button id="share" disabled>Protokoll teilen</button></header>
   <p id="empty">Noch nichts gescannt. Tippe später bei jeder Karte auf <b>Richtig</b> oder <b>Falsch</b>, dann lässt sich die Erkennung verbessern.</p>
@@ -93,6 +98,8 @@
 <dialog id="settingsDialog">
   <form method="dialog">
     <h2>Einstellungen</h2>
+    <label class="row">Testmodus <input id="test" type="checkbox"></label>
+    <p class="hint">Zum Ausprobieren: Die Scans kommen nicht in deine Sammlung, sondern nur in ein ausführliches Protokoll mit Bildern.</p>
     <label>Kamera<select id="camera"></select></label>
     <label>Zoom <output id="zoomText"></output><input id="zoom" type="range" min="1" max="5" step="0.1"></label>
     <button type="button" id="aimOpen">Ausschnitt verschieben</button>
