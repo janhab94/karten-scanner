@@ -370,3 +370,9 @@ test("Licht: geht im Dunkeln an, bei Spiegelung und Stillstand aus, blinkt nicht
   assert.deepEqual(run(90, 92, dark, true, true), ["an"]); assert.deepEqual(run(92, 94, glare, true, true), ["spiegelt"]); assert.deepEqual(run(94, 120, dark, true, true), [], "Pause nach Spiegelung");
   const data = new Uint8ClampedArray(40 * 40 * 4).fill(60); for (let i = 0; i < 40 * 40 * .1; i++) data.fill(200, i * 4, i * 4 + 3); assert.equal(brightness({ data, width: 40 }, { x: 0, y: 0, w: 40, h: 40 }).top, 200);
 });
+
+test("Sammlung: Löschen lässt sich zurücknehmen", () => {
+  const c = new Collection(), e = c.add({ card: "base5-20", language: "de" }); c.setCount(e.id, 3);
+  const copy = structuredClone(e); c.setCount(e.id, 2); c.putBack(copy, 1); assert.equal(c.count, 3); c.setCount(e.id, 0); assert.equal(c.entries.length, 0);
+  c.add({ card: "base5-20", language: "de" }); c.putBack(copy, 3); assert.deepEqual([c.entries.length, c.count], [1, 4], "wird mit neu gescannter Karte zusammengelegt");
+});

@@ -74,7 +74,7 @@ export class CollectionView {
     $("cloudButton").onclick = () => this.showCloud();
     addEventListener("online", () => this.cloud.sync()); document.addEventListener("visibilitychange", () => { if (!this.cloud.conflict) this.cloud.sync(); });
     this.renderCloud(); this.cloud.sync();
-    $("detail").addEventListener("close", () => { this.open = null; this.render(); });
+    $("detail").addEventListener("close", () => { this.open = null; document.body.append($("undo")); this.render(); });
   }
 
   save() {
@@ -289,6 +289,18 @@ export class CollectionView {
     dialog.showModal(); dialog.scrollTop = 0;
   }
 
+  /** Löscht Exemplare nach Rückfrage. Kurz danach lässt es sich noch zurücknehmen. */
+  discard(entry, n) {
+    const { name } = this.card(entry.card), copy = structuredClone(entry), all = n >= entry.count;
+    if (!confirm(`${n > 1 ? `Alle ${n} Exemplare von ${name}` : name} aus der Sammlung löschen?`)) return;
+    this.collection.setCount(entry.id, entry.count - n); this.save();
+    if (all) $("detail").close(); else this.renderDetail();
+    clearTimeout(this.undoTimer); $("undoText").textContent = `${n > 1 ? `${n}× ` : ""}${name} gelöscht`; $("undo").hidden = false;
+    (all ? document.body : $("detail")).append($("undo"));
+    const hide = () => { $("undo").hidden = true; }; this.undoTimer = setTimeout(hide, 10000);
+    $("undoButton").onclick = () => { clearTimeout(this.undoTimer); hide(); this.collection.putBack(copy, n); this.save(); if ($("detail").open) this.renderDetail(); this.render(); };
+  }
+
   renderDetail() {
     const entry = this.collection.get(this.open);
     if (!entry) { $("detail").close(); return; }
@@ -323,6 +335,7 @@ export class CollectionView {
       const other = $("other"); other.replaceChildren(...options.filter(v => v.id !== entry.variant).map(v => element("button", { type: "button", textContent: v.name, onclick: () => { const e = this.collection.split(entry.id, { variant: v.id }); if (e) { this.open = e.id; this.save(); this.renderDetail(); $("detail").scrollTop = 0; } } }))); other.hidden = false;
     } }), element("div", { id: "other", hidden: true }));
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", {}, ...mine));
+    parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `Alle ${entry.count} löschen`]] : [[1, "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
     if (["reverse", "flach"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
     if (r.price.value != null) parts.push(element("p", { className: "hint", textContent: "Der Preis gilt für alle Zustände und Sprachen zusammen. Cardmarket gibt ihn nicht getrennt heraus." }));
 
