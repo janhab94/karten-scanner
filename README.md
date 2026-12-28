@@ -76,6 +76,10 @@ Spiegelt die Lampe auf dem Namen, genügt sein Anfang (ab drei Buchstaben). Daf�
 
 Ist keine Nummer lesbar, liest `closer` in `lib/ocr.js` eine untere Ecke doppelt so groß und mit angehobenem Kontrast. Jede weitere Aufnahme nimmt eine andere Ecke oder Aufbereitung.
 
+Ein weißer Kartenständer ist heller als die Karte, die Kamera nimmt sie dann zu dunkel auf. `meter` misst Karte und Umgebung getrennt (beides steht im Protokoll). Gibt das Handy die Belichtungskorrektur frei, richtet `exposureFor` sie nach der Karte. Nachträgliches Aufhellen vor dem Lesen hat an 38 echten Fotos nichts gebracht und ist deshalb nicht eingebaut.
+
+**Zweites Foto mit Lampe (Versuch):** Im Kartenständer nimmt die App jede Karte ohne und mit Lampe auf. `glitter` in `lib/shine.js` zieht beide Bilder voneinander ab: Der Druck fällt weg, feines Glitzern bleibt. Bisher wird nur gemessen und mitgeschrieben, Grenzwerte folgen aus echten Karten.
+
 ## Sicherung auf GitHub
 
 `lib/cloud.js` kopiert die Sammlung freiwillig in einen eigenen, privaten Speicherort (`sammlung.json`, eine Karte je Zeile). Jede Übertragung ist ein Commit mit den geänderten Karten.

@@ -230,7 +230,7 @@ test("Glanz: Bereich und Muster je Ausführung", () => {
   assert.match(describeShine(shineOf(info, { type: "holo", foil: "Neu" }), "Neu"), /Nur das Bild.*Muster: Neu/);
 });
 
-const { finishOf, wheelOf } = await import("../lib/shine.js"), { WHEEL, WHEEL_SIZE } = await import("../lib/wheel.js");
+const { finishOf, wheelOf, glitter } = await import("../lib/shine.js"), { WHEEL, WHEEL_SIZE } = await import("../lib/wheel.js");
 test("Ausführung aus der Messung", () => {
   const sv = { set: { id: "sv03" }, category: "Pokémon", variants_detailed: common.variants_detailed }, m = (pattern, match = .92, sharp = .6, wheel = .05) => ({ pattern, match, sharp, wheel });
   assert.deepEqual([4.8, 8, 2.1, 3.5].map(p => finishOf(m(p), sv)), ["flach", "flach", "flach", "flach"]); // ohne Zahnrad ist es nur Licht
@@ -630,4 +630,17 @@ test("Feuer-Energie SVE 002: Nummer ohne lesbare Sprache genügt, widerspricht a
 test("Verlesenes Sprachkürzel: Der Name entscheidet", () => {
   const lang = (name, foot) => matcher.recognize(parse([L("BASIS", .04), L(name, .06), L(foot, .95), L("013/198", .97)])).matches[0];
   assert.deepEqual(["Felori", "Sprigatito"].map(n => { const m = lang(n, "SVI ES"); return [m.card.id, m.language]; }), [["sv01-013", "de"], ["sv01-013", "es"]]);
+});
+test("Zweites Foto mit Lampe: Druck und weiche Spiegelung zählen nicht, feines Glitzern schon", () => {
+  const w = 528, h = 739, card = light => { const data = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = 90 + 45 * Math.sin(x / 9) * Math.cos(y / 13) + 25 * Math.sin((x + 2 * y) / 31), v = light(p, x, y); data.set([v, v, v, 255], (y * w + x) * 4); } return { data, width: w, height: h }; };
+  const dark = card(p => p * .4), plain = glitter(dark, card((p, x, y) => p * (.7 + .4 * Math.exp(-((x - 200) ** 2 + (y - 500) ** 2) / 20000)))), shifted = glitter(dark, card((p, x, y) => 0.8 * (90 + 45 * Math.sin((x + 3) / 9) * Math.cos((y + 3) / 13) + 25 * Math.sin((x + 3 + 2 * (y + 3)) / 31)))), foil = glitter(dark, card((p, x, y) => p * (y > 380 && (x + 2 * y) % 24 < 8 ? 1.05 : .8)));
+  assert.ok(plain.text < 4 && shifted.text < 4, `${plain.text} ${shifted.text}`); assert.ok(foil.text > 3 * Math.max(plain.text, shifted.text), `${foil.text}`); assert.ok(foil.picture < foil.text / 3); assert.ok(plain.after > plain.before);
+  assert.equal(glitter(dark, card((p, x, y) => 128 + 60 * Math.sin(y / 5))), null);
+});
+const { meter, exposureFor } = await import("../lib/light.js");
+test("Weißer Kartenständer: Karte und Umgebung getrennt messen, Belichtung nach der Karte", () => {
+  const w = 300, h = 400, scene = card => { const data = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = x > 60 && x < 240 && y > 70 && y < 330 ? card * ((x + y) % 5 ? 1 : .3) : 232; data.set([v, v, v, 255], (y * w + x) * 4); } return { data, width: w, height: h }; }, quad = [[60, 70], [240, 70], [240, 330], [60, 330]];
+  const dark = scene(110);
+  assert.ok(Math.abs(meter(dark, quad).card - 110) < 3 && Math.abs(meter(dark, quad).around - 232) < 3);
+  assert.deepEqual([exposureFor(100, 0, { min: -2, max: 2 }), exposureFor(190, 0, { min: -2, max: 2 }), exposureFor(50, 1.5, { min: -2, max: 2 }), exposureFor(50, 2, { min: -2, max: 2 })], [1, null, 2, null]);
 });

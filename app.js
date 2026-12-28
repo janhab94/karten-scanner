@@ -6,7 +6,7 @@ import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
 import { summary, TestLog } from "./lib/testlog.js";
 import { findByText, widthOf } from "./lib/locate.js";
-import { brightness, Light } from "./lib/light.js";
+import { brightness, exposureFor, Light, meter } from "./lib/light.js";
 import { Collection, PROTECTION } from "./lib/collection.js";
 import { FINISHES, Training } from "./training.js";
 import { Reports } from "./lib/reports.js";
@@ -20,7 +20,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 let items = stored(listName(), []), testLog = new TestLog(stored("testverlauf", null));
@@ -80,16 +80,17 @@ function read(shot) {
 const ask = message => new Promise((resolve, reject) => { const id = nextID++; waiting.set(id, { resolve, reject }); worker.postMessage({ ...message, id }); });
 
 /** Bestimmt nach dem Scan im Hintergrund, ob die Karte Reverse Holo ist. Bleibt es unklar oder fehlt Internet, ist die Ausführung offen. */
-async function judge(item) {
+async function judge(item, lamp = null) {
   const card = item.card;
   try {
-    const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
+    const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, place, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
     if (quad && cut) { // Umriss und Bild zeigen jetzt genau die erkannte Karte, nicht den Stapel darunter
       const px = SMALL / view.region.w; if (engine.phase === "waiting") exact = quad.map(([x, y]) => [(cut.x + x / scale - view.region.x) * px, (cut.y + y / scale - view.region.y) * px]);
       item.image = thumbnail(thumb); save(); render();
     }
     note("Lage", `${card}: ${quad ? "am Katalogbild nachgerückt" : "Kante war gut genug"}${fit ? `, Ähnlichkeit vorher ${fit[0].toFixed(2)}, nachher ${fit[1].toFixed(2)}` : ""}`);
     if (!crop) return;
+    if (lamp) lamp.then(shot => shot && compareLamp(item, crop, place, shot)).catch(e => note("Lampe", `${card}: nicht gemessen (${e.message})`));
     const found = await collection.judge(item.entry, card, item.language, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
     if (!found) return;
     item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
@@ -182,6 +183,7 @@ async function openCamera() {
   const track = stream.getVideoTracks()[0], can = track.getCapabilities?.() ?? {};
   const range = v => Array.isArray(v) ? v.join("/") : v && typeof v === "object" ? `${v.min}–${v.max}` : String(v);
   note("Kamera", `steuerbar: ${Object.entries(can).filter(([k]) => !/Id$|label/i.test(k)).map(([k, v]) => `${k} ${range(v)}`).join(", ") || "nichts gemeldet"}`);
+  evRange = can.exposureCompensation?.max > can.exposureCompensation?.min ? can.exposureCompensation : null; ev = 0;
   if (can.focusMode?.includes?.("continuous")) track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
   $("torch").hidden = !can.torch; lit = false; light.reset(performance.now() / 1000); showLight(); if (can.torch && settings.light === "an") setLight(true);
   if (tab !== "scan") { stream.getTracks().forEach(t => t.stop()); return; } // inzwischen zur Sammlung gewechselt
@@ -356,10 +358,11 @@ function loop() {
   // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
   const { hash, cells, contrast } = fingerprint(small, corners(guide)), change = lastCells ? cells.reduce((s, v, n) => s + Math.abs(v - lastCells[n]), 0) / cells.length : 255;
   lastCells = cells;
-  if (performance.now() < quietUntil) return;
+  if (flashing || performance.now() < quietUntil) return;
   const mean = cells.reduce((a, b) => a + b, 0) / cells.length;
   const card = contrast > 9 || (found && contrast > 5) ? { x: 0.5, y: 0.5, area: 1, hash, cells: cells.map(v => (v - mean) / Math.max(8, contrast)), moving: change > MOVING } : null;
   watchLight(small, guide, card, change > MOVING);
+  if (card && !card.moving && found) watchExposure(meter(small, found.quad));
   const state = () => `Änderung ${change.toFixed(1)}, Kontrast ${contrast.toFixed(1)}, Kante ${found ? found.support.toFixed(2) : "keine"}, Helligkeit ${lastBright}${lit ? " mit Licht" : ""}`;
   const before = engine.phase, shouldRead = engine.observe(performance.now() / 1000, card);
   if (settings.test) {
@@ -405,7 +408,7 @@ async function recognize(shot, hasEdges) {
   } catch (error) { note("Fehler", `Lesen: ${error.message}`); engine.abortReading(); setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
 }
 
-function conclude(outcome, { lines, thumb, ms, loose, size }, total, late = false) {
+function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, total, late = false) {
   note("Ergebnis", () => `${{ accepted: "gezählt", same: "dieselbe Karte, nicht noch einmal gezählt", review: "zur Prüfung" }[outcome.type]}: ${outcome.matches[0] ? `${outcome.matches[0].card.id} ${outcome.matches[0].card.name}` : "–"}${outcome.reason ? ` [${outcome.reason}]` : ""}, ${outcome.attempts} Aufnahmen, ${Math.round(total)} ms`);
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
   if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
@@ -420,13 +423,14 @@ function conclude(outcome, { lines, thumb, ms, loose, size }, total, late = fals
     id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, candidates: outcome.matches.map(m => m.card.id),
     reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, size: Math.round(size / (view.guide.w / view.k) * 100), attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].slice(0, ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
-    image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit,
+    image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit, levels: levels ? [levels.card, levels.around] : null, ev,
   });
   if (settings.test) { Object.assign(items[0], { more: detail(outcome) }); if (!late) takeSheet(items[0], items.length); }
-  if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0]); } else if (!late) takeProof(items[0].id, items.length);
+  const flash = ok && !late && wantsLamp(best.card);
+  if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
   save(); render();
   setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
-  beep(ok ? (outcome.repeats ? "double" : "high") : "low");
+  if (flash) setStatus(`${best.card.name}: liegen lassen, Glanz wird geprüft …`, "good", 6); else beep(ok ? (outcome.repeats ? "double" : "high") : "low");
 }
 
 // MARK: Anlernen
@@ -601,7 +605,7 @@ function report(log = null) {
   const run = log ?? (settings.test ? testLog : null), lines = log ? log.lines.slice(-1500) : run?.lines, gone = run ? run.dropped + run.lines.length - lines.length : 0;
   const history = run ? ["\n=== VERLAUF ===", ...(gone ? [`(${gone} ältere Zeilen entfernt)`] : []), ...lines] : [];
   return [...head, ...test, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
-    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...(i.more ? i.more.map(l => `  ${l}`) : []), ...(settings.test ? [`  Uhrzeit ${new Date(i.at).toLocaleTimeString("de-DE")}, Sprache ${i.language ?? "offen"}, Ausführung ${i.finish ?? "offen"}, Schutz ${shield(i) ?? "–"}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n")), ...history].join("\n");
+    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}${i.levels ? `, Karte ${i.levels[0]}, Umgebung ${i.levels[1] ?? "–"}` : ""}${i.ev ? `, Belichtung ${i.ev.toFixed(1)}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...(i.lamp ? [`  Lampe: ${i.lamp}`] : []), ...(i.more ? i.more.map(l => `  ${l}`) : []), ...(settings.test ? [`  Uhrzeit ${new Date(i.at).toLocaleTimeString("de-DE")}, Sprache ${i.language ?? "offen"}, Ausführung ${i.finish ?? "offen"}, Schutz ${shield(i) ?? "–"}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n")), ...history].join("\n");
 }
 $("share").onclick = async () => {
   const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" }), order = [...items].reverse();
@@ -730,7 +734,7 @@ $("reportNow").onclick = () => reports.send(true);
 
 // MARK: Einstellungen
 
-const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; showReports(); };
+const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; $("lamp").checked = settings.lamp; showReports(); };
 // MARK: Ausschnitt einrichten
 
 $("aimOpen").onclick = () => {
@@ -792,6 +796,7 @@ for (const [id, name] of [["sleeveFrom", "sleeve"], ["topFrom", "toploader"]]) $
 $("stand").onchange = () => { settings.stand = $("stand").checked; if (engine) engine.options.stand = settings.stand; saveSettings(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
+$("lamp").onchange = () => { settings.lamp = $("lamp").checked; saveSettings(); };
 $("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
 $("clear").onclick = () => { if (items.length && confirm(`${items.length} ${settings.test ? "Test-Scans samt Verlauf" : "Scans aus der Liste"} löschen? Deine Sammlung bleibt erhalten.`)) { settings.test ? newTest() : (items = [], save(), render()); } };
 // MARK: Licht
@@ -824,6 +829,54 @@ function watchLight(small, guide, card, moving) {
   if (!change) return;
   setLight(light.on).then(ok => { if (!ok) { settings.light = "aus"; showLight(); } });
   if (change === "an") setStatus("Zu dunkel, Licht geht an", "", 1.5); else if (change === "spiegelt") setStatus("Das Licht spiegelt und geht aus. Mehr Licht im Raum hilft", "warn", 4);
+}
+
+/** Zweites Foto mit Lampe: nur im Kartenständer, wo Karte und Handy still liegen. Leuchtet die Lampe schon, ist das zweite Foto das ohne Licht. */
+const wantsLamp = card => settings.lamp && settings.stand && !settings.finish && !training.active && !$("torch").hidden && !card.energy;
+let flashing = false;
+const tinyContext = canvas().getContext("2d", { willReadFrequently: true });
+/** Wartet, bis sich die Belichtung eingependelt hat. @returns Millisekunden */
+async function steady(least, most) {
+  const start = performance.now(); let last = null, calm = 0;
+  while (performance.now() - start < most) {
+    await new Promise(r => setTimeout(r, 60));
+    const { data } = grab(tinyContext, 48); let change = 0; if (last) for (let i = 1; i < data.length; i += 4) change += Math.abs(data[i] - last[i]);
+    calm = last && change / (data.length / 4) < 2 ? calm + 1 : 0; last = data;
+    if (calm >= 3 && performance.now() - start >= least) break;
+  }
+  return Math.round(performance.now() - start);
+}
+/** Schaltet die Lampe kurz um und nimmt dieselbe Stelle noch einmal auf. Der Ton kommt erst danach, damit die Karte so lange liegen bleibt. */
+async function lampShot(double) {
+  const { cut } = lastShot, was = lit; flashing = true;
+  try {
+    if (!await setLight(!was)) { settings.lamp = false; saveSettings(); return null; }
+    const on = await steady(500, 1500), image = grab(largeContext, Math.min(1800, cut.w), cut);
+    await setLight(was); const off = await steady(250, 1200);
+    return { image, on, off, was };
+  } finally {
+    if (lit !== was) await setLight(was);
+    flashing = false; quietUntil = performance.now(); beep(double ? "double" : "high"); if (engine.phase === "waiting") setStatus("Nächste Karte auflegen");
+  }
+}
+/** Vorerst wird nur gemessen und mitgeschrieben. Grenzwerte gibt es erst, wenn echte Karten sie belegen. */
+async function compareLamp(item, crop, quad, { image, on, off, was }) {
+  const { width, height } = image, { result: r, second } = await ask({ type: "lamp", swap: was, buffer: image.data.buffer, width, height, quad, crop }), n = v => v == null ? "überstrahlt" : v.toFixed(1);
+  item.lamp = r ? `Glitzern Textfeld ${n(r.text)}, Bild ${n(r.picture)}, Deckung ${r.same.toFixed(2)}, Helligkeit ${Math.round(r.before)} → ${Math.round(r.after)}, überstrahlt ${Math.round(r.blown * 100)} %, Zeit ${on}+${off} ms` : `Karte bewegt, nicht messbar, Zeit ${on}+${off} ms`;
+  note("Lampe", `${item.card}: ${item.lamp}`); save(); render();
+  if (!settings.test) return;
+  const c = canvas(2 * crop.width, crop.height), x = c.getContext("2d"), number = items.length - items.indexOf(item);
+  (was ? [second, crop] : [crop, second]).forEach((p, k) => x.putImageData(new ImageData(new Uint8ClampedArray(p.data), p.width, p.height), k * crop.width, 0));
+  c.toBlob(blob => { if (blob) reports.add(`lampe-${number}-${item.card}.jpg`, blob); }, "image/jpeg", 0.9);
+}
+
+let ev = 0, evRange = null, evAt = 0;
+/** Die Kamera richtet sich nach dem hellen Ständer. Erlaubt das Handy es, stellt die App die Belichtung nach der Karte ein, sobald sie gelesen ist. */
+async function watchExposure(levels) {
+  if (!evRange || !levels || lit || flashing || !settings.stand || engine.phase !== "waiting" || performance.now() - evAt < 1500) return;
+  const next = exposureFor(levels.card, ev, evRange); if (next == null) return;
+  evAt = performance.now(); quietUntil = evAt + 700;
+  try { await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ exposureCompensation: next }] }); note("Belichtung", `${ev.toFixed(1)} → ${next.toFixed(1)} (Karte ${levels.card}, Umgebung ${levels.around ?? "–"})`); ev = next; } catch (e) { evRange = null; note("Belichtung", `nicht steuerbar: ${e.message}`); }
 }
 
 // MARK: Bereiche
