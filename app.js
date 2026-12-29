@@ -832,7 +832,7 @@ function watchLight(small, guide, card, moving) {
 }
 
 /** Zweites Foto mit Lampe: nur im Kartenständer, wo Karte und Handy still liegen. Leuchtet die Lampe schon, ist das zweite Foto das ohne Licht. */
-const wantsLamp = card => settings.lamp && settings.stand && !settings.finish && !training.active && !$("torch").hidden && !card.energy;
+const wantsLamp = card => (settings.lamp || settings.test) && settings.stand && !settings.finish && !training.active && !$("torch").hidden && !card.energy;
 let flashing = false;
 const tinyContext = canvas().getContext("2d", { willReadFrequently: true });
 /** Wartet, bis sich die Belichtung eingependelt hat. @returns Millisekunden */
@@ -850,7 +850,7 @@ async function steady(least, most) {
 async function lampShot(double) {
   const { cut } = lastShot, was = lit; flashing = true;
   try {
-    if (!await setLight(!was)) { settings.lamp = false; saveSettings(); return null; }
+    if (!await setLight(!was)) { settings.lamp = false; saveSettings(); note("Lampe", "lässt sich nicht schalten"); return null; }
     const on = await steady(500, 1500), image = grab(largeContext, Math.min(1800, cut.w), cut);
     await setLight(was); const off = await steady(250, 1200);
     return { image, on, off, was };

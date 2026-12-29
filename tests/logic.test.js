@@ -644,3 +644,19 @@ test("Weißer Kartenständer: Karte und Umgebung getrennt messen, Belichtung nac
   assert.ok(Math.abs(meter(dark, quad).card - 110) < 3 && Math.abs(meter(dark, quad).around - 232) < 3);
   assert.deepEqual([exposureFor(100, 0, { min: -2, max: 2 }), exposureFor(190, 0, { min: -2, max: 2 }), exposureFor(50, 1.5, { min: -2, max: 2 }), exposureFor(50, 2, { min: -2, max: 2 })], [1, null, 2, null]);
 });
+test("Energie auf einem Stapel: Der Kartentyp der Karte darunter stört nicht", () => {
+  const types = i => Float32Array.from({ length: 18 }, (_, k) => k % 9 === i ? .85 : .5), m = new Matcher(catalog); m.looks = { row: new Map(), top: () => [{ card: m.cards[0], score: 0 }] };
+  const stack = (foot, i) => { const a = new Accumulator(); a.add({ ...parse([L("TRAINER", .04), L("Pokémon-Ausrüstung", .04), L("ENERGIE", .1), L("Basis--Energie", .15), L(foot, .95)]), looks: new Float32Array(1), types: types(i) }); return m.recognize(a.merged); };
+  for (const [foot, i, id] of [["SVE 008", 7, "sve-008"], ["SVE 007", 6, "sve-007"], ["SVEEN 001", 0, "sve-001"]]) { const r = stack(foot, i); assert.deepEqual([r.kind, r.matches[0].card.id, r.matches[0].language], ["confident", id, "de"]); }
+  assert.notEqual(stack("SVE 008", 1).kind, "confident"); // Symbol widerspricht der Nummer
+});
+test("Eine Ziffer der Gesamtzahl verlesen: Pinsir 003/157 ist 003/167", () => {
+  const m = new Matcher(catalog), looks = v => { m.looks = { row: new Map(m.cards.map((c, i) => [c.id, i])), top: () => [{ card: m.cards[0], score: .6 }] }; const a = new Float32Array(m.cards.length); for (const [id, x] of Object.entries(v)) a[m.looks.row.get(id)] = x; return a; };
+  const see = (v, foot = "003/157", times = 2) => { const a = new Accumulator(); for (let i = 0; i < times; i++) a.add({ ...parse([L("Pinsir", .09), L(foot, .95)]), looks: looks(v) }); return m.recognize(a.merged); };
+  const good = see({ "sv06-003": .6 }); assert.deepEqual([good.kind, good.matches[0].card.id], ["confident", "sv06-003"]);
+  assert.notEqual(see({ "sv06-003": .6 }, "003/157", 1).kind, "confident"); assert.notEqual(see({ "sv06-003": .2 }).kind, "confident"); assert.notEqual(see({ "sv06-003": .6, "xy8-3": .6 }).kind, "confident");
+});
+test("Holo im Kartenständer: spiegelndes Bild, aber klares Textfeld", () => {
+  const f = (id, pattern, wheel, match, sharp) => finishOf({ pattern, wheel, match, sharp }, { set: { id }, category: "Pokemon" });
+  assert.deepEqual([f("sv03.5", 2.57, .02, .52, .41), f("sv02", 4.12, 0, .38, .36), f("sv01", 2.41, .06, .42, .39), f("sv03", 7.88, .76, .67, .4), f("swsh9", 14.16, .08, .63, .34), f("swsh4.5", 7.69, .08, .61, .33)], ["flach", "flach", "flach", "reverse", "reverse", ""]);
+});
