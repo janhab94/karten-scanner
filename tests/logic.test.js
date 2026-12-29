@@ -759,3 +759,49 @@ test("Kartentext: Attacken führen zur richtigen Karte und entlarven die falsche
   const r = m.recognize({ ...seen, words: wordsOf("Rasanter Flug Strahlenschwinge Wenn du als Erster am Zug bist, kannst du diese Attacke während deines ersten Zuges einsetzen. Lege deine Handkarten auf deinen Ablagestapel") });
   assert.equal(r.kind, "ambiguous"); assert.equal(r.reason, "Kartentext passt zu einer anderen Karte"); assert.ok(r.matches.some(x => x.card.id === "swsh4-168"));
 });
+
+test("Sammlung: gleiche Karten stehen einmal da, Normal und Reverse getrennt", async () => {
+  const { together } = await import("../lib/collection.js"), row = (id, card, count, variant = null, language = "de", finish = "") => ({ entry: { id, card, count, variant, language, finish } });
+  const g = together([row("a", "x", 1, "n"), row("b", "y", 2), row("c", "x", 3, "n", "es"), row("d", "x", 1, "r"), row("e", "x", 1), row("f", "x", 1, null, "de", "flach")]);
+  assert.deepEqual(g.map(x => [x.count, x.rows.map(r => r.entry.id).join("")]), [[4, "ac"], [2, "b"], [1, "d"], [2, "ef"]]);
+  assert.deepEqual(together([row("a", "x", 1, "n"), row("b", "y", 1), row("c", "x", 1, "r")], true).map(x => x.rows[0].entry.id), ["a", "c", "b"]);
+});
+
+test("Kartenform: 63 × 88 passt, alles andere nicht", async () => {
+  const { shape } = await import("../lib/edgenet.js"), card = (w, h) => [[10, 20], [10 + w, 20], [10 + w, 20 + h], [10, 20 + h]];
+  assert.ok(shape(card(315, 440)) < 0.002);
+  assert.ok(shape(card(315, 400)) > 0.05);
+  assert.ok(shape([[0, 0], [300, 0], [300, 440], [0, 380]]) > 0.1);
+});
+
+test("Kartenkanten: ruhige Kanten gelten als sicher, bewegte nicht", async () => {
+  const { EdgeNet, shape } = await import("../lib/edgenet.js"), W = 600, H = 840, data = new Uint8ClampedArray(W * H * 4), true4 = [[100, 110], [500, 110], [500, 669], [100, 669]];
+  // Statt der echten Netze zwei Attrappen: Die eine meldet „sitzt“, die andere will weiter schieben. Die Genauigkeit der echten Netze prüft dieser Test nicht.
+  for (let i = 0; i < data.length; i += 4) { const x = i / 4 % W, y = i / 4 / W | 0, on = x >= 100 && x < 500 && y >= 110 && y < 669; data[i] = data[i + 1] = data[i + 2] = on ? 200 : 20; data[i + 3] = 255; }
+  const ort = { Tensor: class { constructor(type, values, dims) { Object.assign(this, { data: values, dims }); } } }, still = n => ({ run: async () => ({ y: { data: new Float32Array(n) } }) });
+  const image = { data, width: W, height: H }, r = await new EdgeNet(ort, still(8), still(8)).find(image, image, [true4]);
+  r.quad.forEach((p, k) => { assert.ok(Math.hypot(p[0] - true4[k][0], p[1] - true4[k][1]) < 0.01); }); assert.ok(r.doubt < 1 && shape(r.quad) < 0.01);
+  // Bewegt sich die Kante noch, gilt die Lage nicht als sicher
+  const restless = { run: async () => ({ y: { data: new Float32Array(8).fill(0.5) } }) };
+  assert.ok((await new EdgeNet(ort, still(8), restless).find(image, image, [true4])).doubt > 1);
+});
+
+test("Set-Symbol: Ausschnitte sind gegen Helligkeit ausgeglichen", async () => {
+  const { signs, SIDE } = await import("../lib/setsign.js"), W = 600, H = 825, make = f => { const data = new Uint8ClampedArray(W * H * 4); for (let i = 0; i < data.length; i += 4) { const x = i / 4 % W, y = i / 4 / W | 0; data[i] = data[i + 1] = data[i + 2] = f((x / 9 | 0) + (y / 9 | 0) & 1 ? 150 : 70); data[i + 3] = 255; } return { data, width: W, height: H }; };
+  const quad = [[0, 0], [W, 0], [W, H], [0, H]], a = signs(make(v => v), quad), b = signs(make(v => v * 0.6 + 30), quad);
+  assert.equal(a.length, 4 * SIDE * SIDE); let worst = 0; for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - b[i])); assert.ok(worst < 0.15, `${worst}`);
+});
+
+test("Set-Symbol: Liste passt zum Katalog", () => {
+  const list = JSON.parse(readFileSync(new URL("../data/signs.json", import.meta.url))), sets = new Set(JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url))).sets.map(s => s[0]));
+  assert.equal(new Set(list).size, 186); assert.ok(list.every(id => sets.has(id)));
+});
+
+test("Set-Symbol: ein unsicheres Netz gibt nie den Ausschlag", async () => {
+  const { judge } = await import("../lib/fusion.js"), m = new Matcher(JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url)))), a = m.byID.get("xy1-124"), b = m.byID.get("g1-71");
+  m.looks = { top: () => [{ card: a }, { card: b }], of: (_, id) => [a.id, b.id].includes(id) ? 0.8 : null }; m.signs = new Map([["xy1", 0], ["g1", 1]]);
+  const f = signs => { const l = judge(m, { looks: [], numbers: [], languageHints: [], signs }, [], new Set(), () => 0); return l.find(x => x.card === a).score - l.find(x => x.card === b).score; };
+  assert.equal(f([-1.5, -6]), 0); assert.ok(f([-0.05, -6]) > 2);
+  // Das Netz nennt ein Set, das keine der ähnlichen Karten hat: Dann hat es sich geirrt oder kennt das richtige nicht, und es zählt nicht.
+  m.signs = new Map([["xy1", 0], ["base1", 1]]); assert.equal(f([-8, -0.01]), 0);
+});

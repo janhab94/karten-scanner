@@ -1,4 +1,4 @@
-# Karten-Scanner (Testseite)
+# Foliant (Testseite)
 
 Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und Ergebnisse bleiben auf dem Gerät.
 
@@ -20,7 +20,10 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `lib/symbol.js`, `data/symbol.bin` | Kleines neuronales Netz für das Symbol der Basis-Energien, trainiert mit `tools/train-symbol.py` |
 | `lib/learned.js` | Lernt auf dem Gerät aus Bestätigungen und Korrekturen: Verwechselte Karten werden beim nächsten Mal nachgefragt, bis sie zweimal bestätigt sind. Karten ohne Katalogbild bekommen das Aussehen ihrer sicher gelesenen oder bestätigten Aufnahmen als Vergleichsbild, ohne Zutun |
 | `lib/words.js`, `data/words.bin` | Attacken, Fähigkeiten und Kartentext als Merkmal. Ab dem zweiten Bild, also nur bei noch unklaren Karten, liest die App auch die Mitte der Karte und vergleicht die Wörter mit rund 38.000 Karten (Deutsch, Englisch, Japanisch). Gebaut mit `tools/build-words.mjs` aus der offenen Datenbank von TCGdex |
-| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr, Sprache und Kartentext. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Mit Kartentext, an 999 wieder anderen Karten: 930 gezählt, 69 zur Prüfung, 0 falsch. Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
+| `lib/edgenet.js`, `data/edge.onnx`, `data/side.onnx` | Findet die genaue Kartenlage mit zwei kleinen neuronalen Netzen: erst grob an der ganzen Karte, dann jede Kante einzeln und vergrößert. Weil alle Karten 63 × 88 mm groß sind, prüft die App jedes Ergebnis an dieser Form. Nur dann gilt die Lage als sicher |
+| `lib/setsign.js`, `data/setsign.onnx`, `data/signs.json` | Liest das Set-Symbol, unterschieden werden 186 Sets. Läuft nur bei sicherer Kartenlage. Hilft vor allem bei Nachdrucken mit gleichem Bild und Text |
+| `tools/netze/` | Training der drei Netze: `lade.py` holt Kartenbilder, `lerne_*.py` trainiert, `onnx_*.py` speichert |
+| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr, Sprache, Kartentext und Set-Symbol. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Mit Kartentext, an 999 wieder anderen Karten: 930 gezählt, 69 zur Prüfung, 0 falsch. Mit Kartenlage und Set-Symbol, an 1.000 weiteren neuen Karten: 938 gezählt, 62 zur Prüfung, 0 falsch. Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
 | `tools/export-catalog.py` | Kartenkatalog neu erzeugen |
 
 Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kamera braucht HTTPS oder localhost).
@@ -34,6 +37,7 @@ Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kame
 Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/collection.js`, Kartendaten und Preise in `lib/cards.js`, Oberfläche in `collection-view.js`.
 
 - Kartendaten und Cardmarket-Preise kommen von [TCGdex](https://tcgdex.dev) und werden jeden Tag beim ersten Öffnen der App von selbst neu geladen, danach höchstens alle 12 Stunden. Ist die App geschlossen, lädt sie nichts. Es werden nur Karten-IDs angefragt, die Sammlung selbst wird nicht mitgeschickt.
+- Die Übersicht zeigt gleiche Karten einmal mit Anzahl (`together`). Gleich heißt: dieselbe Karte in derselben Ausführung. Normal, Holo und Reverse stehen nebeneinander, Sprachen und Zustände teilen sich eine Kachel und stehen einzeln in der Kartenansicht.
 - Normal und Reverse Holo teilen sich bei Cardmarket oft ein Produkt; der Reverse-Preis steht dann in den Feldern mit `-holo`. Fehlt ein Preis, bleibt er leer.
 - Der Wertverlauf besteht nur aus Tagesständen, die auf dem Gerät gespeichert wurden. Der Verlauf der Sammlung rechnet mit den heutigen Karten; vor ihrem ersten gespeicherten Preis zählt dieser.
 - „Gestiegen“ und „Gefallen“ (`moveOf`): 7-Tage-Durchschnitt von Cardmarket gegenüber 30 Tagen, mindestens 15 % und 0,50 €, ab 1 € je Karte, und der Preistrend zeigt in dieselbe Richtung. Bei offener Ausführung gibt es keinen Hinweis.
@@ -59,9 +63,11 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 
 ## Bedienung
 
-Drei Bereiche unten: Scannen, Sammlung, Einstellungen. Unter dem Kamerabild liegen Licht, Ausrichten und Jetzt lesen, oben im Bild der Umschalter Sammlung/Test. „Schnell prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
+Drei Bereiche unten: Scannen, Sammlung, Einstellungen. Oben im Bild stehen Zähler, Prüfliste und der Umschalter Sammlung/Test. Der Bildrand wird grün, wenn eine Karte erkannt ist, und orange bei einem Hinweis. Direkt unter dem Kamerabild steht die letzte Karte mit ✓ und ✗, darunter „Schnell prüfen“ und Licht, Ausrichten, Jetzt lesen. „Schnell prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
 
 In der Sammlung lassen sich über „Auswählen“ mehrere Karten löschen. „Sammlung leeren“ steht in den Einstellungen und leert auch die Scan-Liste. Beides lässt sich kurz danach zurücknehmen, ein gesicherter Stand bleibt im Verlauf auf GitHub.
+
+*Einstellungen → Aussehen*: Dunkel (Standard), Hell oder Automatisch wie das Handy. Die Farben stehen als Variablen oben in `style.css`, `showLook` in `index.html` setzt sie vor dem ersten Bild.
 
 ## Fehlerberichte
 

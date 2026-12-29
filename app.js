@@ -1,4 +1,4 @@
-/* global APP_VERSION: aus version.js */
+/* global APP_VERSION: aus version.js, showLook: aus index.html */
 import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
 import { Words, wordsOf } from "./lib/words.js";
@@ -22,7 +22,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, look: "dunkel", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 let items = stored(listName(), []), testLog = new TestLog(stored("testverlauf", null));
@@ -136,6 +136,8 @@ async function prepare() {
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
     const text = await fetch("./data/words.bin").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null); // fehlt er, geht es wie bisher ohne Kartentext
     if (text) matcher.words = new Words(text, matcher.cards);
+    const signs = await fetch("./data/signs.json").then(r => r.ok ? r.json() : null).catch(() => null);
+    if (signs) matcher.signs = new Map(signs.map((id, i) => [id, i]));
     matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
     relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
@@ -389,7 +391,7 @@ function loop() {
   }
 }
 
-const evidenceOf = ({ lines, looks, types, mark, body = [] }) => ({ ...parse(lines), looks, types, mark, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
+const evidenceOf = ({ lines, looks, types, mark, signs, body = [] }) => ({ ...parse(lines), looks, types, mark, signs, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
 const cutOff = "Karte nicht ganz im Bild. Etwas weiter weg halten";
 
 /** Unterscheidet eine Karte von Muster oder Schrift auf dem Untergrund. */
@@ -556,13 +558,13 @@ const label = id => { const c = matcher?.byID.get(id); return c ? { name: c.name
 
 function render() {
   const counted = items.filter(i => i.card).length, open = items.length - counted - items.filter(i => i.verdict === "unbekannt").length;
-  $("count").replaceChildren(element("b", { textContent: counted }), counted === 1 ? " Karte" : " Karten"); $("testBar").hidden = !settings.test;
+  $("count").replaceChildren(element("b", { textContent: counted.toLocaleString("de-DE") }), " ", element("span", { textContent: counted === 1 ? "Karte" : "Karten" })); $("count").classList.toggle("many", counted > 99); $("testBar").hidden = !settings.test;
   $("open").textContent = `${open} prüfen`; $("open").hidden = !open;
   for (const b of document.querySelectorAll("#mode button")) b.setAttribute("aria-pressed", (b.dataset.mode === "test") === settings.test);
   const waiting = items.filter(i => !i.verdict), known = waiting.filter(i => i.card).length;
   $("quick").hidden = !waiting.length; $("review").textContent = `Schnell prüfen (${waiting.length})`; $("allRight").hidden = !known;
   $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
-  $("list").replaceChildren(...items.map(item => {
+  const show = (item, tag) => {
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
     const guard = shield(item); if (guard) text.append(element("div", { className: `guard ${guard.includes("Toploader") ? "strong" : ""}`, textContent: guard }));
@@ -571,10 +573,14 @@ function render() {
     if (item.verdict) {
       const words = { richtig: ["right", "✓ Richtig erkannt"], korrigiert: ["wrong", item.wrong ? `✗ War falsch: ${label(item.wrong).name}` : "Von Hand gewählt"], unbekannt: ["wrong", "✗ Karte nicht gefunden"] }[item.verdict];
       actions.append(element("span", { className: `verdict ${words[0]}`, textContent: words[1] }));
-    } else if (item.card) actions.append(element("button", { textContent: "Richtig", onclick: () => { item.verdict = "richtig"; teach(item); save(); render(); } }), element("button", { textContent: "Falsch", onclick: () => choose(item) }));
-    else actions.append(element("button", { textContent: "Karte auswählen", onclick: () => choose(item) }));
-    return element("li", {}, item.image ? element("img", { src: item.image, alt: "" }) : element("div", { className: "noimg" }), text, actions);
-  }));
+    } else if (item.card) actions.append(element("button", { type: "button", className: "yes", textContent: "✓", ariaLabel: `${name}: richtig`, onclick: () => { item.verdict = "richtig"; teach(item); save(); render(); } }), element("button", { type: "button", className: "no", textContent: "✗", ariaLabel: `${name}: falsch`, onclick: () => choose(item) }));
+    else actions.append(element("button", { type: "button", textContent: "Auswählen", ariaLabel: "Karte auswählen", onclick: () => choose(item) }));
+    return element(tag, { className: "scan" }, item.image ? element("img", { src: item.image, alt: "" }) : element("div", { className: "noimg" }), text, actions);
+  };
+  // Die letzte Karte steht groß direkt unter der Kamera, die übrigen darunter.
+  $("last").hidden = !items.length; $("last").replaceChildren(...items.slice(0, 1).map(i => show(i, "div")));
+  $("earlier").hidden = !items.length; $("earlier").firstElementChild.textContent = items.length > 1 ? "Davor gescannt" : "";
+  $("list").replaceChildren(...items.slice(1).map(i => show(i, "li")));
 }
 
 /** Neues aus Bestätigungen und Korrekturen sofort beim Erkennen benutzen, hier und im Hintergrundprozess. */
@@ -619,7 +625,7 @@ function choose(item) {
 /** @param log eigener Verlauf für Fehlerberichte, sonst zählt der des Testmodus */
 function report(log = null) {
   const n = v => items.filter(v).length;
-  const head = [`Karten-Scanner Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, verschoben ${Math.round(settings.shiftX * 100)}|${Math.round(settings.shiftY * 100)} %, Kartenständer ${settings.stand ? "an" : "aus"}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Sammlung: ${collection?.collection.count ?? 0} Karten, Sicherung ${collection?.cloud.state ?? "aus"}, geöffnet ${navigator.standalone ? "vom Startbildschirm" : "im Browser"}`, `Objektive: ${lensNote || "–"}`,
+  const head = [`Foliant Protokoll · Version ${APP_VERSION.number} (${APP_VERSION.date}) · ${new Date().toLocaleString("de-DE")}`, `Gerät: ${navigator.userAgent}`, `Kamera: ${video.videoWidth}×${video.videoHeight}, Zoom ${settings.zoom}, verschoben ${Math.round(settings.shiftX * 100)}|${Math.round(settings.shiftY * 100)} %, Kartenständer ${settings.stand ? "an" : "aus"}, Rechenkerne ${threads}, Linse „${stream?.getVideoTracks()[0]?.label ?? "–"}“`, `Sammlung: ${collection?.collection.count ?? 0} Karten, Sicherung ${collection?.cloud.state ?? "aus"}, geöffnet ${navigator.standalone ? "vom Startbildschirm" : "im Browser"}`, `Objektive: ${lensNote || "–"}`,
     `Scans ${items.length} · richtig ${n(i => i.verdict === "richtig")} · falsch erkannt ${n(i => i.wrong)} · zur Prüfung ${n(i => i.reason)} · nicht bewertet ${n(i => !i.verdict)}`];
   const test = settings.test ? ["\n=== TESTMODUS ===", `Beginn ${new Date(testLog.start).toLocaleString("de-DE")}, Dauer ${Math.round((Date.now() - testLog.start) / 1000)} s`, ...summary(items, id => label(id).name, testLog.placed), "", "=== EINSTELLUNGEN ===", JSON.stringify(settings), `Bild ${view ? `${view.W}×${view.H}, Rahmen ${Math.round(view.region.x)}|${Math.round(view.region.y)} ${Math.round(view.region.w)}×${Math.round(view.region.h)} im Kamerabild` : "–"}`, `Kamera ${JSON.stringify(stream?.getVideoTracks()[0]?.getSettings?.() ?? {}, (k, v) => /Id$/.test(k) ? undefined : v)}`, "", "=== SCANS ==="] : [];
   const run = log ?? (settings.test ? testLog : null), lines = log ? log.lines.slice(-1500) : run?.lines, gone = run ? run.dropped + run.lines.length - lines.length : 0;
@@ -696,6 +702,7 @@ $("allRight").onclick = () => {
 function describeRead(shot, result, e) {
   const r = matcher.recognize(e), top = matcher.looks.top(e.looks, 3).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ");
   return [`Aufnahme ${engine.attempts + 1}, ${result.ms} ms, ${shot.places.length} mögliche Lagen, genommen ${(result.place ?? 0) + 1}, ${result.fitted ? `am Katalogbild ausgerichtet ${result.fitted.toFixed(2)}` : shot.loose ? "nach Text" : "nach Kante"}${result.fits != null ? `, ${shot.rows.length} Kandidaten verglichen, beste ${result.fits.toFixed(2)}` : ""}, Breite ${Math.round(result.size)} px`, `Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"}${result.closer?.length ? ` (vergrößert: ${result.closer.join(" ")})` : ""}`, `Namen ${e.names.join(" ") || "–"}`, `Set ${e.codes.join(" ") || "–"}`, `KP ${e.hp ?? "–"}`, `Jahr ${e.year ?? "–"}`, e.energy ? "Energie" : "", `Bild ${top}`,
+    result.doubt != null ? `Kanten ${result.doubt < 1 ? "sicher" : "unsicher"} (${Number.isFinite(result.doubt) ? result.doubt.toFixed(2) : "–"})${result.signs && matcher.signs ? `, Set-Symbol ${[...matcher.signs.keys()].map((id, i) => [id, result.signs[i]]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => `${id} ${Math.round(Math.exp(v) * 100)} %`).join(", ")}` : ""}` : "",
     result.body?.length ? `Kartentext „${result.body.map(l => l.text).join(" / ").slice(0, 160)}“ (${result.bodyMs} ms)` : "",
     `Urteil ${{ confident: "sicher", ambiguous: "unklar", none: "nichts" }[r.kind]}${r.reason ? ` (${r.reason})` : ""} ${r.matches.slice(0, 2).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ")}`].filter(Boolean).join(" · ");
 }
@@ -749,14 +756,16 @@ $("placed").oninput = () => { const v = $("placed").valueAsNumber; testLog.place
 function showReports() {
   const cloud = collection?.cloud, on = settings.report, linked = Boolean(cloud?.connected), time = reports.at && new Date(reports.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   $("report").checked = on; $("reportNow").hidden = !on || !linked; $("reportNow").disabled = reports.state === "sendet";
-  $("reportState").textContent = !linked ? on ? "Es wird nichts gesendet: Verbinde zuerst unten „Auf GitHub sichern“." : "Dafür muss unten „Auf GitHub sichern“ verbunden sein." : !on ? "Aus. Es wird nichts gesendet." : { bereit: "An. Der erste Bericht kommt nach dem nächsten Scan.", sendet: "Sendet …", gut: `✓ Zuletzt gesendet: ${time} Uhr`, offline: "Keine Verbindung. Wird später gesendet.", fehler: `Senden klappt nicht: ${reports.error}` }[reports.state];
+  $("reportState").textContent = !linked ? on ? "Es wird nichts gesendet: Verbinde zuerst oben „Auf GitHub sichern“." : "Dafür muss oben „Auf GitHub sichern“ verbunden sein." : !on ? "Aus. Es wird nichts gesendet." : { bereit: "An. Der erste Bericht kommt nach dem nächsten Scan.", sendet: "Sendet …", gut: `✓ Zuletzt gesendet: ${time} Uhr`, offline: "Keine Verbindung. Wird später gesendet.", fehler: `Senden klappt nicht: ${reports.error}` }[reports.state];
 }
 $("report").onchange = () => { settings.report = $("report").checked; saveSettings(); note("Start", `Fehlerberichte an, Version ${APP_VERSION.number}`); showReports(); if (settings.report) { for (const p of proofs.filter(p => items.some(i => i.id === p.id))) reports.add(`scan-${[...items].reverse().findIndex(i => i.id === p.id) + 1}.jpg`, p.blob); reports.send(true); } };
 $("reportNow").onclick = () => reports.send(true);
 
 // MARK: Einstellungen
 
-const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; $("lamp").checked = settings.lamp; showReports(); };
+const markLook = () => { for (const b of document.querySelectorAll("#look button")) b.setAttribute("aria-pressed", b.dataset.look === settings.look); };
+for (const b of document.querySelectorAll("#look button")) b.onclick = () => { settings.look = b.dataset.look; saveSettings(); showLook(); markLook(); };
+const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; $("lamp").checked = settings.lamp; markLook(); showReports(); };
 // MARK: Ausschnitt einrichten
 
 $("aimOpen").onclick = () => {

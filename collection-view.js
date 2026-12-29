@@ -1,7 +1,7 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
 import { Cloud } from "./lib/cloud.js";
-import { Collection, CONDITIONS, facts, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, settledVariant, valueOf, variants, worthByDay } from "./lib/collection.js";
+import { Collection, CONDITIONS, facts, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, together, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describeShine, shineOf } from "./lib/foil.js";
 import { finishOf } from "./lib/shine.js";
@@ -55,7 +55,7 @@ export class CollectionView {
     try { const raw = localStorage.getItem(STORE); if (raw) this.collection = new Collection(Collection.parse(JSON.parse(raw)).slice()); } catch { this.readable = false; }
     this.ready = this.cards.restore().then(() => { for (const id of new Set(this.collection.entries.map(e => e.card))) if (this.cards.info(id)) this.collection.settle(id, this.cards.info(id)); });
     for (const b of document.querySelectorAll("#filters button")) b.onclick = () => { this.filter = b.dataset.filter; this.limit = 120; this.render(); };
-    $("worth").ontoggle = () => { if ($("worth").open) this.renderWorth(); };
+    $("showAll").onclick = () => { this.filter = "alle"; $("find").value = $("bySet").value = ""; this.limit = 120; this.render(); };
     $("find").oninput = $("sort").onchange = $("bySet").onchange = () => { this.limit = 120; this.render(); };
     $("more").onclick = () => { this.limit += 240; this.render(); };
     $("shiny").onclick = () => {
@@ -199,37 +199,43 @@ export class CollectionView {
     const total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0), without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), vague = all.some(r => r.price.value != null && !r.price.exact);
     const dates = all.map(r => r.info?.pricing?.cardmarket?.updated?.slice(0, 10) ?? r.options.find(v => v.market)?.market.updated?.slice(0, 10)).filter(Boolean).sort();
     const different = new Set(all.map(r => r.entry.card)).size, count = this.collection.count;
-    $("summary").textContent = all.length ? [`${different} verschiedene`, dates.length && `Cardmarket-Preistrend, Stand ${dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} bis ${day(dates.at(-1))}`}`].filter(Boolean).join(" · ") : "Erkannte Karten landen automatisch hier.";
+    $("summary").textContent = all.length ? [`${different} verschiedene`, dates.length && `Preise vom ${dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} bis ${day(dates.at(-1))}`}`].filter(Boolean).join(" · ") : ""; $("welcome").hidden = all.length > 0; $("value").hidden = !all.length;
     $("amount").textContent = count.toLocaleString("de-DE");
     $("total").textContent = all.length && without === count ? "–" : `${vague ? "ab " : ""}${euro(total)}`;
     const loaded = Math.max(0, ...this.collection.entries.map(e => this.cards.known.get(e.card)?.fetched ?? 0)), when = new Date(loaded).toDateString() === new Date().toDateString() ? "heute" : `am ${new Date(loaded).toLocaleDateString("de-DE")}`;
-    const notes = [this.progress ?? (loaded ? `Preise zuletzt geladen: ${when} um ${new Date(loaded).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.` : null), !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
-    $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t }))); $("notes").hidden = !notes.length;
+    const alerts = [this.progress, !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null].filter(Boolean);
+    $("alerts").textContent = alerts.join(" "); $("alerts").hidden = !alerts.length;
+    const notes = [dates.length ? "Es zählt der Cardmarket-Preistrend." : null, loaded ? `Preise zuletzt geladen: ${when} um ${new Date(loaded).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.` : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
+    $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t })));
     $("collectionTools").hidden = $("selects").hidden = !all.length;
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${all.filter(r => r.card.set.id === s.id).reduce((n, r) => n + r.entry.count, 0)})`, s.id, false, s.id === set)));
-    const copies = new Map(); for (const e of this.collection.entries) copies.set(e.card, (copies.get(e.card) ?? 0) + e.count);
-    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(r.entry.card) > 1 : f === "offen" ? r.open : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", toploader: "Toploader", huelle: "Hülle" };
+    const copies = new Map(); for (const e of this.collection.entries) copies.set(sameKind(e), (copies.get(sameKind(e)) ?? 0) + e.count);
+    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", toploader: "Toploader", huelle: "Hülle" };
     for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.filter(r => fits(r, f)).reduce((n, r) => n + r.entry.count, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt"].includes(f); }
-    $("worth").hidden = !all.length; if ($("worth").open) this.renderWorth();
+    const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && (!needle || [...Object.values(r.card.names), r.card.name, r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => key(t).includes(needle))));
     const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => a.card.name.localeCompare(b.card.name, "de"), nummer: (a, b) => a.card.set.name.localeCompare(b.card.set.name, "de") || a.card.local.localeCompare(b.card.local, "de", { numeric: true }) }[$("sort").value];
     rows.sort(order);
-    $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0; $("more").hidden = rows.length <= this.limit;
+    $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0;
+    const limits = [this.filter !== "alle" && names[this.filter], $("bySet").value && sets.find(s => s.id === $("bySet").value)?.name, needle && `„${$("find").value.trim()}“`].filter(Boolean);
+    $("active").hidden = !limits.length; $("activeText").textContent = limits.length ? `${rows.reduce((n, r) => n + r.entry.count, 0).toLocaleString("de-DE")} von ${count.toLocaleString("de-DE")} Karten: ${limits.join(", ")}` : "";
+    const groups = together(rows, $("sort").value !== "wert"); $("more").hidden = groups.length <= this.limit; // jede Karte je Ausführung einmal, mit Anzahl
     this.shown = rows.map(r => r.entry.id);
     if (this.picking) for (const id of this.picking) if (!this.collection.get(id)) this.picking.delete(id);
     const chosen = this.picking ? this.collection.entries.filter(e => this.picking.has(e.id)).reduce((n, e) => n + e.count, 0) : 0;
     document.body.classList.toggle("choosing", !!this.picking); $("choose").textContent = this.picking ? "Fertig" : "Auswählen"; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen;
     // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
-    $("cards").replaceChildren(...rows.slice(0, this.limit).map(r => {
-      const variant = this.variantName(r), price = `${r.price.value != null && !r.price.exact ? "ab " : ""}${r.price.value == null ? "kein Preis" : euro(r.price.value)}`, picked = this.picking?.has(r.entry.id) ?? null, state = [picked, r.entry.count, variant, price, r.move?.way && r.move.percent, r.info?.image, r.card.name].join("|");
-      const before = old.get(r.entry.id);
+    $("cards").replaceChildren(...groups.slice(0, this.limit).map(({ rows, count, kind: same }) => {
+      const r = rows[0], ids = rows.map(x => x.entry.id), values = rows.map(x => x.price.value).filter(v => v != null), low = values.length ? Math.min(...values) : null, from = rows.some(x => x.price.value != null && !x.price.exact) || new Set(values).size > 1;
+      const variant = [...new Set(rows.map(x => this.variantName(x)).filter(Boolean))].join(", ") || null, price = `${low != null && from ? "ab " : ""}${low == null ? "kein Preis" : euro(low)}`, picked = this.picking ? ids.every(id => this.picking.has(id)) : null, state = [picked, count, ids, variant, price, r.move?.way && r.move.percent, r.info?.image, r.card.name].join("|");
+      const before = old.get(same);
       if (before?.dataset.state === state) return before;
-      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } this.picking.has(r.entry.id) ? this.picking.delete(r.entry.id) : this.picking.add(r.entry.id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), r.entry.count > 1 ? element("span", { className: "times", textContent: `×${r.entry.count}` }) : null,
-        element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, variant ? element("small", { className: r.open ? "open" : "", textContent: variant }) : null));
-      li.dataset.id = r.entry.id; li.dataset.state = state;
+      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } for (const id of ids) picked ? this.picking.delete(id) : this.picking.add(id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), count > 1 ? element("span", { className: "times", textContent: `×${count}`, ariaLabel: `${count} Stück` }) : null,
+        element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, variant ? element("small", { className: rows.some(x => x.open) ? "open" : shineOf(r.info, r.options.find(v => v.id === r.entry.variant)).area ? "foiled" : "plain", textContent: variant }) : null));
+      li.dataset.id = same; li.dataset.state = state;
       return li;
     }));
   }
@@ -328,10 +334,11 @@ export class CollectionView {
   /** Löscht Exemplare nach Rückfrage. Kurz danach lässt es sich noch zurücknehmen. */
   discard(entry, n) {
     const { name } = this.card(entry.card), copy = structuredClone(entry), all = n >= entry.count;
-    if (!confirm(`${n > 1 ? `Alle ${n} Exemplare von ${name}` : name} aus der Sammlung löschen?`)) return;
+    if (!confirm(`${n > 1 ? `${this.collection.entries.some(e => e !== entry && e.card === entry.card) ? "Diese" : "Alle"} ${n} Exemplare von ${name}` : name} aus der Sammlung löschen?`)) return;
     this.collection.setCount(entry.id, entry.count - n); this.save();
-    if (all) $("detail").close(); else this.renderDetail();
-    this.offerUndo(`${n > 1 ? `${n}× ` : ""}${name} gelöscht`, () => this.collection.putBack(copy, n), all ? document.body : $("detail"));
+    const rest = all && this.collection.entries.find(e => e.card === copy.card); if (rest) this.open = rest.id; // weitere Exemplare derselben Karte: dort weitermachen
+    if (all && !rest) $("detail").close(); else this.renderDetail();
+    this.offerUndo(`${n > 1 ? `${n}× ` : ""}${name} gelöscht`, () => { this.collection.putBack(copy, n); if (!this.collection.get(this.open)) this.open = this.collection.entries.find(e => e.card === copy.card)?.id; }, all && !rest ? document.body : $("detail"));
   }
   offerUndo(text, restore, place = document.body, seconds = 10) {
     clearTimeout(this.undoTimer); $("undoText").textContent = text; $("undo").hidden = false; place.append($("undo"));
@@ -371,17 +378,37 @@ export class CollectionView {
       if (entry.count === 1 && !confirm(`${card.name} aus der Sammlung entfernen?`)) return;
       this.collection.setCount(entry.id, entry.count - 1); this.save(); this.renderDetail();
     } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.more(entry.id); this.save(); this.renderDetail(); if (entry.check) alert("Die weitere Karte steht als eigener Eintrag in der Sammlung, weil der geprüfte Zustand nur für diese hier gilt."); } }));
-    const parts = [element("div", { className: "large" }, this.shiny(entry, info, options.find(v => v.id === entry.variant), true)), element("h2", { textContent: card.name }),
-      element("p", { className: "sub", textContent: [card.set.name, card.set.id !== "energie" && `${card.local}${card.set.official ? `/${card.set.official}` : ""}`].filter(Boolean).join(" · ") })];
+    const parts = [element("div", { className: "large" }, this.shiny(entry, info, options.find(v => v.id === entry.variant), true))];
+    const title = element("div", { className: "title" }, element("h2", { textContent: card.name }),
+      element("p", { className: "sub", textContent: [card.set.name, card.set.id !== "energie" && `${card.local}${card.set.official ? `/${card.set.official}` : ""}`].filter(Boolean).join(" · ") })); parts.push(title);
     const badges = [rarityOf(info), this.variantName(r)].filter(Boolean);
-    if (badges.length) parts.push(element("p", { className: "badges" }, ...badges.map(t => element("span", { textContent: t, className: t === "Ausführung offen" ? "open" : "" }))));
+    if (badges.length) title.append(element("p", { className: "badges" }, ...badges.map(t => element("span", { textContent: t, className: t === "Ausführung offen" ? "open" : "" }))));
 
-    // Preis
-    if (price?.trend != null) parts.push(element("p", { className: "worth", textContent: euro(price.trend) }), element("p", { className: "sub", textContent: `Preistrend Cardmarket, Stand ${day(price.updated)}${entry.count > 1 ? ` · ${entry.count} Stück: ${euro(price.trend * entry.count)}` : ""}` }));
-    else if (r.price.value != null) parts.push(element("p", { className: "worth", textContent: r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value) }), element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." }));
-    else parts.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
-    if (r.move?.way) parts.push(element("p", { className: `move-note ${r.move.way > 0 ? "up" : "down"}`, textContent: `${r.move.way > 0 ? "▲ Gestiegen" : "▼ Gefallen"}: 7 Tage ${euro(r.move.to)}, 30 Tage ${euro(r.move.from)} (${percent(r.move.percent)})` }));
-    if (r.guard) parts.push(element("p", { className: `guard ${r.guard === "toploader" ? "strong" : ""}`, textContent: `Schutz: ${PROTECTION[r.guard]}${r.open ? ". Vorsichtshalber nach dem höchsten möglichen Preis" : ""}` }));
+    // Mehrere Einträge derselben Karte, etwa in zwei Sprachen oder als Holo und Reverse: hier umschalten
+    const copies = this.collection.entries.filter(e => e.card === entry.card), total = copies.reduce((n, e) => n + e.count, 0);
+    if (copies.length > 1) parts.push(element("h3", { textContent: `Du hast diese Karte ${total}-mal` }), element("div", { className: "copies" }, ...copies.map(e => element("button", { type: "button", ariaPressed: e === entry, onclick: () => { this.open = e.id; this.renderDetail(); },
+      textContent: `${e.count}× ${[this.languages[e.language] ?? "Sprache offen", this.variantName(this.row(e)), e.condition].filter(Boolean).join(" · ")}` }))));
+
+    // Preis, Verlauf und Schutz in einem Kasten
+    const past = Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1), value = [], below = [];
+    const trend = (name, text, days = []) => value.push(element("div", { className: "trend" }, element("div", {}, element("p", { className: "sub", textContent: name }), element("p", { className: "worth", textContent: text })), this.step(days)));
+    if (price?.trend != null) { trend("Preistrend Cardmarket", euro(price.trend), past); below.push(`Stand ${day(price.updated)}.`); }
+    else if (r.price.value != null) { trend("Preistrend Cardmarket", r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value)); value.push(element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." })); }
+    else value.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
+    if (r.move?.way) value.push(element("p", { className: `move-note ${r.move.way > 0 ? "up" : "down"}`, textContent: `${r.move.way > 0 ? "▲ Gestiegen" : "▼ Gefallen"}: 7 Tage ${euro(r.move.to)}, 30 Tage ${euro(r.move.from)} (${percent(r.move.percent)})` }));
+    if (price) value.push(this.chart(past, "Preis"));
+    if (price?.trend != null && entry.count > 1) value.push(line(`${entry.count} Stück zusammen`, euro(price.trend * entry.count)));
+    if (r.guard) { value.push(line("Schutz", PROTECTION[r.guard], r.guard === "toploader" ? "strong" : "")); if (r.open) below.push("Der Schutz richtet sich vorsichtshalber nach dem höchsten möglichen Preis."); }
+    if (price) {
+      const rows = [["Günstigstes Angebot", price.low], ["Durchschnitt 30 Tage", price.avg30], ["Durchschnitt 7 Tage", price.avg7], ["Durchschnitt 1 Tag", price.avg1]].filter(([, v]) => v != null).map(([k, v]) => line(k, euro(v)));
+      if (price.us != null) rows.push(line("US-Markt (TCGplayer)", price.us.toLocaleString("de-DE", { style: "currency", currency: "USD" })));
+      if (price.product) rows.push(line("Cardmarket-Produktnummer", String(price.product)));
+      value.push(...rows.splice(0, 2)); if (rows.length) value.push(element("details", { open: !!this.allPrices, ontoggle: e => { this.allPrices = e.target.open; } }, element("summary", { textContent: "Alle Preise" }), ...rows));
+    }
+    if (r.price.value != null) below.push("Der Preis gilt für alle Zustände und Sprachen zusammen. Cardmarket gibt ihn nicht getrennt heraus.");
+    parts.push(element("h3", { textContent: "Preis" }), element("div", { className: "box" }, ...value)); if (below.length) parts.push(element("p", { className: "hint", textContent: below.join(" ") }));
+    const own = options.find(v => v.id === entry.variant), other = own && options.find(v => !v.special && v.type === own.type && v.first !== own.first && v.market?.idProduct && v.market.idProduct === own.market?.idProduct);
+    if (other) parts.push(element("p", { className: "hint", textContent: `Cardmarket führt diese Karte mit und ohne Stempel „Edition 1“ als ein Produkt. ${own.first ? "Mit Stempel ist sie oft mehr wert als der angezeigte Preis." : "Angebote mit Stempel sind im Preis enthalten."}` }));
 
     // Mein Exemplar
     const mine = [];
@@ -395,28 +422,19 @@ export class CollectionView {
     if (entry.count > 1 && options.length > 1) mine.push(element("button", { type: "button", textContent: "Ein Exemplar hat eine andere Ausführung", onclick: () => {
       const other = $("other"); other.replaceChildren(...options.filter(v => v.id !== entry.variant).map(v => element("button", { type: "button", textContent: v.name, onclick: () => { const e = this.collection.split(entry.id, { variant: v.id }); if (e) { this.open = e.id; this.save(); this.renderDetail(); $("detail").scrollTop = 0; } } }))); other.hidden = false;
     } }), element("div", { id: "other", hidden: true }));
-    parts.push(element("h3", { textContent: "Meine Karte" }), element("div", {}, ...mine));
-    parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `Alle ${entry.count} löschen`]] : [[1, "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
+    parts.push(element("h3", { textContent: "Meine Karte" }), element("div", { className: "box" }, ...mine));
+    parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `${copies.length > 1 ? "Diese" : "Alle"} ${entry.count} löschen`]] : [[1, copies.length > 1 ? "Dieses Exemplar löschen" : "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
     if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.language)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
-    const own = options.find(v => v.id === entry.variant), other = own && options.find(v => !v.special && v.type === own.type && v.first !== own.first && v.market?.idProduct && v.market.idProduct === own.market?.idProduct);
-    if (other) parts.push(element("p", { className: "hint", textContent: `Cardmarket führt diese Karte mit und ohne Stempel „Edition 1“ als ein Produkt. ${own.first ? "Mit Stempel ist sie oft mehr wert als der angezeigte Preis." : "Angebote mit Stempel sind im Preis enthalten."}` }));
-    if (r.price.value != null) parts.push(element("p", { className: "hint", textContent: "Der Preis gilt für alle Zustände und Sprachen zusammen. Cardmarket gibt ihn nicht getrennt heraus." }));
 
-    if (options.length) parts.push(element("h3", { textContent: "So sehen die Ausführungen aus" }), element("div", { className: "looks" }, ...options.map(v => element("figure", {}, this.shiny(entry, info, v), element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("p", { textContent: describeShine(shineOf(info, v), v.foil) }))))),
+    if (options.length) parts.push(element("h3", { textContent: "So sehen die Ausführungen aus" }), element("div", { className: "box looks" }, ...options.map(v => element("figure", {}, this.shiny(entry, info, v), element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("p", { textContent: describeShine(shineOf(info, v), v.foil) }))))),
       element("p", { className: "hint", textContent: "Der Glanz ist nachgestellt, das sind keine Fotos der Ausführungen. Echter Glanz sieht je nach Licht anders aus." }));
 
-    if (price) {
-      const rows = [["Günstigstes Angebot", price.low], ["Durchschnitt 1 Tag", price.avg1], ["Durchschnitt 7 Tage", price.avg7], ["Durchschnitt 30 Tage", price.avg30]].filter(([, v]) => v != null).map(([k, v]) => line(k, euro(v)));
-      if (price.us != null) rows.push(line("US-Markt (TCGplayer)", price.us.toLocaleString("de-DE", { style: "currency", currency: "USD" })));
-      if (price.product) rows.push(line("Cardmarket-Produktnummer", String(price.product)));
-      parts.push(element("h3", { textContent: "Preise" }), element("dl", {}, ...rows), element("h3", { textContent: "Wertverlauf" }), this.chart(Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1), "Preis"));
-    }
     const list = facts(info, set);
-    if (list.length) parts.push(element("h3", { textContent: "Karteninfos" }), element("dl", {}, ...list.map(([k, v]) => line(k, v))));
+    if (list.length) parts.push(element("h3", { textContent: "Karteninfos" }), element("dl", { className: "box" }, ...list.map(([k, v]) => line(k, v))));
     const moves = [...(info?.abilities ?? []).map(a => ({ kind: a.type ?? "Fähigkeit", ...a })), ...(info?.attacks ?? []).map(a => ({ kind: a.cost?.join(", "), ...a }))];
-    if (moves.length) parts.push(element("h3", { textContent: "Fähigkeiten und Attacken" }), ...moves.map(m => element("div", { className: "move" }, element("div", {}, element("strong", { textContent: m.name ?? "" }), m.damage != null ? element("b", { textContent: m.damage }) : null), m.kind ? element("small", { textContent: m.kind }) : null, m.effect ? element("p", { textContent: m.effect }) : null)));
-    if (info?.effect) parts.push(element("h3", { textContent: "Kartentext" }), element("p", { textContent: info.effect }));
-    if (info?.description) parts.push(element("h3", { textContent: "Beschreibung" }), element("p", { textContent: info.description }));
+    if (moves.length) parts.push(element("h3", { textContent: "Fähigkeiten und Attacken" }), element("div", { className: "box" }, ...moves.map(m => element("div", { className: "move" }, element("div", {}, element("strong", { textContent: m.name ?? "" }), m.damage != null ? element("b", { textContent: m.damage }) : null), m.kind ? element("small", { textContent: m.kind }) : null, m.effect ? element("p", { textContent: m.effect }) : null))));
+    if (info?.effect) parts.push(element("h3", { textContent: "Kartentext" }), element("p", { className: "box text", textContent: info.effect }));
+    if (info?.description) parts.push(element("h3", { textContent: "Beschreibung" }), element("p", { className: "box text", textContent: info.description }));
     parts.push(element("p", { className: "hint", textContent: `Hinzugefügt am ${new Date(entry.added).toLocaleDateString("de-DE")}. Kartendaten und Preise: TCGdex.` }));
 
     // Bild nicht neu laden, wenn sich nur Angaben ändern.
@@ -427,18 +445,25 @@ export class CollectionView {
 
   /** Wert der ganzen Sammlung über die gespeicherten Tage */
   renderWorth() {
-    const days = worthByDay(this.collection.entries, id => this.cards.info(id), id => this.cards.known.get(id)?.history), step = days.length > 1 ? days.at(-1)[1] - days[0][1] : 0;
-    $("worthBody").replaceChildren(this.chart(days, "Wert"), ...(days.length > 1 ? [element("p", { textContent: `${step < 0 ? "−" : "+"}${euro(Math.abs(step))} seit ${day(days[0][0])}. Gerechnet mit den Karten, die du heute hast.` })] : []),
+    const days = worthByDay(this.collection.entries, id => this.cards.info(id), id => this.cards.known.get(id)?.history), several = days.length > 1, chart = this.chart(days, "Wert");
+    $("curve").hidden = $("step").hidden = !several; $("curve").replaceChildren(...(several ? [chart] : [])); $("step").replaceChildren(...(several ? this.step(days).childNodes : []));
+    $("worthBody").replaceChildren(several ? element("p", { textContent: "Der Verlauf ist mit den Karten gerechnet, die du heute hast." }) : chart,
       element("p", { textContent: `Eine Karte gilt als gestiegen oder gefallen, wenn der Durchschnitt der letzten 7 Tage mindestens ${MOVE.percent}\u00a0% und ${euro(MOVE.amount)} vom 30-Tage-Durchschnitt abweicht. Karten unter ${euro(MOVE.price)} zählen nicht, ihre Preise schwanken zu stark.` }));
   }
 
+  /** Veränderung seit dem ersten gespeicherten Tag */
+  step(days) {
+    if (days.length < 2) return null;
+    const change = days.at(-1)[1] - days[0][1], way = Math.abs(change) < 0.005 ? 0 : Math.sign(change);
+    return element("p", { className: "step" }, element("b", { className: ["down", "", "up"][way + 1], textContent: way ? `${way > 0 ? "▲ +" : "▼ −"}${euro(Math.abs(change))}` : "Unverändert" }), " ", element("span", { textContent: `seit ${day(days[0][0])}` }));
+  }
   /** Nur echte, an verschiedenen Tagen gespeicherte Werte. */
   chart(days, name) {
     if (days.length < 2) return element("p", { className: "sub", textContent: "Ab dem zweiten Tag siehst du hier eine Kurve. Jeder Tag, an dem du die Sammlung öffnest, wird gespeichert." });
-    const W = 340, H = 120, t = days.map(d => Date.parse(d[0])), v = days.map(d => d[1]), low = Math.min(...v), high = Math.max(...v), x = i => 6 + (t[i] - t[0]) / (t.at(-1) - t[0]) * (W - 12), y = i => high === low ? H / 2 : H - 10 - (v[i] - low) / (high - low) * (H - 20);
+    const W = 340, H = 120, t = days.map(d => Date.parse(d[0])), v = days.map(d => d[1]), low = Math.min(...v), high = Math.max(...v), x = i => (t[i] - t[0]) / (t.at(-1) - t[0]) * W, y = i => high === low ? H / 2 : H - 10 - (v[i] - low) / (high - low) * (H - 20);
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), add = (tag, attributes) => { const e = document.createElementNS(svg.namespaceURI, tag); for (const [k, a] of Object.entries(attributes)) e.setAttribute(k, a); svg.append(e); };
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${name} von ${euro(v[0])} am ${day(days[0][0])} bis ${euro(v.at(-1))} am ${day(days.at(-1)[0])}`);
-    add("polyline", { points: v.map((_, i) => `${x(i)},${y(i)}`).join(" ") }); v.forEach((_, i) => add("circle", { cx: x(i), cy: y(i), r: 3 }));
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.setAttribute("preserveAspectRatio", "none"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", `${name} von ${euro(v[0])} am ${day(days[0][0])} bis ${euro(v.at(-1))} am ${day(days.at(-1)[0])}`);
+    const points = v.map((_, i) => `${x(i)},${y(i)}`).join(" "); add("polygon", { points: `0,${H} ${points} ${W},${H}` }); add("polyline", { points });
     return element("figure", {}, svg, element("figcaption", {}, element("span", { textContent: `${day(days[0][0])}: ${euro(v[0])}` }), element("span", { textContent: `${day(days.at(-1)[0])}: ${euro(v.at(-1))}` })));
   }
 

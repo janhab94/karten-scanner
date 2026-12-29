@@ -7,9 +7,11 @@ import { Looks } from "./lib/looks.js";
 import { SymbolNet } from "./lib/symbol.js";
 import { meter } from "./lib/light.js";
 import { CROP, EDGE, measure, glitter } from "./lib/shine.js";
+import { EdgeNet } from "./lib/edgenet.js";
+import { SignNet } from "./lib/setsign.js";
 import { homography, warp } from "./lib/vision.js";
 
-let reader, looks, symbol, last = null, scene = null;
+let edge, sign, reader, looks, symbol, last = null, scene = null;
 
 async function load(url, done) {
   const response = await fetch(url);
@@ -53,6 +55,9 @@ async function init({ threads, sizes }) {
   looks = new Looks(looksData); symbol = new SymbolNet(symbolData);
   postMessage({ type: "progress", value: 1 });
   const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
+  // Kanten und Set-Symbol helfen nur mit. Lädt eines dieser Netze nicht, scannt die App ohne es weiter.
+  const small = name => ort.InferenceSession.create(`./data/${name}.onnx`, options), optional = async make => { try { return await make(); } catch (error) { console.warn(error); return null; } };
+  edge = await optional(async () => new EdgeNet(ort, await small("edge"), await small("side"))); sign = await optional(async () => new SignNet(ort, await small("setsign")));
   reader = new CardReader(ort, await ort.InferenceSession.create(det, options), await ort.InferenceSession.create(rec, options), characters.split("\n"));
 }
 
@@ -104,9 +109,13 @@ onmessage = async ({ data }) => {
       data.rows.forEach((row, i) => { scores[row] = Math.max(scores[row], r.scores[i]); }); fits = r.score;
       if (!fitted && r.score >= 0.75) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); }
     }
+    // Kanten genau bestimmen. Ist die Lage sicher, wird genau dort gelesen, und nur dann zählt auch das Set-Symbol; sonst bleibt es bei der bisherigen Lage.
+    const edges = await edge?.find(image, shrink(image, 330), [quad, ...data.places.filter(p => p !== quad)].slice(0, 3)).catch(() => null), exactly = edges?.doubt < 1;
+    if (exactly) { quad = edges.quad; }
+    const setSigns = exactly ? await sign?.read(image, quad).catch(() => null) ?? null : null;
     last = { image, quad };
     const light = meter(image, quad), tiny = shrink(image, 330), mark = looks.mark(tiny, quad.map(p => p.map(v => v * tiny.width / image.width)));
-    const loose = data.loose && !fitted, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
+    const loose = data.loose && !fitted && !exactly, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
     // Nummer nicht lesbar, oder die vorige Aufnahme führte zu nichts: noch einmal vergrößert hinsehen.
     const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0) : [];
     lines.push(...closer);
@@ -114,6 +123,6 @@ onmessage = async ({ data }) => {
     if (said.modern && !said.numbers.length) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
     // Ab dem zweiten Bild, also nur bei noch unklaren Karten, hilft der Text der Karte.
     const bodyStart = performance.now(), body = data.attempt > 0 && !said.modern && !said.energy ? await reader.body(image, quad) : [], bodyMs = Math.round(performance.now() - bodyStart);
-    postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, place, mark, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, signs: setSigns, doubt: edges?.doubt ?? null, place, mark, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

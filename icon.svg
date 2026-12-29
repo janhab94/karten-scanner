@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Buchstabe F als aufgeklappte Mappe: links der Deckel, rechts zwei Seiten -->
+  <rect width="1024" height="1024" fill="#2f5bff"/>
+  <g transform="translate(424 0) skewY(13)"><rect x="-190" y="216" width="190" height="640" rx="34" fill="#ffffff"/></g>
+  <g transform="translate(450 0) skewY(-13)">
+    <rect x="0" y="216" width="370" height="190" rx="34" fill="#ffffff"/>
+    <rect x="0" y="446" width="270" height="190" rx="34" fill="#a9c1ff"/>
+  </g>
+</svg>
