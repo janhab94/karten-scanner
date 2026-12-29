@@ -1,6 +1,7 @@
 /* global APP_VERSION: aus version.js */
 import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
+import { Learned, pack } from "./lib/learned.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
@@ -132,6 +133,8 @@ async function prepare() {
     const [data] = await Promise.all([catalog, start]);
     matcher = new Matcher(data);
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
+    matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
+    relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
     collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced, emptied });
     if (settings.test) collection.trial = trial;
@@ -383,7 +386,7 @@ function loop() {
   }
 }
 
-const evidenceOf = ({ lines, looks, types }) => ({ ...parse(lines), looks, types });
+const evidenceOf = ({ lines, looks, types, mark }) => ({ ...parse(lines), looks, types, mark });
 const cutOff = "Karte nicht ganz im Bild. Etwas weiter weg halten";
 
 /** Unterscheidet eine Karte von Muster oder Schrift auf dem Untergrund. */
@@ -423,10 +426,12 @@ function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, tot
     id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, candidates: outcome.matches.map(m => m.card.id),
     reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, size: Math.round(size / (view.guide.w / view.k) * 100), attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].slice(0, ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
-    image: thumbnail(thumb), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit, levels: levels ? [levels.card, levels.around] : null, ev,
+    image: thumbnail(thumb), mark: pack(outcome.evidence.mark), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit, levels: levels ? [levels.card, levels.around] : null, ev,
   });
   if (settings.test) { Object.assign(items[0], { more: detail(outcome) }); if (!late) takeSheet(items[0], items.length); }
   const flash = ok && !late && wantsLamp(best.card);
+  // Von selbst lernen: Name und Nummer sind sicher gelesen, also gehören auch die unklaren Aufnahmen davor zu dieser Karte.
+  if (ok && !loose && best.nameSimilarity >= 0.9 && best.numberMatches) teach(items[0], true);
   if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
   save(); render();
   setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
@@ -563,10 +568,22 @@ function render() {
     if (item.verdict) {
       const words = { richtig: ["right", "✓ Richtig erkannt"], korrigiert: ["wrong", item.wrong ? `✗ War falsch: ${label(item.wrong).name}` : "Von Hand gewählt"], unbekannt: ["wrong", "✗ Karte nicht gefunden"] }[item.verdict];
       actions.append(element("span", { className: `verdict ${words[0]}`, textContent: words[1] }));
-    } else if (item.card) actions.append(element("button", { textContent: "Richtig", onclick: () => { item.verdict = "richtig"; save(); render(); } }), element("button", { textContent: "Falsch", onclick: () => choose(item) }));
+    } else if (item.card) actions.append(element("button", { textContent: "Richtig", onclick: () => { item.verdict = "richtig"; teach(item); save(); render(); } }), element("button", { textContent: "Falsch", onclick: () => choose(item) }));
     else actions.append(element("button", { textContent: "Karte auswählen", onclick: () => choose(item) }));
     return element("li", {}, item.image ? element("img", { src: item.image, alt: "" }) : element("div", { className: "noimg" }), text, actions);
   }));
+}
+
+/** Neues aus Bestätigungen und Korrekturen sofort beim Erkennen benutzen, hier und im Hintergrundprozess. */
+function relearn() {
+  const list = matcher.learned.pictures(); matcher.looks.learn(list); ask({ type: "learn", list }).catch(() => {});
+  const { pictures, pairs } = matcher.learned.counts;
+  $("learned").textContent = pictures || pairs ? `Gelernt: ${pairs} ${pairs === 1 ? "Verwechslung" : "Verwechslungen"}, ${pictures} ${pictures === 1 ? "eigenes Vergleichsbild" : "eigene Vergleichsbilder"}.` : "Noch nichts gelernt."; $("forget").hidden = !pictures && !pairs;
+}
+/** Einzeln bestätigte Karten und, von selbst (auto), sicher gelesene Karten ohne Katalogbild. Nichts aus dem Testmodus. */
+function teach(item, auto = false) {
+  if (settings.test || !matcher.learned.teach({ id: item.id, card: item.card, wrong: item.wrong ?? null, mark: item.mark ?? null, auto })) return;
+  note("Gelernt", () => item.wrong ? `${item.wrong} war in Wirklichkeit ${item.card}` : `${item.card} ${auto ? "von selbst gemerkt" : "bestätigt"}`); relearn();
 }
 
 /** Trägt die richtige Karte von Hand ein. */
@@ -574,7 +591,7 @@ function assign(item, id) {
   if (item.card && item.card !== id) item.wrong = item.card;
   item.card = id; item.finish = null; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
   if (!matcher.byID.get(id).names[item.language]) item.language = null;
-  book(item); save(); render();
+  teach(item); book(item); save(); render();
 }
 
 function choose(item) {
@@ -591,7 +608,7 @@ function choose(item) {
   $("pick").returnValue = "";
   $("pick").onclose = () => {
     if ($("pick").returnValue !== "none") return;
-    item.wrong = item.card; item.card = null; item.verdict = "unbekannt"; book(item); save(); render();
+    item.wrong = item.card; item.card = null; item.verdict = "unbekannt"; teach(item); book(item); save(); render();
   };
   $("pick").showModal();
 }
@@ -652,7 +669,7 @@ function nextReview() {
 }
 function judgeReview(right) {
   const item = reviewing?.item; if (!item?.card) return;
-  if (right) { item.verdict = "richtig"; save(); render(); nextReview(); } else { $("reviewCard").style.transform = ""; choose(item); }
+  if (right) { item.verdict = "richtig"; teach(item); save(); render(); nextReview(); } else { $("reviewCard").style.transform = ""; choose(item); }
 }
 $("review").onclick = $("open").onclick = () => { reviewing = { skipped: new Set() }; $("reviewDialog").showModal(); nextReview(); };
 $("reviewClose").onclick = () => $("reviewDialog").close();
@@ -710,6 +727,7 @@ function setTest(on) {
   if (on && !items.length) newTest(); else render();
   $("test").checked = on; setStatus(on ? "Test: Nichts kommt in deine Sammlung" : "Scans kommen in deine Sammlung", "good", 3);
 }
+$("forget").onclick = () => { if (confirm("Alles vergessen, was die App aus deinen Korrekturen gelernt hat? Deine Sammlung bleibt.")) { matcher.learned.clear(); relearn(); } };
 $("test").onchange = () => { setTest($("test").checked); $("test").checked = settings.test; };
 for (const b of document.querySelectorAll("#mode button")) b.onclick = () => setTest(b.dataset.mode === "test");
 /** Mit der Sammlung verschwindet auch die Liste der Scans, die dorthin gehören. @returns macht es rückgängig */

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parse, number, key } from "../lib/text.js";
 import { Matcher } from "../lib/matcher.js";
+import { Learned } from "../lib/learned.js";
 import { Looks } from "../lib/looks.js";
 import { createHash } from "node:crypto";
 import { Cloud, checksum, read, write } from "../lib/cloud.js";
@@ -619,7 +620,7 @@ test("Basis-Energie ab 2023: richtige Ausgabe vorschlagen, Symbol und Nummer gen
   const looks = new Float32Array(matcher.looks?.count ?? 40000), types = (i, v = .85) => Float32Array.from({ length: 18 }, (_, k) => k % 9 === i ? v : .5);
   const head = [L("Basis-Energie", .04), L("ENERGIE", .05), L("Basis--Energie", .1)], e = (foot, i, v) => ({ ...parse([...head, L(foot, .95)]), types: types(i, v), looks, frames: 1 });
   assert.deepEqual([e("SVEm", 5).modern, e("SVEm", 5).codes, parse([L("Basis-Pokémon", .04)]).modern], [true, ["SVE"], false]);
-  const m = new Matcher(catalog); m.looks = { row: new Map(), top: () => [{ card: m.cards[0], score: 0 }] };
+  const m = new Matcher(catalog); m.looks = { row: new Map(), of: () => null, top: () => [{ card: m.cards[0], score: 0 }] };
   const kampf = m.recognize(e("SVEm", 5)), psycho = m.recognize(e("SVED 005", 4)), widerspruch = m.recognize(e("SVE DE 005", 5));
   assert.deepEqual([kampf.kind, kampf.matches[0].card.id, psycho.kind, psycho.matches[0].card.id], ["ambiguous", "sve-006", "confident", "sve-005"]);
   assert.equal(widerspruch.kind === "confident" && widerspruch.matches[0].card.id !== "sve-005", false);
@@ -646,13 +647,13 @@ test("Weißer Kartenständer: Karte und Umgebung getrennt messen, Belichtung nac
   assert.deepEqual([exposureFor(100, 0, { min: -2, max: 2 }), exposureFor(190, 0, { min: -2, max: 2 }), exposureFor(50, 1.5, { min: -2, max: 2 }), exposureFor(50, 2, { min: -2, max: 2 })], [1, null, 2, null]);
 });
 test("Energie auf einem Stapel: Der Kartentyp der Karte darunter stört nicht", () => {
-  const types = i => Float32Array.from({ length: 18 }, (_, k) => k % 9 === i ? .85 : .5), m = new Matcher(catalog); m.looks = { row: new Map(), top: () => [{ card: m.cards[0], score: 0 }] };
+  const types = i => Float32Array.from({ length: 18 }, (_, k) => k % 9 === i ? .85 : .5), m = new Matcher(catalog); m.looks = { row: new Map(), of: () => null, top: () => [{ card: m.cards[0], score: 0 }] };
   const stack = (foot, i) => { const a = new Accumulator(); a.add({ ...parse([L("TRAINER", .04), L("Pokémon-Ausrüstung", .04), L("ENERGIE", .1), L("Basis--Energie", .15), L(foot, .95)]), looks: new Float32Array(1), types: types(i) }); return m.recognize(a.merged); };
   for (const [foot, i, id] of [["SVE 008", 7, "sve-008"], ["SVE 007", 6, "sve-007"], ["SVEEN 001", 0, "sve-001"]]) { const r = stack(foot, i); assert.deepEqual([r.kind, r.matches[0].card.id, r.matches[0].language], ["confident", id, "de"]); }
   assert.notEqual(stack("SVE 008", 1).kind, "confident"); // Symbol widerspricht der Nummer
 });
 test("Eine Ziffer der Gesamtzahl verlesen: Pinsir 003/157 ist 003/167", () => {
-  const m = new Matcher(catalog), looks = v => { m.looks = { row: new Map(m.cards.map((c, i) => [c.id, i])), top: () => [{ card: m.cards[0], score: .6 }] }; const a = new Float32Array(m.cards.length); for (const [id, x] of Object.entries(v)) a[m.looks.row.get(id)] = x; return a; };
+  const m = new Matcher(catalog), looks = v => { m.looks = { row: new Map(m.cards.map((c, i) => [c.id, i])), of(v, id) { return v[this.row.get(id)]; }, top: () => [{ card: m.cards[0], score: .6 }] }; const a = new Float32Array(m.cards.length); for (const [id, x] of Object.entries(v)) a[m.looks.row.get(id)] = x; return a; };
   const see = (v, foot = "003/157", times = 2) => { const a = new Accumulator(); for (let i = 0; i < times; i++) a.add({ ...parse([L("Pinsir", .09), L(foot, .95)]), looks: looks(v) }); return m.recognize(a.merged); };
   const good = see({ "sv06-003": .6 }); assert.deepEqual([good.kind, good.matches[0].card.id], ["confident", "sv06-003"]);
   assert.notEqual(see({ "sv06-003": .6 }, "003/157", 1).kind, "confident"); assert.notEqual(see({ "sv06-003": .2 }).kind, "confident"); assert.notEqual(see({ "sv06-003": .6, "xy8-3": .6 }).kind, "confident");
@@ -662,7 +663,7 @@ test("Holo im Kartenständer: spiegelndes Bild, aber klares Textfeld", () => {
   assert.deepEqual([f("sv03.5", 2.57, .02, .52, .41), f("sv02", 4.12, 0, .38, .36), f("sv01", 2.41, .06, .42, .39), f("sv03", 7.88, .76, .67, .4), f("swsh9", 14.16, .08, .63, .34), f("swsh4.5", 7.69, .08, .61, .33)], ["flach", "flach", "flach", "reverse", "reverse", ""]);
 });
 test("Energie: Die Nummer allein zählt nie, Symbol und Nummer müssen zusammenpassen", () => { // echtes Foto: Metall 008 wurde als 005 gelesen
-  const m = new Matcher(catalog); m.looks = { row: new Map(), top: () => [{ card: m.cards[0], score: 0 }] };
+  const m = new Matcher(catalog); m.looks = { row: new Map(), of: () => null, top: () => [{ card: m.cards[0], score: 0 }] };
   const types = (looks, net, sure = .75) => Float32Array.from({ length: 27 }, (_, k) => k < 18 ? (k % 9 === looks ? .85 : .5) : k - 18 === net ? sure : (1 - sure) / 8);
   const see = (feet, t) => { const a = new Accumulator(); for (const f of feet) a.add({ ...parse([L("ENERGIE", .1), L("Basis--Energie", .15), L(f, .95)]), looks: new Float32Array(1), types: t }); const r = m.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : "prüfen"; };
   assert.equal(see(["SVE 008"], types(7, 7)), "sve-008"); // beide einig
@@ -689,4 +690,57 @@ test("Abgeschnittene Basis-Energie steht beim Prüfen richtig vorn, wird aber ni
   const looks = new Float32Array(m.looks.count).fill(0.3), types = new Float32Array(27); looks[m.looks.row.get("sve-006")] = 0.9; types[18 + 5] = 0.75;
   const a = new Accumulator(); for (let i = 0; i < 3; i++) a.add({ ...parse([L("SWED", .95)]), looks, types });
   const r = m.recognize(a.merged); assert.equal(r.kind, "ambiguous"); assert.equal(r.matches[0].card.id, "sve-006");
+});
+
+test("Lernen: Verwechslung wird nachgefragt, bis die Karte zweimal bestätigt ist", () => {
+  let saved = []; const store = { get: () => saved, set: v => { saved = JSON.parse(JSON.stringify(v)); } }, m = new Matcher(catalog); m.learned = new Learned(store);
+  const see = () => m.recognize(parse([L("Sterndu", .05), L("60 KP", .05), L("MEW DE 120/165", .95)])), first = see(); assert.equal(first.kind, "confident");
+  const app = first.matches[0].card.id, real = "sv03.5-121"; assert.equal(m.learned.teach({ id: "a", card: app }), false); // Lob ohne vorherigen Fehler braucht nichts
+  assert.ok(m.learned.teach({ id: "b", card: real, wrong: app }));
+  let r = see(); assert.equal(r.kind, "ambiguous"); assert.deepEqual(r.matches.slice(0, 2).map(x => x.card.id), [app, real]); assert.equal(r.reason, "Wurde schon einmal verwechselt");
+  m.learned.teach({ id: "c", card: app }); assert.equal(see().kind, "ambiguous"); m.learned = new Learned(store); // übersteht einen Neustart
+  m.learned.teach({ id: "d", card: app }); assert.equal(see().kind, "confident");
+  m.learned.teach({ id: "e", card: real, wrong: app }); assert.equal(see().kind, "ambiguous"); m.learned.teach({ id: "e", card: app }); assert.equal(see().kind, "confident"); // zurückgenommen
+  m.learned.clear(); assert.deepEqual(m.learned.counts, { pictures: 0, pairs: 0 }); assert.equal(saved.length, 0);
+});
+
+test("Lernen: Karte ohne Katalogbild bekommt ein eigenes Vergleichsbild", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), load = c => new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), c), m = new Matcher(catalog); m.looks = load(m.cards); const worker = load(null);
+  const card = m.cards.find(c => !m.looks.has(c.id)).id, known = "base1-4"; let saved = []; m.learned = new Learned({ get: () => saved, set: v => { saved = v; } }, id => m.looks.pictured(id));
+  const image = { width: 60, height: 84, data: new Uint8ClampedArray(60 * 84 * 4).map((_, i) => (i * 7919 >> 5) % 251) }, quad = [[0, 0], [60, 0], [60, 84], [0, 84]], mark = m.looks.mark(image, quad);
+  assert.ok(!m.learned.teach({ id: "1", card: known, mark })); assert.ok(m.learned.teach({ id: "2", card, mark }));
+  const list = m.learned.pictures(); m.looks.learn(list); worker.learn(list); const scores = worker.compare(image, quad);
+  assert.equal(scores.length, m.looks.count); assert.ok(m.looks.of(scores, card) > 0.9); assert.equal(m.looks.top(scores, 1)[0].card.id, card);
+  assert.ok(!m.looks.pictured(card) && !m.looks.displayed(card) && m.looks.displayed(known) && !m.looks.displayed("sve-006") && m.looks.pictured("sve-006"));
+  scores[m.looks.row.get(card)] = 0.3; assert.equal(m.looks.of(scores, card), null); // ein gelerntes Bild schließt nichts aus
+  m.learned.clear(); m.looks.learn([]); assert.ok(!m.looks.has(card));
+});
+
+test("Lernen: Schon verwechselte Karte kommt nach zwei Aufnahmen mit klarem Grund zur Prüfung", () => {
+  let saved = []; const id = ids(stage().show(glurak, 4))[0]; matcher.learned = new Learned({ get: () => saved, set: v => { saved = v; } });
+  matcher.learned.teach({ id: "x", card: "sv06-035", wrong: id }); const out = stage().show(glurak, 4); delete matcher.learned;
+  assert.deepEqual(out.map(o => [o.type, o.reason, o.attempts, o.matches[0].card.id, o.matches[1].card.id]), [["review", "Wurde schon einmal verwechselt", 2, id, "sv06-035"]]);
+});
+
+test("Lernen von selbst: nur ohne Katalogbild, höchstens dreimal, eine Korrektur ersetzt es und es zählt nicht als Bestätigung", () => {
+  let saved = []; const l = new Learned({ get: () => saved, set: v => { saved = v; } }, id => id === "bild"), mark = Int8Array.from({ length: 96 }, (_, i) => i - 40);
+  assert.ok(!l.teach({ id: "0", card: "bild", mark, auto: true })); assert.ok(!l.teach({ id: "0", card: "a", auto: true }));
+  for (const id of ["1", "2", "3"]) assert.ok(l.teach({ id, card: "a", mark, auto: true })); assert.ok(!l.teach({ id: "4", card: "a", mark, auto: true }));
+  assert.deepEqual(l.pictures().map(p => p.card), ["a"]);
+  l.teach({ id: "1", card: "b", wrong: "a", mark }); assert.deepEqual(l.doubts("a"), ["b"]); assert.deepEqual(l.pictures().map(p => p.card).sort(), ["a", "b"]);
+  l.teach({ id: "5", card: "a", mark, auto: true }); l.teach({ id: "6", card: "a", mark, auto: true }); assert.deepEqual(l.doubts("a"), ["b"]);
+});
+
+test("Lernen: Das Aussehen kommt aus allen Aufnahmen einer Karte", () => {
+  const all = new Accumulator(), e = parse([L("Sterndu", .05)]); all.add({ ...e, mark: Int8Array.from([100, 0]) }); all.add({ ...e, mark: Int8Array.from([0, 20]) });
+  assert.deepEqual([...all.merged.mark], [1, 1]);
+});
+
+test("Preise: jeden neuen Tag laden, am selben Tag nicht ständig", async () => {
+  const { Cards } = await import("../lib/cards.js"), c = new Cards(new Map()), at = (d, h, m = 0) => new Date(2026, 11, d, h, m).getTime();
+  assert.ok(c.isStale("a", at(29, 9))); c.known.set("a", { info: {}, fetched: at(29, 21) });
+  assert.ok(!c.isStale("a", at(29, 23))); assert.ok(c.isStale("a", at(30, 7))); // neuer Tag, erst zehn Stunden her
+  c.known.set("a", { info: {}, fetched: at(29, 23, 50) }); assert.ok(!c.isStale("a", at(30, 0, 10))); assert.ok(c.isStale("a", at(30, 1)));
+  c.known.set("a", { info: {}, fetched: at(29, 7) }); assert.ok(!c.isStale("a", at(29, 18))); assert.ok(c.isStale("a", at(29, 20)));
+  c.known.set("b", { info: null, fetched: at(29, 7) }); assert.ok(!c.isStale("b", at(30, 20))); assert.ok(!c.isStale("energie-1", at(30, 20)));
 });

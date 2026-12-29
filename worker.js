@@ -70,6 +70,7 @@ onmessage = async ({ data }) => {
       const stamp = last && data.stamp ? stampOf(last.image, last.quad, data.stamp) : null; // Stempel der 1. Auflage, in voller Auflösung
       postMessage({ type: "crop", id: data.id, crop: c, quad: exact, place: last?.quad ?? null, thumb, fit, stamp }, c ? [c.data.buffer] : []); return;
     }
+    if (data.type === "learn") { looks.learn(data.list); postMessage({ type: "learn", id: data.id }); return; }
     if (data.type === "shine") { const result = measure(data.crop, data.reference); if (result) delete result.print; postMessage({ type: "shine", id: data.id, result }); return; }
     if (data.type === "lamp") { // zweite Aufnahme mit (oder ohne) Lampe, an derselben Stelle ausgeschnitten
       const second = warp({ data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, homography(data.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
@@ -104,13 +105,13 @@ onmessage = async ({ data }) => {
       if (!fitted && r.score >= 0.75) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); }
     }
     last = { image, quad };
-    const light = meter(image, quad);
+    const light = meter(image, quad), tiny = shrink(image, 330), mark = looks.mark(tiny, quad.map(p => p.map(v => v * tiny.width / image.width)));
     const loose = data.loose && !fitted, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
     // Nummer nicht lesbar, oder die vorige Aufnahme führte zu nichts: noch einmal vergrößert hinsehen.
     const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0) : [];
     lines.push(...closer);
     const said = parse(lines);
     if (said.modern && !said.numbers.length) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
-    postMessage({ type: "lines", id: data.id, light, lines, place, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    postMessage({ type: "lines", id: data.id, light, lines, place, mark, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

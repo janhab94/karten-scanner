@@ -81,6 +81,8 @@ export class CollectionView {
     $("chosenAll").onclick = () => { const all = this.shown.every(id => this.picking.has(id)); this.picking = new Set(all ? [] : this.shown); this.render(); };
     $("chosenDelete").onclick = () => this.discardChosen();
     $("wipeOpen").onclick = () => this.askWipe(); $("wipeSave").onclick = () => this.export();
+    const daily = () => this.updatePrices().catch(() => {}); // ohne Internet beim nächsten Mal
+    daily(); setInterval(daily, 3600e3); addEventListener("online", daily); addEventListener("pageshow", daily); document.addEventListener("visibilitychange", daily);
     addEventListener("online", () => this.cloud.sync()); document.addEventListener("visibilitychange", () => { if (!this.cloud.conflict) this.cloud.sync(); });
     this.renderCloud(); this.cloud.sync();
     $("detail").addEventListener("close", () => { this.open = null; document.body.append($("undo")); this.render(); });
@@ -96,7 +98,7 @@ export class CollectionView {
   // MARK: Vom Scanner
 
   add(card, language, finish) {
-    const known = this.matcher.looks?.row.has(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, finish, photo: known ? null : this.photoOf(card) });
+    const known = this.matcher.looks?.displayed(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, finish, photo: known ? null : this.photoOf(card) });
     this.cards.info(card) && into.settle(card, this.cards.info(card));
     if (real) this.save();
     if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && into.settle(card, info) && real) this.save(); if (this.visible) this.render(); if (info) this.priced(card); }).catch(() => {});
@@ -151,8 +153,12 @@ export class CollectionView {
   // MARK: Übersicht
 
   async show() {
-    this.visible = true; await this.ready; this.render();
-    if (this.updating) return;
+    this.visible = true; await this.ready; this.render(); await this.updatePrices();
+  }
+  /** Lädt die Preise des Tages für die ganze Sammlung. Läuft beim Start, beim Zurückkehren in die App und stündlich, nicht erst beim Öffnen der Sammlung. */
+  async updatePrices() {
+    await this.ready;
+    if (this.updating || document.hidden || navigator.onLine === false || !this.collection.entries.some(e => this.cards.isStale(e.card))) return;
     this.updating = true;
     let last = 0;
     try {
@@ -196,7 +202,8 @@ export class CollectionView {
     $("summary").textContent = all.length ? [`${different} verschiedene`, dates.length && `Cardmarket-Preistrend, Stand ${dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} bis ${day(dates.at(-1))}`}`].filter(Boolean).join(" · ") : "Erkannte Karten landen automatisch hier.";
     $("amount").textContent = count.toLocaleString("de-DE");
     $("total").textContent = all.length && without === count ? "–" : `${vague ? "ab " : ""}${euro(total)}`;
-    const notes = [this.progress, !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
+    const loaded = Math.max(0, ...this.collection.entries.map(e => this.cards.known.get(e.card)?.fetched ?? 0)), when = new Date(loaded).toDateString() === new Date().toDateString() ? "heute" : `am ${new Date(loaded).toLocaleDateString("de-DE")}`;
+    const notes = [this.progress ?? (loaded ? `Preise zuletzt geladen: ${when} um ${new Date(loaded).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.` : null), !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
     $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t }))); $("notes").hidden = !notes.length;
     $("collectionTools").hidden = $("selects").hidden = !all.length;
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));

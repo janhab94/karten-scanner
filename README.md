@@ -18,7 +18,8 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `lib/looks.js`, `data/looks.bin` | Bildvergleich der ganzen Karte mit rund 29.000 Katalogbildern (je 96 Zahlen). `tools/build-looks.py` bereitet die Vorschaubilder von TCGdex auf, `tools/train-looks.py` lernt danach an 174.000 künstlichen Aufnahmen (dunkel, schief, unscharf, spiegelnd, ein Drittel abgeschnitten oder verdeckt), welche Zahlen Karten wirklich unterscheiden |
 | `tools/extra-looks.py` | Ergänzt 740 Karten ohne TCGdex-Bild (Galerien, McDonald's, neue Basis-Energien) aus der Pokémon-TCG-Datenbank |
 | `lib/symbol.js`, `data/symbol.bin` | Kleines neuronales Netz für das Symbol der Basis-Energien, trainiert mit `tools/train-symbol.py` |
-| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr und Sprache. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 1.000 weiteren aus 203 Sets (876 gezählt, 124 zur Prüfung, 0 falsch). Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
+| `lib/learned.js` | Lernt auf dem Gerät aus Bestätigungen und Korrekturen: Verwechselte Karten werden beim nächsten Mal nachgefragt, bis sie zweimal bestätigt sind. Karten ohne Katalogbild bekommen das Aussehen ihrer sicher gelesenen oder bestätigten Aufnahmen als Vergleichsbild, ohne Zutun |
+| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr und Sprache. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
 | `tools/export-catalog.py` | Kartenkatalog neu erzeugen |
 
 Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kamera braucht HTTPS oder localhost).
@@ -31,7 +32,7 @@ Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kame
 
 Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/collection.js`, Kartendaten und Preise in `lib/cards.js`, Oberfläche in `collection-view.js`.
 
-- Kartendaten und Cardmarket-Preise kommen von [TCGdex](https://tcgdex.dev) und werden höchstens alle 12 Stunden neu geladen. Es werden nur Karten-IDs angefragt, die Sammlung selbst wird nicht mitgeschickt.
+- Kartendaten und Cardmarket-Preise kommen von [TCGdex](https://tcgdex.dev) und werden jeden Tag beim ersten Öffnen der App von selbst neu geladen, danach höchstens alle 12 Stunden. Ist die App geschlossen, lädt sie nichts. Es werden nur Karten-IDs angefragt, die Sammlung selbst wird nicht mitgeschickt.
 - Normal und Reverse Holo teilen sich bei Cardmarket oft ein Produkt; der Reverse-Preis steht dann in den Feldern mit `-holo`. Fehlt ein Preis, bleibt er leer.
 - Der Wertverlauf besteht nur aus Tagesständen, die auf dem Gerät gespeichert wurden. Der Verlauf der Sammlung rechnet mit den heutigen Karten; vor ihrem ersten gespeicherten Preis zählt dieser.
 - „Gestiegen“ und „Gefallen“ (`moveOf`): 7-Tage-Durchschnitt von Cardmarket gegenüber 30 Tagen, mindestens 15 % und 0,50 €, ab 1 € je Karte, und der Preistrend zeigt in dieselbe Richtung. Bei offener Ausführung gibt es keinen Hinweis.
