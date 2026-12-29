@@ -683,3 +683,10 @@ test("Nur ein Buchstabe trennt zwei Karten: 28 und 28a", () => { // im virtuelle
   const m = new Matcher(catalog), see = (...feet) => { const a = new Accumulator(); for (const f of feet) a.add(parse([L("Blitza-EX", .09), L(f, .95)])); const r = m.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : "prüfen"; };
   assert.equal(see("28a/83"), "prüfen"); assert.notEqual(see("28a/83", "28/83", "28/83"), "g1-28a"); assert.equal(see("28a/83", "28a/83"), "prüfen"); assert.equal(see("28/83"), "g1-28");
 });
+test("Abgeschnittene Basis-Energie steht beim Prüfen richtig vorn, wird aber nicht gezählt", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  assert.ok(["sve-006", "swsh4.5sv-SV001", "swsh12.5gg-GG01"].every(id => m.looks.row.has(id))); // aus der zweiten Bildquelle
+  const looks = new Float32Array(m.looks.count).fill(0.3), types = new Float32Array(27); looks[m.looks.row.get("sve-006")] = 0.9; types[18 + 5] = 0.75;
+  const a = new Accumulator(); for (let i = 0; i < 3; i++) a.add({ ...parse([L("SWED", .95)]), looks, types });
+  const r = m.recognize(a.merged); assert.equal(r.kind, "ambiguous"); assert.equal(r.matches[0].card.id, "sve-006");
+});
