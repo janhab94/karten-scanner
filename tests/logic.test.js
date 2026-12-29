@@ -565,7 +565,8 @@ test("Test mit 6.5: verlesene Nummern im Halbdunkel, Sandan nur einmal zur Prüf
   assert.equal(run(shapes, [...sandan, L("427102", .95)], sandan), "base1-62"); assert.equal(run(shapes, [...sandan, L("427102", .95)]), null); // erst ab zwei Aufnahmen
   const water = [L("Karnimani", .05), L("40 KP", .05)], near = { "neo1-80": .76, "ecard3-20": .69, "ecard1-135": .62 };
   assert.equal(run(near, [...water, L("88/111", .95)], [...water, L("00/111", .95)], [...water, L("80/11", .95)]), "neo1-80");
-  assert.equal(run(near, [...water, L("88/111", .95)], [...water, L("00/111", .95)]), null); // ohne die richtige Nummer reicht das Bild nicht
+  assert.equal(run(near, [...water, L("88/111", .95)], [...water, L("00/111", .95)]), "neo1-80"); // Name, KP, Gesamtzahl und Bild sprechen gemeinsam dafür
+  assert.equal(run({ ...near, "neo1-80": .55 }, water, water), null); // Name und KP allein nicht
   // Weitergeschobene Aufnahme derselben Karte, einmal deutsch, einmal englisch benannt
   const named = id => x.byID.get(id).keys.map(k => k.key); assert.ok(named("xy12-54").some(k => named("base4-91").includes(k)));
 });
@@ -659,4 +660,26 @@ test("Eine Ziffer der Gesamtzahl verlesen: Pinsir 003/157 ist 003/167", () => {
 test("Holo im Kartenständer: spiegelndes Bild, aber klares Textfeld", () => {
   const f = (id, pattern, wheel, match, sharp) => finishOf({ pattern, wheel, match, sharp }, { set: { id }, category: "Pokemon" });
   assert.deepEqual([f("sv03.5", 2.57, .02, .52, .41), f("sv02", 4.12, 0, .38, .36), f("sv01", 2.41, .06, .42, .39), f("sv03", 7.88, .76, .67, .4), f("swsh9", 14.16, .08, .63, .34), f("swsh4.5", 7.69, .08, .61, .33)], ["flach", "flach", "flach", "reverse", "reverse", ""]);
+});
+test("Energie: Die Nummer allein zählt nie, Symbol und Nummer müssen zusammenpassen", () => { // echtes Foto: Metall 008 wurde als 005 gelesen
+  const m = new Matcher(catalog); m.looks = { row: new Map(), top: () => [{ card: m.cards[0], score: 0 }] };
+  const types = (looks, net, sure = .75) => Float32Array.from({ length: 27 }, (_, k) => k < 18 ? (k % 9 === looks ? .85 : .5) : k - 18 === net ? sure : (1 - sure) / 8);
+  const see = (feet, t) => { const a = new Accumulator(); for (const f of feet) a.add({ ...parse([L("ENERGIE", .1), L("Basis--Energie", .15), L(f, .95)]), looks: new Float32Array(1), types: t }); const r = m.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : "prüfen"; };
+  assert.equal(see(["SVE 008"], types(7, 7)), "sve-008"); // beide einig
+  assert.equal(see(["SVE 005", "SVE 005", "SVE 005"], types(7, 7)), "prüfen"); // Symbol sagt Metall, Nummer sagt Psycho
+  assert.equal(see(["SVE 005", "SVE 005"], types(4, 7)), "prüfen"); // Bildvergleich und Netz widersprechen sich
+  assert.equal(see(["SVE 005", "SVE 008", "SVE 008"], types(4, 7)), "sve-008"); // Netz und zweimal gelesene Nummer
+});
+test("Gemeinsames Urteil: Name, KP und Bild ersetzen eine unlesbare Nummer", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const see = (values, texts, times = 2) => { const v = new Float32Array(m.looks.count).fill(.2), a = new Accumulator(); for (const [id, x] of Object.entries(values)) v[m.looks.row.get(id)] = x; for (let i = 0; i < times; i++) a.add({ ...parse(texts), looks: v }); const r = m.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : "prüfen"; };
+  const text = [{ text: "Porenta", x: .2, y: .08, confidence: 1 }, { text: "70", x: .7, y: .09, confidence: 1 }]; // „KP“ selbst ist zu klein
+  assert.equal(parse(text).hp, 70); assert.equal(parse([{ text: "2606", x: .67, y: .06, confidence: .9 }]).hp, 260); assert.equal(parse([{ text: "804", x: .67, y: .06, confidence: .9 }]).hp, 80);
+  assert.equal(see({ "sv06-132": .75 }, text), "sv06-132");
+  assert.equal(see({ "sv06-132": .75 }, text, 1), "prüfen"); // eine Aufnahme ohne Nummer genügt nicht
+  assert.equal(see({ "sv06-132": .35 }, text), "prüfen"); // Name und KP ohne passendes Bild auch nicht
+});
+test("Nur ein Buchstabe trennt zwei Karten: 28 und 28a", () => { // im virtuellen Kartenständer falsch gezählt
+  const m = new Matcher(catalog), see = (...feet) => { const a = new Accumulator(); for (const f of feet) a.add(parse([L("Blitza-EX", .09), L(f, .95)])); const r = m.recognize(a.merged); return r.kind === "confident" ? r.matches[0].card.id : "prüfen"; };
+  assert.equal(see("28a/83"), "prüfen"); assert.notEqual(see("28a/83", "28/83", "28/83"), "g1-28a"); assert.equal(see("28a/83", "28a/83"), "prüfen"); assert.equal(see("28/83"), "g1-28");
 });

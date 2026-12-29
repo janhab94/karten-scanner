@@ -4,11 +4,12 @@ import * as ort from "./vendor/ort.wasm.min.mjs";
 import { parse } from "./lib/text.js";
 import { CardReader } from "./lib/ocr.js";
 import { Looks } from "./lib/looks.js";
+import { SymbolNet } from "./lib/symbol.js";
 import { meter } from "./lib/light.js";
 import { CROP, EDGE, measure, glitter } from "./lib/shine.js";
 import { homography, warp } from "./lib/vision.js";
 
-let reader, looks, last = null, scene = null;
+let reader, looks, symbol, last = null, scene = null;
 
 async function load(url, done) {
   const response = await fetch(url);
@@ -40,7 +41,7 @@ function shrink({ data, width, height }, target) {
 function compare(image, places) {
   const small = shrink(image, 330), f = small.width / image.width, scaled = places.map(q => q.map(p => p.map(v => v * f)));
   const { scores, place } = looks.locate(small, scaled);
-  return { scores, place, types: looks.energies(small, scaled[place]) };
+  return { scores, place, types: Float32Array.of(...looks.energies(small, scaled[place]), ...symbol.read(small, scaled[place])) };
 }
 
 async function init({ threads, sizes }) {
@@ -48,8 +49,8 @@ async function init({ threads, sizes }) {
   ort.env.wasm.numThreads = threads;
   const loaded = { det: 0, rec: 0 }, total = sizes.det + sizes.rec;
   const progress = name => size => { loaded[name] = size; postMessage({ type: "progress", value: Math.min(1, (loaded.det + loaded.rec) / total) }); };
-  const [det, rec, characters, looksData] = await Promise.all([load("./models/det.onnx", progress("det")), load("./models/rec.onnx", progress("rec")), fetch("./models/characters.txt").then(r => r.text()), fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); })]);
-  looks = new Looks(looksData);
+  const [det, rec, characters, looksData, symbolData] = await Promise.all([load("./models/det.onnx", progress("det")), load("./models/rec.onnx", progress("rec")), fetch("./models/characters.txt").then(r => r.text()), fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), fetch("./data/symbol.bin").then(r => { if (!r.ok) throw new Error(`Energiesymbol: Fehler ${r.status}`); return r.arrayBuffer(); })]);
+  looks = new Looks(looksData); symbol = new SymbolNet(symbolData);
   postMessage({ type: "progress", value: 1 });
   const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
   reader = new CardReader(ort, await ort.InferenceSession.create(det, options), await ort.InferenceSession.create(rec, options), characters.split("\n"));
@@ -95,12 +96,21 @@ onmessage = async ({ data }) => {
       let row = 0; for (let i = 1; i < scores.length; i++) if (scores[i] > scores[row]) row = i;
       if (scores[row] >= 0.75) { const small = shrink(image, 330), f = small.width / image.width, r = looks.refine(small, quad.map(p => p.map(v => v * f)), row); if (r.score >= 0.85) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); } }
     }
+    // Die Kandidaten der vorigen Aufnahmen einzeln passgenau vergleichen
+    let fits = null;
+    if (data.rows?.length) {
+      const small = shrink(image, 330), f = small.width / image.width, r = looks.fitEach(small, quad.map(p => p.map(v => v * f)), data.rows);
+      data.rows.forEach((row, i) => { scores[row] = Math.max(scores[row], r.scores[i]); }); fits = r.score;
+      if (!fitted && r.score >= 0.75) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); }
+    }
     last = { image, quad };
     const light = meter(image, quad);
     const loose = data.loose && !fitted, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
     // Nummer nicht lesbar, oder die vorige Aufnahme führte zu nichts: noch einmal vergrößert hinsehen.
     const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0) : [];
     lines.push(...closer);
-    postMessage({ type: "lines", id: data.id, light, lines, place, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    const said = parse(lines);
+    if (said.modern && !said.numbers.length) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
+    postMessage({ type: "lines", id: data.id, light, lines, place, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

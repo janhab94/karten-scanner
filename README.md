@@ -15,7 +15,9 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `lib/condition.js`, `check-worker.js` | Zustand aus Fotos schätzen |
 | `sw.js` | Offline-Speicher, mehrere Rechenkerne. Liest die Nummer aus `version.js`; bei neuen Modellen zusätzlich `BIG` erhöhen |
 | `version.js` | **Versionsnummer, bei jeder Änderung erhöhen.** Steht in den Einstellungen und im Protokoll |
-| `lib/looks.js`, `data/looks.bin` | Bildvergleich der ganzen Karte mit rund 29.000 Katalogbildern (je 64 Zahlen, gebaut mit `tools/build-looks.py` aus den Vorschaubildern von TCGdex) und Symbol der Basis-Energien |
+| `lib/looks.js`, `data/looks.bin` | Bildvergleich der ganzen Karte mit rund 29.000 Katalogbildern (je 96 Zahlen). `tools/build-looks.py` bereitet die Vorschaubilder von TCGdex auf, `tools/train-looks.py` lernt danach an 174.000 künstlichen Aufnahmen (dunkel, schief, unscharf, spiegelnd, ein Drittel abgeschnitten oder verdeckt), welche Zahlen Karten wirklich unterscheiden |
+| `lib/symbol.js`, `data/symbol.bin` | Kleines neuronales Netz für das Symbol der Basis-Energien, trainiert mit `tools/train-symbol.py` |
+| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr und Sprache. Gewichte an 240 nachgestellten Aufnahmen im Kartenständer gelernt. Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
 | `tools/export-catalog.py` | Kartenkatalog neu erzeugen |
 
 Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kamera braucht HTTPS oder localhost).

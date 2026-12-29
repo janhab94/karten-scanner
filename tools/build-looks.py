@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Baut data/looks.bin. Aufruf: build-looks.py <Ordner mit <Kartennummer>.webp> <Arbeitsordner>"""
+"""Bereitet die Kartenbilder auf und baut eine einfache data/looks.bin. Danach tools/train-looks.py ausführen, das sie durch die gelernte Fassung ersetzt. Aufruf: build-looks.py <Ordner mit <Kartennummer>.webp> <Arbeitsordner>"""
 import glob, os, pathlib, subprocess, sys
 import numpy as np
 from PIL import Image
