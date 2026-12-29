@@ -112,6 +112,8 @@ onmessage = async ({ data }) => {
     lines.push(...closer);
     const said = parse(lines);
     if (said.modern && !said.numbers.length) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
-    postMessage({ type: "lines", id: data.id, light, lines, place, mark, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    // Ab dem zweiten Bild, also nur bei noch unklaren Karten, hilft der Text der Karte.
+    const bodyStart = performance.now(), body = data.attempt > 0 && !said.modern && !said.energy ? await reader.body(image, quad) : [], bodyMs = Math.round(performance.now() - bodyStart);
+    postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, place, mark, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

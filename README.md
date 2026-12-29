@@ -19,7 +19,8 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `tools/extra-looks.py` | Ergänzt 740 Karten ohne TCGdex-Bild (Galerien, McDonald's, neue Basis-Energien) aus der Pokémon-TCG-Datenbank |
 | `lib/symbol.js`, `data/symbol.bin` | Kleines neuronales Netz für das Symbol der Basis-Energien, trainiert mit `tools/train-symbol.py` |
 | `lib/learned.js` | Lernt auf dem Gerät aus Bestätigungen und Korrekturen: Verwechselte Karten werden beim nächsten Mal nachgefragt, bis sie zweimal bestätigt sind. Karten ohne Katalogbild bekommen das Aussehen ihrer sicher gelesenen oder bestätigten Aufnahmen als Vergleichsbild, ohne Zutun |
-| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr und Sprache. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
+| `lib/words.js`, `data/words.bin` | Attacken, Fähigkeiten und Kartentext als Merkmal. Ab dem zweiten Bild, also nur bei noch unklaren Karten, liest die App auch die Mitte der Karte und vergleicht die Wörter mit rund 38.000 Karten (Deutsch, Englisch, Japanisch). Gebaut mit `tools/build-words.mjs` aus der offenen Datenbank von TCGdex |
+| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr, Sprache und Kartentext. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Mit Kartentext, an 999 wieder anderen Karten: 930 gezählt, 69 zur Prüfung, 0 falsch. Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
 | `tools/export-catalog.py` | Kartenkatalog neu erzeugen |
 
 Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kamera braucht HTTPS oder localhost).

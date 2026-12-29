@@ -744,3 +744,18 @@ test("Preise: jeden neuen Tag laden, am selben Tag nicht ständig", async () => 
   c.known.set("a", { info: {}, fetched: at(29, 7) }); assert.ok(!c.isStale("a", at(29, 18))); assert.ok(c.isStale("a", at(29, 20)));
   c.known.set("b", { info: null, fetched: at(29, 7) }); assert.ok(!c.isStale("b", at(30, 20))); assert.ok(!c.isStale("energie-1", at(30, 20)));
 });
+
+test("Kartentext: Attacken führen zur richtigen Karte und entlarven die falsche", async () => {
+  const { Words, wordsOf } = await import("../lib/words.js"), read = f => { const b = readFileSync(new URL(`../data/${f}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+  assert.deepEqual([...wordsOf("Größe 60+ Voltschuß")], ["große", "voltschu"].map(w => w.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).flatMap(w => w.match(/[a-z]{4,}/g) ?? [])); assert.deepEqual([...wordsOf("彗星パンチ")], ["彗星", "星パ", "パン", "ンチ"]);
+  const m = new Matcher(catalog), words = new Words(read("words.bin"), m.cards), best = (t, id) => { const q = words.weigh(wordsOf(t)), own = q.share(m.byID.get(id)); return [own, Math.max(...m.cards.filter(c => c.id !== id && !m.byID.get(id).keys.some(k => c.keys.some(x => x.key === k.key))).map(c => q.share(c)))]; };
+  // Englische Wörter stehen vereinzelt auch auf Karten anderer Sprachen; das darf nicht stören
+  for (const [t, id] of [["Volley Kick During your next turn, this Pokémon can't attack", "swsh6-27"], ["Rasanter Flug Strahlenschwinge", "swsh4-168"]]) { const [own, other] = best(t, id); assert.ok(own > 0.95 && other < own, `${id} ${own} ${other}`); }
+  // XY-Promos haben in der Datenbank nur englischen Text: Deutsch gelesen darf das nicht gegen sie sprechen
+  assert.ok(words.weigh(wordsOf("Rasanter Flug Strahlenschwinge")).share(m.byID.get("xyp-XY131")) >= 0.6);
+  assert.equal(words.weigh(wordsOf("und")), null); // zu wenig Text sagt nichts
+  // Name und Nummer verlesen, aber der Text gehört zu einer anderen Karte: fragen statt zählen
+  m.words = words; const seen = parse([L("Sterndu", .05), L("60 KP", .05), L("MEW DE 120/165", .95)]); assert.equal(m.recognize(seen).kind, "confident");
+  const r = m.recognize({ ...seen, words: wordsOf("Rasanter Flug Strahlenschwinge Wenn du als Erster am Zug bist, kannst du diese Attacke während deines ersten Zuges einsetzen. Lege deine Handkarten auf deinen Ablagestapel") });
+  assert.equal(r.kind, "ambiguous"); assert.equal(r.reason, "Kartentext passt zu einer anderen Karte"); assert.ok(r.matches.some(x => x.card.id === "swsh4-168"));
+});

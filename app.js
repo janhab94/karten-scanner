@@ -1,6 +1,7 @@
 /* global APP_VERSION: aus version.js */
 import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
+import { Words, wordsOf } from "./lib/words.js";
 import { Learned, pack } from "./lib/learned.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
@@ -133,6 +134,8 @@ async function prepare() {
     const [data] = await Promise.all([catalog, start]);
     matcher = new Matcher(data);
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
+    const text = await fetch("./data/words.bin").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null); // fehlt er, geht es wie bisher ohne Kartentext
+    if (text) matcher.words = new Words(text, matcher.cards);
     matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
     relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
@@ -386,7 +389,7 @@ function loop() {
   }
 }
 
-const evidenceOf = ({ lines, looks, types, mark }) => ({ ...parse(lines), looks, types, mark });
+const evidenceOf = ({ lines, looks, types, mark, body = [] }) => ({ ...parse(lines), looks, types, mark, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
 const cutOff = "Karte nicht ganz im Bild. Etwas weiter weg halten";
 
 /** Unterscheidet eine Karte von Muster oder Schrift auf dem Untergrund. */
@@ -693,6 +696,7 @@ $("allRight").onclick = () => {
 function describeRead(shot, result, e) {
   const r = matcher.recognize(e), top = matcher.looks.top(e.looks, 3).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ");
   return [`Aufnahme ${engine.attempts + 1}, ${result.ms} ms, ${shot.places.length} mögliche Lagen, genommen ${(result.place ?? 0) + 1}, ${result.fitted ? `am Katalogbild ausgerichtet ${result.fitted.toFixed(2)}` : shot.loose ? "nach Text" : "nach Kante"}${result.fits != null ? `, ${shot.rows.length} Kandidaten verglichen, beste ${result.fits.toFixed(2)}` : ""}, Breite ${Math.round(result.size)} px`, `Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"}${result.closer?.length ? ` (vergrößert: ${result.closer.join(" ")})` : ""}`, `Namen ${e.names.join(" ") || "–"}`, `Set ${e.codes.join(" ") || "–"}`, `KP ${e.hp ?? "–"}`, `Jahr ${e.year ?? "–"}`, e.energy ? "Energie" : "", `Bild ${top}`,
+    result.body?.length ? `Kartentext „${result.body.map(l => l.text).join(" / ").slice(0, 160)}“ (${result.bodyMs} ms)` : "",
     `Urteil ${{ confident: "sicher", ambiguous: "unklar", none: "nichts" }[r.kind]}${r.reason ? ` (${r.reason})` : ""} ${r.matches.slice(0, 2).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ")}`].filter(Boolean).join(" · ");
 }
 const detail = ({ matches, evidence: e }) => [`Zusammen: Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"} · Namen ${e.names.join(" ") || "–"} · Set ${e.codes.join(" ") || "–"} · KP ${e.hp ?? "–"} · Jahr ${e.year ?? "–"} · Sprache ${e.languageCode ?? e.languageHints.join("/") ?? "–"}`,
