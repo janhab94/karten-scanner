@@ -10,7 +10,7 @@ self.addEventListener("activate", e => e.waitUntil((async () => {
 
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
-  if (e.request.method === "GET" && url.hostname === "assets.tcgdex.net" && e.request.mode === "cors") {
+  if (e.request.method === "GET" && ["assets.tcgdex.net", "images.scrydex.com"].includes(url.hostname) && e.request.mode === "cors") {
     e.respondWith((async () => { // Kartenbilder der Sammlung auch offline
       const cache = await caches.open(PICTURES), cached = await cache.match(url.href);
       if (cached) return cached;

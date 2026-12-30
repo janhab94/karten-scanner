@@ -1,5 +1,5 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
-import { Cards } from "./lib/cards.js";
+import { Cards, catalogPicture } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
 import { Collection, CONDITIONS, facts, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, together, valueOf, variants, worthByDay } from "./lib/collection.js";
@@ -238,10 +238,10 @@ export class CollectionView {
   picture(entry, info, large = false) {
     const own = entry.photo ?? this.photoOf(entry.card), name = this.card(entry.card).name;
     const fallback = () => own ? element("img", { src: own, alt: name }) : element("div", { className: "nopicture", textContent: name });
-    if (!info?.image) return fallback();
+    const url = catalogPicture(entry.card, info, large); if (!url) return fallback();
     const img = element("img", { crossOrigin: "anonymous", loading: large ? "eager" : "lazy", alt: name });
     img.onerror = () => img.replaceWith(fallback());
-    img.src = `${info.image}/${large ? "high" : "low"}.webp`;
+    img.src = url;
     return img;
   }
   spokenName(e) { return this.languages[e.language] ? this.languages[e.language] + (e.guess ? " (angenommen)" : "") : "Sprache offen"; }

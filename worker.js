@@ -155,6 +155,7 @@ onmessage = async ({ data }) => {
     }
     const said = parse(lines);
     if (said.modern && !said.numbers.length) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
+    if (said.energy && !said.modern && !said.year && !said.numbers.length && edges?.doubt < 4) lines.push(...await reader.foot(image, quad, data.attempt ?? 0));
     // Ab dem zweiten Bild, also nur bei noch unklaren Karten, hilft der Text der Karte.
     const bodyStart = performance.now(), body = data.attempt > 0 && !said.modern && !said.energy ? await reader.body(image, quad) : [], bodyMs = Math.round(performance.now() - bodyStart);
     postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, signs: setSigns, doubt: edges?.doubt ?? null, spot: edges?.doubt < 1 || moved && certainty({ scores, types }) >= 0.8 ? quad : null, moved: !!moved, place, mark, proof, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);

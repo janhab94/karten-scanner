@@ -1080,6 +1080,23 @@ test("Ausrichten: Schon die erste Karte rückt den Ausschnitt zurecht, danach er
   const box = (x, y, w) => [[x - w / 2, y - w * .7], [x + w / 2, y - w * .7], [x + w / 2, y + w * .7], [x - w / 2, y + w * .7]], frame = { x: 500, y: 700, w: 400 }, f = new Framing();
   const to = f.add(box(420, 700, 270), frame); assert.ok(to && Math.abs(to.x - 420) < 1 && f.known); assert.equal(f.add(box(420, 700, 270), frame), null); assert.ok(f.add(box(420, 700, 270), frame));
 });
+test("Bericht 31.12.: Metall ohne Nummer, Feuerenergie 98/102 und Flegmon δ", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const like = (id, by = 1) => { const { size, features, count, lengths } = m.looks, r = m.looks.row.get(id), out = new Float32Array(count); for (let i = 0; i < count; i++) { let s = 0; for (let k = 0; k < size; k++) s += features[r * size + k] * features[i * size + k]; out[i] = by * s / lengths[r] / lengths[i]; } return out; };
+  const net = (type, v) => Array.from({ length: 9 }, (_, i) => i === type ? v : (1 - v) / 8), see = (lines, looks, types, times) => { const a = new Accumulator(); for (let i = 0; i < times; i++) a.add({ ...parse(lines), looks, types: Float32Array.from(types) }); return m.recognize(a.merged); };
+  // Der Bildvergleich des Symbols hält Metall für Kampf, das Netz ist sich sicher
+  const metal = energyType(["Metall-Energie"]), raw = Array.from({ length: 9 }, (_, i) => i === 5 ? .86 : i === 1 ? .84 : i === metal ? .7 : .8), blurred = [...raw, ...raw], foot = [L("ENERGIE", .04), L("©2020 Pokemon/Nin Nintendo", .97)];
+  const wrong = Array.from({ length: 9 }, (_, i) => i === 5 ? .9 : i === metal ? .7 : .8); assert.equal(see(foot, like("swsh12.5-159", .75), [...wrong, ...wrong, ...net(metal, .9)], 3).matches[0].card.id, "energie-metall"); // auch gegen einen klar falschen Bildvergleich
+  let r = see(foot, like("swsh12.5-159", .75), [...blurred, ...net(metal, .9)], 3); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "energie-metall"]);
+  assert.equal(see(foot, like("swsh12.5-159", .75), [...blurred, ...net(metal, .6)], 3).kind, "ambiguous"); // unsicheres Netz genügt nicht
+  assert.equal(see(foot, like("swsh12.5-157", .75), [...blurred, ...net(metal, .9)], 3).matches[0]?.card.id === "energie-metall", false); // Kartenbild widerspricht
+  r = see([L("ENERGIE", .04)], like("swsh12.5-159", .75), [...blurred, ...net(metal, .9)], 3); assert.deepEqual([r.kind, ...r.matches.slice(0, 2).map(x => x.card.id)], ["ambiguous", "energie-metall", "swsh12.5-159"]); // die gewöhnliche steht vor dem Holo
+  const fire = Array.from({ length: 9 }, (_, i) => i === 1 ? .96 : .85);
+  r = see([L("ENERGY", .09), L("98/102", .95)], like("gym1-128", .94), [...fire, ...fire, ...net(1, .96)], 2); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "base1-98"]);
+  m.words = { weigh: () => ({ total: 20, share: () => 0, score: new Map([[0, 20]]) }) };
+  const slow = [L("Flegmon", .06), L("50 KP", .06), L("83/113", .96)], text = looks => { const a = new Accumulator(); for (let i = 0; i < 2; i++) a.add({ ...parse(slow), looks, words: new Set(["a"]) }); return m.recognize({ ...a.merged, words: new Set(["a"]) }); };
+  r = text(like("ex11-83", .93)); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "ex11-83"]); assert.equal(text(like("ex11-83", .7)).kind, "ambiguous");
+});
 test("Energie ohne Nummer wird nicht angelernt, gelesene Nummern stehen beim Auswählen oben", () => { // Bericht 30.12.: Feuerenergie 107/111 als „ohne Nummer“ eingetragen
   let list = [{ id: "a", card: "energie-feuer", wrong: "neo1-107" }, { id: "b", card: "base1-98", wrong: "PMCG1-098" }];
   const l = new Learned({ get: () => list, set: v => { list = v; } }, () => true);
@@ -1087,4 +1104,10 @@ test("Energie ohne Nummer wird nicht angelernt, gelesene Nummern stehen beim Aus
   assert.equal(l.teach({ id: "c", card: "energie-feuer", wrong: "neo1-107" }), false); assert.deepEqual(l.doubts("neo1-107"), []);
   const ids = matcher.numberedEnergies(["ENERGIE", "Illus. Keiji Kinebuchi", "107/111"]).map(c => c.id); assert.ok(ids.includes("neo1-107") && ids.every(id => !id.startsWith("energie-")) && ids.length < 5, ids.join());
   assert.deepEqual(matcher.numberedEnergies(["©2022 Pokémon"]), []);
+});
+test("Kartenbilder der Energien: Katalog, zweite Quelle, sonst das eigene Foto", async () => {
+  const src = readFileSync(new URL("../lib/cards.js", import.meta.url), "utf8"), catalogPicture = new Function(`${src.slice(src.indexOf("const PLAIN"), src.indexOf("export class")).replace("export ", "")}; return catalogPicture;`)();
+  assert.equal(catalogPicture("energie-metall", null), "https://assets.tcgdex.net/de/swsh/swsh12.5/159/low.webp"); assert.equal(catalogPicture("energie-fee", null), null);
+  assert.equal(catalogPicture("sve-002", { image: undefined }), "https://images.scrydex.com/pokemon/sve-2/small"); assert.equal(catalogPicture("sve-016", null, true), "https://images.scrydex.com/pokemon/sve-16/large");
+  assert.equal(catalogPicture("neo1-107", { image: "https://x/neo1/107" }, true), "https://x/neo1/107/high.webp"); assert.equal(catalogPicture("SV7-098", null), null);
 });
