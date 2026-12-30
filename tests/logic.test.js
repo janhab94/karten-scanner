@@ -900,6 +900,7 @@ test("Basis-Energie: Das Set entscheidet nur die Nummer oder das klare Set-Symbo
   assert.equal(see({ pictures: twins, type: 0, texts, sign: "dp2" }), "prüfen"); // Set ohne diese Energie
   assert.equal(see({ pictures: twins, type: 5, texts, sign: "hgss1" }), "prüfen"); // Symbol zeigt eine andere Art als das Bild
   assert.notEqual(see({ pictures: twins, type: 0, texts: [...texts, L("88/95", .95)], sign: "hgss1" }), "hgss1-115"); // Nummer widerspricht dem Set-Symbol
+  assert.equal(see({ pictures: twins, type: 0, texts: [...texts, L("132132", .97)], sign: "hgss1" }), "prüfen"); // verstümmelte Nummer, die zu einer anderen der drei passt
   const water = { "bw1-107": .7, "tk-xy-su-1": .67 }, foot = t => [...texts, L(t, .95)];
   assert.equal(see({ pictures: water, type: 2, texts: foot("107/114"), times: 1 }), "bw1-107");
   assert.equal(see({ pictures: { "sve-001": .75, "sve-009": .75 }, type: 0, texts: foot("SVE EN 001"), times: 1 }), "prüfen"); // 001 und 009 zeigen dasselbe, eine Ziffer trennt sie
