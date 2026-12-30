@@ -486,14 +486,15 @@ test("Kartenständer: zu schnell weitergeschobene Karte geht nicht verloren, ver
 
 test("Kartenständer: zwei gleiche Karten, die erste zu schnell weitergeschoben: beide zählen", () => {
   const picture = v => ({ x: .5, y: .5, area: 1, hash: [0, 0], cells: Array.from({ length: 72 }, (_, i) => (i % 2 ? 1 : -1) * v) });
-  const run = (first, middle) => {
+  const run = (first, middle, [end, last] = [1, glurak]) => {
     const e = new ScanEngine(matcher, { stand: true, fastAccept: true }), out = []; let t = 0;
     const until = v => { for (let i = 0; i < 30; i++) if (e.observe(t += .07, { ...picture(v), moving: false })) return; }, move = vs => { for (const v of vs) e.observe(t += .07, { ...picture(v), moving: true }); };
     const read = (c, tag) => { const r = e.finishedReading(parse(c.lines), tag); if (r) out.push(r.type); for (let m; (m = e.takeMissed());) out.push(`${m.outcome.type} nachgeholt`); };
-    until(-1); read(first); move([-.2, .2]); until(1); move([middle[0]]); read(glurak, "Bild"); move(middle.slice(1)); until(1); read(glurak); return out;
+    until(-1); read(first); move(first === glurak ? [-.2, .4, -.4] : [-.2, .2]); until(1); move([middle[0]]); read(glurak, "Bild"); move(middle.slice(1)); until(end); read(last); return out;
   };
   assert.deepEqual(run(bisasam, [.4, 0, .4]), ["accepted", "accepted", "accepted nachgeholt"]);
   assert.deepEqual(run(bisasam, [.5, .6, .8]), ["accepted", "accepted"], "nur verrutscht");
+  assert.deepEqual(run(glurak, [.4, 0], [-.1, bisasam]), ["accepted", "accepted", "accepted nachgeholt"], "die zweite von zwei gleichen wird zu früh weitergeschoben");
 });
 
 test("Ausrichtung: Ohne bestätigte Karte bleibt alles, wie es ist", async () => {
