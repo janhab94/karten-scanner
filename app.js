@@ -609,7 +609,7 @@ function render() {
   $("quick").hidden = !waiting.length; $("review").textContent = `Schnell prüfen (${waiting.length})`; $("allRight").hidden = !known;
   $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
   const show = (item, tag) => { // unveränderte Zeilen behalten, sonst entstünde bei jedem Scan die ganze Liste samt Bildern neu
-    const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.damage, !!collection?.collection.get(item.entry), item.booked, item.card && label(item.card).name].join("|"), before = rows.get(item);
+    const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.damage, !!collection?.collection.get(item.entry), item.booked, label(item.card ?? item.candidates[0]).name].join("|"), before = rows.get(item);
     if (before?.state === state) return before.node;
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language] && languages[item.language] + (item.guessed ? " (angenommen)" : "")].filter(Boolean).join(" · ") }));
@@ -928,6 +928,7 @@ async function steady(least, most) {
   const start = performance.now(); let last = null, calm = 0;
   while (performance.now() - start < most) {
     await new Promise(r => setTimeout(r, 60));
+    if (!view) break; // Bereich gewechselt
     const { data } = grab(tinyContext, 48); let change = 0; if (last) for (let i = 1; i < data.length; i += 4) change += Math.abs(data[i] - last[i]);
     calm = last && change / (data.length / 4) < 2 ? calm + 1 : 0; last = data;
     if (calm >= 3 && performance.now() - start >= least) break;
@@ -939,7 +940,8 @@ async function lampShot(double) {
   const { cut } = lastShot, was = lit; flashing = true;
   try {
     if (!await setLight(!was)) { settings.lamp = false; saveSettings(); note("Lampe", "lässt sich nicht schalten"); return null; }
-    const on = await steady(500, 1500), image = grab(largeContext, Math.min(1800, cut.w), cut);
+    const on = await steady(500, 1500); if (!view) return null;
+    const image = grab(largeContext, Math.min(1800, cut.w), cut);
     await setLight(was); const off = await steady(250, 1200);
     return { image, on, off, was };
   } finally {
