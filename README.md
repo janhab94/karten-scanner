@@ -158,7 +158,7 @@ Nach dem Zählen legt ein eigener Hintergrundprozess das Kamerabild genau auf da
 
 ## Veröffentlichen
 
-Vor jeder Veröffentlichung wird das [Prüfprotokoll](PRUEFPROTOKOLL.md) vollständig durchlaufen. Nur mit „FREIGABE“ geht eine Version online.
+Vor jeder Veröffentlichung läuft das [Prüfprotokoll](PRUEFPROTOKOLL.md) in der Größe, die zur Version passt. Nur mit „FREIGABE“ geht eine Version online.
 
 ## Versionen
 

@@ -1,10 +1,28 @@
 # Prüfprotokoll vor jeder Veröffentlichung
 
-Jede neue Version durchläuft alle Punkte. Fällt einer durch oder fehlt Prüfmaterial, wird **nicht veröffentlicht**: Ursache allgemein beheben und das ganze Protokoll wiederholen, mit 100 anderen neuen Karten.
+Geprüft wird, was sich geändert hat. Es gibt drei Protokolle, die Versionsnummer bestimmt, welches gilt:
 
-Lag der Fehler nur im Prüfprogramm und bleibt die App unverändert, genügt es, den betroffenen Schritt zu wiederholen.
+| Protokoll | Wann | Was läuft |
+|---|---|---|
+| **Klein** | 9.2.1: ein Fehler | die Basis und die Schritte zu den geänderten Teilen |
+| **Mittel** | 9.3: gesammelte Verbesserungen | wie klein, dazu einmal durch Startseite, Sammlung und Scanner; bei Änderungen an der Erkennung auch 100 neue Karten |
+| **Groß** | 10.0: großer Umbau | alle Schritte |
 
-`NEU=<Liste> node tools/pruefen.mjs <Materialordner>` prüft alles nacheinander und endet mit „FREIGABE“ oder „NICHT VERÖFFENTLICHEN“. Einzelne Schritte: Namen mit Komma anhängen.
+Die Basis läuft immer: `version`, `programm`, `privat`, `start`, `regeln` (zusammen unter einer Minute).
+
+| Geändert | Dazu geprüft |
+|---|---|
+| Aussehen | `startseite`, `sammlung`, `scanner` |
+| Sammlung, Preise | `startseite`, `sammlung`, `doppelte`, `preise`, `sicherung1` bis `3` |
+| Scan-Ablauf | `scanner`, `ausschnitt`, `glanz`, `testmodus` |
+| Erkennung | `katalog`, `aufnahmen1`, `aufnahmen2`, `scanner`, `lernen` |
+| Schäden | `schaeden`, `sammlung` |
+
+Die genaue Zuordnung steht in `tools/umfang.mjs`. Das Programm liest die geänderten Dateien selbst aus. Ist eine Datei dort nicht zugeordnet, läuft alles.
+
+Fällt ein Schritt durch oder fehlt Prüfmaterial, wird **nicht veröffentlicht**: Ursache allgemein beheben und das Protokoll dieser Version wiederholen. Gehören neue Karten dazu, dann mit 100 anderen. Lag der Fehler nur im Prüfprogramm und bleibt die App unverändert, genügt der betroffene Schritt.
+
+`node tools/pruefen.mjs <Materialordner>` wählt die Schritte und endet mit „FREIGABE“ oder „NICHT VERÖFFENTLICHEN“. Sind neue Karten nötig, `NEU=<Liste>` voranstellen. `alles` anhängen erzwingt das volle Protokoll, Namen mit Komma prüfen einzelne Schritte.
 
 | Bereich | Schritt | Bestanden, wenn … |
 |---|---|---|

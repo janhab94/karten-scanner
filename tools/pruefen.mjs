@@ -1,9 +1,10 @@
 // Prüfprotokoll vor jeder Veröffentlichung, Erklärung in PRUEFPROTOKOLL.md.
-// Aufruf: node tools/pruefen.mjs <Materialordner> [Schritt,Schritt]   Danach: node tools/pruefen.mjs online
+// Aufruf: node tools/pruefen.mjs <Materialordner> [Schritt,Schritt | alles]   Welche Schritte nötig sind, bestimmt umfang.mjs.   Danach: node tools/pruefen.mjs online
 // Nur wenn am Ende „FREIGABE“ steht, darf veröffentlicht werden. Fehlt Prüfmaterial, gilt der Schritt als nicht bestanden.
 import { spawn, execFileSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { scope, sizeOf } from "./umfang.mjs";
 const app = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, ""), [first, only] = process.argv.slice(2), git = (...a) => execFileSync("git", ["-C", app, ...a], { encoding: "utf8", maxBuffer: 1e9 });
 const version = text => text.match(/number: "([\d.]+)"/)?.[1], mine = version(readFileSync(app + "/version.js", "utf8"));
 
@@ -48,9 +49,12 @@ const steps = {
   preise: () => page("p_preise.mjs", ["f3", "8399"], t => /Preise von gestern, neu geöffnet: [1-9]/.test(t) && /noch einmal geöffnet: 0 Abrufe/.test(t)),
   sicherung1: cloud("neuinstallation,speicherweg,geloescht,leeresGeraet,netz"), sicherung2: cloud("schliessen,zwei,dateien"), sicherung3: cloud("kaputt,voll"),
 };
-const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "glanz", "startseite", "sammlung", "doppelte", "testmodus", "lernen", "ausschnitt", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = Object.keys(steps).filter(k => !only || only.split(",").includes(k)), result = [];
+const old = version(git("show", "origin/main:version.js")), size = sizeOf(old, mine), files = [...new Set([...git("diff", "--name-only", "origin/main").split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")])].filter(Boolean);
+const plan = scope(size, files, Object.keys(steps)), full = !only || only === "alles";
+if (full) console.log(`Version ${mine} (${size}, bisher ${old}), geändert: ${files.join(", ") || "nichts"}${plan.unknown.length ? `\nNicht zugeordnet, deshalb alles: ${plan.unknown.join(", ")}` : ""}`);
+const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "glanz", "startseite", "sammlung", "doppelte", "testmodus", "lernen", "ausschnitt", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = !only ? plan.steps : only === "alles" ? Object.keys(steps) : Object.keys(steps).filter(k => only.split(",").includes(k)), result = [];
 for (const k of chosen) { // nacheinander: Überlastung führt zu falschen Fehlern
   const t = Date.now(); let why; try { why = needs.has(k) && !(M && existsSync(M)) ? "Prüfmaterial fehlt" : await steps[k](); } catch (e) { why = e.message.slice(0, 300); }
   result.push([k, why]); console.log(why ? "✗" : "✓", k, `${Math.round((Date.now() - t) / 1000)} s`, why);
 }
-const bad = result.filter(r => r[1]).length; console.log(bad ? `\n${bad} von ${result.length} nicht bestanden: NICHT VERÖFFENTLICHEN` : only ? "\nTeilprüfung bestanden, keine Freigabe" : `\nVersion ${mine}: alle ${result.length} Punkte bestanden, FREIGABE`); process.exit(bad ? 1 : 0);
+const bad = result.filter(r => r[1]).length; console.log(bad ? `\n${bad} von ${result.length} nicht bestanden: NICHT VERÖFFENTLICHEN` : !full ? "\nTeilprüfung bestanden, keine Freigabe" : `\nVersion ${mine}: alle ${result.length} nötigen Punkte bestanden, FREIGABE`); process.exit(bad ? 1 : 0);
