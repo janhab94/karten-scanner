@@ -10,6 +10,7 @@ import { Cloud, checksum, read, write } from "../lib/cloud.js";
 import { creases } from "../lib/creases.js";
 import { balance, findings, grade, inspect } from "../lib/condition.js";
 import { Accumulator, ScanEngine } from "../lib/engine.js";
+import { Pictures } from "../lib/pictures.js";
 
 const catalog = JSON.parse(readFileSync(new URL("../data/catalog.json", import.meta.url))), matcher = new Matcher(catalog);
 const L = (text, y) => ({ text, y });
@@ -856,4 +857,39 @@ test("Basis-Energie: Setkürzel mit verlesener Sprache und unmögliche Nummern",
   assert.equal(see(2, "SVE 093"), "prüfen"); // eine Lesung genügt nicht
   assert.equal(see(5, "SVE 093", "SVE 043"), "prüfen"); // zu dieser Art passt keine Nummer
   assert.equal(see(2, "SVE 093", "SVE 091"), "prüfen"); // die Lesungen führen zu verschiedenen Karten (003 und 011)
+});
+test("Kamera neu gestartet: schwarze Bilder am Anfang zählen die liegende Karte nicht noch einmal", () => {
+  const card = { x: .5, y: .5, area: .4, hash: [1, 2] }, lines = [L("Entwickelt sich aus Glutexo", .04), L("Glurak 120 KP", .07), L("Schwäche Resistenz Rückzugskosten", .88), L("4/102", .97)];
+  const count = pause => {
+    const e = new ScanEngine(matcher, { stand: true }), out = []; let t = 0; const show = (n, c) => { for (let i = 0; i < n; i++) if (e.observe(t += .07, c)) { const r = e.finishedReading(parse(lines)); if (r) out.push(r.type); } };
+    show(12, card); t += 30; if (pause) e.pause(t + .9); show(8, null); show(20, card); show(8, null); show(12, card); return out;
+  };
+  assert.deepEqual(count(true), ["accepted", "accepted"], "nur das spätere Wegnehmen zählt"); assert.equal(count(false).length, 3);
+});
+test("Beste Bildtreffer ohne volles Sortieren: gleiche Reihenfolge, auch bei Gleichstand", () => {
+  let x = 1; const next = () => (x = x * 16807 % 2147483647) / 2147483647, scores = Float32Array.from({ length: 3000 }, () => Math.round(next() * 200) / 200), view = { cards: scores, owners: scores.map((_, i) => i) };
+  for (const n of [1, 4, 60, 5000]) {
+    const want = Array.from(scores.keys()).sort((a, b) => scores[b] - scores[a]).slice(0, n).map(i => scores[i]), places = []; const got = Looks.prototype.top.call({ ...view, cards: new Proxy([], { get: (_, i) => (places.push(+i), 0) }) }, scores, n);
+    assert.deepEqual(got.map(m => m.score), want); assert.deepEqual(places, Array.from(scores.keys()).sort((a, b) => scores[b] - scores[a]).slice(0, n));
+  }
+});
+test("Scanbilder: aus der Liste erst heraus, wenn sie sicher abgelegt sind", async () => {
+  const base = new Map(); let full = false;
+  const store = { set: async (id, v) => { if (full) throw new Error("voll"); base.set(id, v); }, get: async ids => ids.map(id => base.get(id)), clean: async keep => { for (const id of base.keys()) if (!keep.has(id)) base.delete(id); } };
+  const p = new Pictures(store), items = [{ id: "a", image: "bild-a" }, { id: "b", image: "bild-b" }], saved = list => JSON.parse(JSON.stringify(p.slim(list)));
+  assert.equal(saved(items)[0].image, "bild-a"); await p.keep(items); assert.deepEqual(saved(items), [{ id: "a" }, { id: "b" }]);
+  items[0].image = "neu-a"; assert.equal(saved(items)[0].image, "neu-a", "geändertes Bild"); full = true; await p.keep(items); assert.equal(saved(items)[0].image, "neu-a", "Datenbank voll: bleibt in der Liste");
+  full = false; await p.keep(items); const later = saved(items), q = new Pictures(store); later.push({ id: "c", image: "" }); await q.fill(later); assert.deepEqual(later.map(i => i.image), ["neu-a", "bild-b", ""]);
+  await q.clean(["b"]); assert.deepEqual([...base.keys()], ["b"]);
+});
+test("Kartenständer: zwei Karten hintereinander zu schnell weitergeschoben, keine geht still verloren", () => {
+  const picture = n => ({ x: .5, y: .5, area: 1, hash: [n * 7919, n * 104729], cells: Array.from({ length: 72 }, (_, i) => Math.sin(i * n) * 1.4) }), glumanda = { lines: [L("Glumanda", .05), L("MEW DE 004/165", .95)] };
+  const run = (...early) => {
+    const e = new ScanEngine(matcher, { stand: true, fastAccept: true }), out = []; let t = 0, n = 1;
+    const read = () => { for (let i = 0; i < 30; i++) if (e.observe(t += .07, { ...picture(n), moving: false })) break; };
+    for (const [c, tag] of early) { read(); n++; e.observe(t += .07, { ...picture(n), moving: true }); assert.equal(e.finishedReading(parse(c.lines), tag), null); }
+    read(); const last = e.finishedReading(parse(glurak.lines)); for (let m; (m = e.takeMissed());) out.push(`${m.outcome.type} ${m.outcome.matches[0].card.id} ${m.tag}`); return [...out, `${last.type} ${last.matches[0].card.id}`];
+  };
+  assert.deepEqual(run([bisasam, "Bild 1"], [glumanda, "Bild 2"]), ["accepted sv03.5-001 Bild 1", "accepted sv03.5-004 Bild 2", "accepted sv03.5-006"]);
+  assert.deepEqual(run([bisasam, "Bild 1"], [bisasam, "Bild 2"]), ["accepted sv03.5-001 Bild 1", "accepted sv03.5-006"], "nur verrutscht: einmal");
 });

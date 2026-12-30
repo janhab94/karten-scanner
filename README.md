@@ -24,6 +24,7 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `lib/setsign.js`, `data/setsign.onnx`, `data/signs.json` | Liest das Set-Symbol, unterschieden werden 186 Sets. Läuft nur bei sicherer Kartenlage. Hilft vor allem bei Nachdrucken mit gleichem Bild und Text |
 | `tools/netze/` | Training der drei Netze: `lade.py` holt Kartenbilder, `lerne_*.py` trainiert, `onnx_*.py` speichert |
 | `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr, Sprache, Kartentext und Set-Symbol. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Mit Kartentext, an 999 wieder anderen Karten: 930 gezählt, 69 zur Prüfung, 0 falsch. Mit Kartenlage und Set-Symbol, an 1.000 weiteren neuen Karten: 938 gezählt, 62 zur Prüfung, 0 falsch. Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
+| `lib/pictures.js` | Kleine Bilder der Scans in der Datenbank des Browsers statt in localStorage. Dort ist nur für wenige Megabyte Platz, den braucht die Sammlung |
 | `tools/export-catalog.py` | Kartenkatalog neu erzeugen |
 
 Tests: `npm test`. Lokal starten: beliebiger Webserver auf `localhost` (die Kamera braucht HTTPS oder localhost).
@@ -72,6 +73,14 @@ In der Sammlung lassen sich über „Auswählen“ mehrere Karten löschen. „S
 ## Fehlerberichte
 
 Schalter „Fehlerberichte senden“ in den Einstellungen, von Haus aus aus. `lib/reports.js` legt je Start der Seite einen Ordner `diagnose/<Zeit UTC>/` im selben **privaten** Speicherort wie die Sicherung an: `protokoll.txt` (mit Verlauf und Programmfehlern), Bilder unklarer Karten, Testbilder und Anlernbilder. Gesendet wird in Scanpausen, spätestens alle zwei Minuten, und beim Verlassen der Seite. Die Sammlung hat Vorrang. Alte Ordner werden nicht von selbst gelöscht.
+
+## Dauerbetrieb
+
+- Die Scan-Liste zeigt die letzten 40 Karten, ältere auf Knopfdruck. Unveränderte Zeilen bleiben beim nächsten Scan stehen.
+- Liegt eine gezählte Karte still, sucht die App ihre Kanten nur noch etwa einmal je Sekunde. Passiert fünf Sekunden nichts, zeichnet sie die Vorschau zehnmal statt dreißigmal je Sekunde. Den Kartenwechsel prüft sie weiter alle 70 ms.
+- Nach einem Neustart der Kamera zählt die erste Sekunde nicht (`pause` in `lib/engine.js`): Schwarze Bilder am Anfang ließen die liegende Karte sonst als entfernt gelten, sie zählte dann doppelt.
+- Stürzt die Texterkennung ab, antwortet sie 12 Sekunden nicht oder schlägt das Lesen dreimal hintereinander fehl, startet die App sie neu und trägt das Gelernte wieder ein.
+- `warp`, `compare` und `#project` rechnen in derselben Reihenfolge wie die einfache Fassung, damit jedes Bit gleich bleibt. Beim Umbauen darauf achten.
 
 ## Testmodus
 

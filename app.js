@@ -12,6 +12,7 @@ import { brightness, exposureFor, Light, meter } from "./lib/light.js";
 import { Collection, PROTECTION } from "./lib/collection.js";
 import { FINISHES, Training } from "./training.js";
 import { Reports } from "./lib/reports.js";
+import { Pictures } from "./lib/pictures.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
@@ -25,6 +26,7 @@ const stored = (name, fallback) => { try { return JSON.parse(localStorage.getIte
 const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, look: "dunkel", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
+const pictures = new Pictures();
 let items = stored(listName(), []), testLog = new TestLog(stored("testverlauf", null));
 const runLog = new TestLog(); // alles seit dem Start der Seite, nur für Fehlerberichte
 const note = (kind, text) => {
@@ -42,28 +44,35 @@ document.addEventListener("visibilitychange", () => { if (document.hidden) { not
 function saveSettings() { try { localStorage.setItem("einstellungen", JSON.stringify(settings)); } catch { /* privater Modus */ } }
 function save() {
   reports.touch();
-  try { localStorage.setItem(listName(), JSON.stringify(items)); if (settings.test) localStorage.setItem("testverlauf", JSON.stringify(testLog.export())); } catch {
+  try { localStorage.setItem(listName(), JSON.stringify(pictures.slim(items))); if (settings.test) localStorage.setItem("testverlauf", JSON.stringify(testLog.export())); } catch {
     // Speicher voll: Bilder der ältesten Karten opfern, nie die Ergebnisse.
-    const withImage = items.filter(i => i.image);
-    if (!withImage.length) { setStatus("Speicher voll – bitte Protokoll teilen und löschen", "warn"); return; }
-    withImage.slice(-Math.ceil(withImage.length / 2)).forEach(i => { i.image = ""; });
+    if (!dropImages()) { setStatus("Speicher voll – bitte Protokoll teilen und löschen", "warn"); return; }
     save();
   }
 }
+/** Opfert die ältere Hälfte der Bilder, die noch in der Liste stehen. @returns false, wenn es keine mehr gibt */
+function dropImages() {
+  const inList = items.filter(i => i.image && !pictures.has(i));
+  inList.slice(-Math.ceil(inList.length / 2)).forEach(i => { i.image = ""; });
+  return inList.length > 0;
+}
+/** Bilder der geöffneten Liste aus der Datenbank holen, solche aus früheren Fassungen dorthin umziehen. */
+async function loadImages() { const list = items; await pictures.fill(list); await pictures.keep(list); if (list === items && list.length) { save(); render(); } }
 
 // MARK: Start
 
-let collection, tab = "scan", matcher, engine, worker, threads = 1, isReady = false, nextID = 0;
+let collection, tab = "scan", lastFound = null, foundAt = 0, calmSince = 0, matcher, engine, worker, threads = 1, isReady = false, nextID = 0;
 const waiting = new Map();
 
 function startWorker(count) {
   return new Promise((resolve, reject) => {
     threads = count;
     worker = new Worker("./worker.js", { type: "module" });
-    worker.onerror = e => reject(new Error(e.message || "Hintergrundprozess ließ sich nicht starten"));
+    const own = worker; let running = false;
+    worker.onerror = e => { if (running) { if (own === worker) revive(`Hintergrundprozess abgestürzt: ${e.message || "ohne Angabe"}`); } else reject(new Error(e.message || "Hintergrundprozess ließ sich nicht starten")); };
     worker.onmessage = ({ data }) => {
       if (data.type === "progress") { $("progress").value = data.value; if (data.value === 1) $("loadinfo").textContent = "Texterkennung wird gestartet …"; }
-      else if (data.type === "ready") resolve();
+      else if (data.type === "ready") { running = true; resolve(); }
       else if (data.id == null) reject(new Error(data.message));
       else { const w = waiting.get(data.id); waiting.delete(data.id); data.type === "error" ? w?.reject(new Error(data.message)) : w?.resolve(data); }
     };
@@ -88,7 +97,7 @@ async function judge(item, lamp = null) {
     const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, place, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
     if (quad && cut) { // Umriss und Bild zeigen jetzt genau die erkannte Karte, nicht den Stapel darunter
       const px = SMALL / view.region.w; if (engine.phase === "waiting") exact = quad.map(([x, y]) => [(cut.x + x / scale - view.region.x) * px, (cut.y + y / scale - view.region.y) * px]);
-      item.image = thumbnail(thumb); save(); render();
+      item.image = thumbnail(thumb); await pictures.keep([item]); save(); render();
     }
     note("Lage", `${card}: ${quad ? "am Katalogbild nachgerückt" : "Kante war gut genug"}${fit ? `, Ähnlichkeit vorher ${fit[0].toFixed(2)}, nachher ${fit[1].toFixed(2)}` : ""}`);
     if (!crop) return;
@@ -102,17 +111,21 @@ async function judge(item, lamp = null) {
   } catch (e) { note("Ausführung", `${card}: nicht bestimmt (${e.message})`); /* ohne Internet bleibt sie offen */ }
 }
 
-let stuck = 0;
+let stuck = 0, broken = 0, revived = 0;
 /** Beendet iOS den Hintergrundprozess, bliebe der Scanner sonst für immer beim Lesen stehen. Zählt nur, solange die Seite sichtbar ist. */
-async function watchWorker() {
+function watchWorker() {
   stuck = waiting.size && isReady ? stuck + 1 : 0;
-  if (stuck < 150) return; // rund 12 Sekunden
-  note("Fehler", "Texterkennung antwortet nicht, Neustart");
-  stuck = 0; isReady = false; setStatus("Texterkennung wird neu gestartet …", "warn", 10);
+  if (stuck >= 150) revive("Texterkennung antwortet nicht"); // rund 12 Sekunden
+}
+/** Startet die Texterkennung neu. Der Kartenwechsel wird so lange weiter beobachtet, gelesen wird danach. */
+async function revive(reason) {
+  if (!isReady) return;
+  note("Fehler", `${reason}, Neustart`);
+  stuck = broken = 0; isReady = false; setStatus("Texterkennung wird neu gestartet …", "warn", 10);
   worker.terminate();
   for (const w of waiting.values()) w.reject(new Error("keine Antwort"));
   waiting.clear();
-  try { await startWorker(threads); isReady = true; } catch (error) { setStatus(`Bitte Seite neu laden: ${error.message}`, "warn", 60); }
+  try { await startWorker(threads).catch(error => { if (threads === 1) throw error; worker.terminate(); return startWorker(1); }); isReady = true; statusUntil = 0; relearn(); } catch (error) { setStatus(`Bitte Seite neu laden: ${error.message}`, "warn", 60); }
 }
 
 async function prepare() {
@@ -131,23 +144,25 @@ async function prepare() {
     const catalog = fetch("./data/catalog.json").then(r => { if (!r.ok) throw new Error(`Katalog: Fehler ${r.status}`); return r.json(); });
     const wanted = +new URLSearchParams(location.search).get("kerne") || Math.min(4, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
     const start = window.crossOriginIsolated && wanted > 1 ? startWorker(wanted).catch(() => { worker.terminate(); return startWorker(1); }) : startWorker(1);
-    const [data] = await Promise.all([catalog, start]);
-    matcher = new Matcher(data);
+    // Während der Hintergrundprozess seine Netze lädt, entsteht hier schon der Katalog.
+    const words = fetch("./data/words.bin").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null), marks = fetch("./data/signs.json").then(r => r.ok ? r.json() : null).catch(() => null); // fehlt eins, geht es wie bisher ohne
+    const build = catalog.then(async data => { matcher = new Matcher(data); const text = await words; if (text) matcher.words = new Words(text, matcher.cards); });
+    await Promise.all([build, start]);
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
-    const text = await fetch("./data/words.bin").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null); // fehlt er, geht es wie bisher ohne Kartentext
-    if (text) matcher.words = new Words(text, matcher.cards);
-    const signs = await fetch("./data/signs.json").then(r => r.ok ? r.json() : null).catch(() => null);
+    const signs = await marks;
     if (signs) matcher.signs = new Map(signs.map((id, i) => [id, i]));
     matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
     relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
     collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced, emptied });
     if (settings.test) collection.trial = trial;
+    collection.room = () => { if (!dropImages()) return false; save(); return true; }; // die Sammlung ist wichtiger als Bilder in der Liste
     collection.onCloud = () => { if (tab === "settings") showReports(); };
     note("Start", () => `Version ${APP_VERSION.number}, ${settings.test ? "Testmodus" : "echte Scans"}, Kartenständer ${settings.stand ? "an" : "aus"}`);
     render();
     isReady = true;
     navigator.storage?.persist?.();
+    loadImages().then(() => pictures.clean([...items, ...stored("ergebnisse", []), ...stored("testergebnisse", [])].map(i => i.id)));
     $("start").disabled = false; $("progress").hidden = true;
     $("loadinfo").textContent = "Bereit. Safari fragt gleich, ob die Kamera benutzt werden darf.";
     setStatus("Bereit");
@@ -197,6 +212,8 @@ async function openCamera() {
   if (tab !== "scan") { stream.getTracks().forEach(t => t.stop()); return; } // inzwischen zur Sammlung gewechselt
   video.srcObject = stream;
   await video.play();
+  // Die ersten Bilder sind oft schwarz oder falsch belichtet. Sonst gilt die liegende Karte als entfernt und zählt noch einmal.
+  engine.pause(performance.now() / 1000 + 0.9); lastCells = null;
   const cameras = devices.filter(d => d.kind === "videoinput"), current = track.getSettings().deviceId;
   $("camera").replaceChildren(...cameras.map((c, i) => new Option(c.label || `Kamera ${i + 1}`, c.deviceId, false, c.deviceId === current)));
   layout();
@@ -249,7 +266,7 @@ function watchCamera() {
   const now = performance.now(), track = stream.getVideoTracks()[0];
   if (video.currentTime !== lastTime && !video.paused && track.readyState === "live" && !track.muted) { lastTime = video.currentTime; if (now - lastFrame < 500) failures = 0; lastFrame = now; return true; }
   if (now - lastFrame > 2500 && !restarting && failures < 3) { failures++; restartCamera(); }
-  return now - lastFrame < 500;
+  return track.readyState === "live" && !track.muted && now - lastFrame < 500; // eine entzogene Kamera liefert Schwarz, das ist kein leeres Fach
 }
 
 // MARK: Bild und Rahmen
@@ -277,7 +294,7 @@ const isCurrent = () => view && view.vw === video.videoWidth && view.vh === vide
 let previewAt = 0;
 function preview(now) {
   requestAnimationFrame(preview);
-  if (document.hidden || tab !== "scan" || video.readyState < 2 || now - previewAt < 30) return;
+  if (document.hidden || tab !== "scan" || video.readyState < 2 || now - previewAt < (calmSince && now - calmSince > 5000 && $("aim").hidden ? 95 : 30)) return; // liegt lange nichts Neues da, genügen zehn Bilder je Sekunde
   previewAt = now;
   if (!isCurrent()) { layout(); if (!view) return; }
   const { screen: r } = view, c = $("preview");
@@ -356,17 +373,22 @@ function setStatus(text, style = "", seconds = 0) {
   if (style === "warn" && $("status").textContent !== text) note("Meldung", text);
   $("status").textContent = text; $("status").className = style; statusUntil = performance.now() + seconds * 1000; }
 
+const dialogs = document.querySelectorAll("dialog");
 function loop() {
   setTimeout(loop, 70);
   if (document.hidden) return;
   watchWorker();
-  if (tab !== "scan" || !$("aim").hidden || !watchCamera() || !isReady || video.readyState < 2 || document.querySelector("dialog[open]")) return;
+  if (tab !== "scan" || !$("aim").hidden || !watchCamera() || video.readyState < 2 || [...dialogs].some(d => d.open)) return;
   if (!isCurrent()) { layout(); if (!view) return; }
-  const small = grab(smallContext, SMALL), guide = guideIn(SMALL), found = findCard(small, guide);
+  const small = grab(smallContext, SMALL), guide = guideIn(SMALL);
   // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
   const { hash, cells, contrast } = fingerprint(small, corners(guide)), change = lastCells ? cells.reduce((s, v, n) => s + Math.abs(v - lastCells[n]), 0) / cells.length : 255;
   lastCells = cells;
   if (flashing || performance.now() < quietUntil) return;
+  // Liegt die gezählte Karte still, werden ihre Kanten nur noch gelegentlich gesucht. Den Wechsel erkennt allein der Bildvergleich.
+  calmSince = change < 3 && ["waiting", "empty", "searching"].includes(engine.phase) ? calmSince || performance.now() : 0;
+  const found = calmSince && engine.phase === "waiting" && contrast > 9 && performance.now() - foundAt < 700 ? lastFound : findCard(small, guide);
+  if (found !== lastFound) { lastFound = found; foundAt = performance.now(); }
   const mean = cells.reduce((a, b) => a + b, 0) / cells.length;
   const card = contrast > 9 || (found && contrast > 5) ? { x: 0.5, y: 0.5, area: 1, hash, cells: cells.map(v => (v - mean) / Math.max(8, contrast)), moving: change > MOVING } : null;
   watchLight(small, guide, card, change > MOVING);
@@ -383,7 +405,7 @@ function loop() {
   if (engine.phase !== "waiting") { outcomeStyle = ""; exact = null; }
   if (engine.phase !== "reading") started = 0;
   if (engine.phase !== "empty") draw(card && (exact ?? found?.quad), outcomeStyle); else draw(null);
-  if (shouldRead) isManual ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
+  if (shouldRead) isManual || !isReady ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
   lastCard = card;
   if (performance.now() > statusUntil && !isManual) {
     const text = { searching: "Karte in den Rahmen legen", settling: "Ruhig halten …", reading: "Lese …", waiting: "Nächste Karte auflegen", empty: "Karte in den Rahmen legen" }[engine.phase];
@@ -404,16 +426,17 @@ let started = 0;
 async function recognize(shot, hasEdges) {
   if (engine.phase === "reading" && !started) started = performance.now();
   try {
-    const result = await read(shot), evidence = evidenceOf(result);
+    const result = await read(shot), evidence = evidenceOf(result); broken = revived = 0;
     note("Lesen", () => describeRead(shot, result, evidence));
     // Auch ein leeres Fach hat Kanten. Ohne lesbaren Text und ohne ähnliche Karte ist es keine.
     if (!looksLikeCard(evidence) && !engine.sawCard && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { note("Leer", "keine Karte zu erkennen"); engine.markEmpty(); return; }
     const outcome = engine.finishedReading(evidence, result);
-    const missed = engine.takeMissed();
-    if (missed) note("Nachtrag", `${missed.outcome.matches[0].card.id}: ${missed.outcome.type === "accepted" ? "zu früh weitergeschoben, trotzdem gezählt" : missed.outcome.reason}`);
-    if (missed?.tag && !training.active) conclude(missed.outcome, missed.tag, missed.tag.ms, true);
+    for (let missed; (missed = engine.takeMissed());) {
+      note("Nachtrag", `${missed.outcome.matches[0].card.id}: ${missed.outcome.type === "accepted" ? "zu früh weitergeschoben, trotzdem gezählt" : missed.outcome.reason}`);
+      if (missed.tag && !training.active) conclude(missed.outcome, missed.tag, missed.tag.ms, true);
+    }
     if (outcome) { conclude(outcome, result, performance.now() - started); started = 0; } else await helpWithLight();
-  } catch (error) { note("Fehler", `Lesen: ${error.message}`); engine.abortReading(); setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
+  } catch (error) { note("Fehler", `Lesen: ${error.message}`); engine.abortReading(); if (!isReady) return; setStatus(`Lesefehler: ${error.message}`, "warn", 3); if (++broken >= 3 && revived++ < 3) revive("Lesen schlägt wiederholt fehl"); } // etwa wenn der Speicher voll war
 }
 
 function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, total, late = false) {
@@ -438,7 +461,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, tot
   // Von selbst lernen: Name und Nummer sind sicher gelesen, also gehören auch die unklaren Aufnahmen davor zu dieser Karte.
   if (ok && !loose && best.nameSimilarity >= 0.9 && best.numberMatches) teach(items[0], true);
   if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
-  save(); render();
+  save(); render(); pictures.keep([items[0]]);
   setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   if (flash) setStatus(`${best.card.name}: liegen lassen, Glanz wird geprüft …`, "good", 6); else beep(ok ? (outcome.repeats ? "double" : "high") : "low");
 }
@@ -510,11 +533,12 @@ function takeProof(id, number) {
   const w = 1080, f = w / view.vw, h = Math.round(view.vh * f), c = canvas(w, h), x = c.getContext("2d"), r = view.region, m = view.m / view.k;
   x.drawImage(video, 0, 0, w, h);
   x.strokeStyle = "#f0f"; x.lineWidth = 3; x.strokeRect((r.x + m) * f, (r.y + m) * f, (r.w - 2 * m) * f, (r.h - 2 * m) * f);
-  c.toBlob(blob => { if (!blob) return; reports.add(`scan-${number}.jpg`, blob); proofs.push({ id, blob }); if (proofs.length > (settings.test ? 8 : 4)) proofs.shift(); render(); }, "image/jpeg", 0.8);
+  c.toBlob(blob => { c.width = 0; if (!blob) return; reports.add(`scan-${number}.jpg`, blob); proofs.push({ id, blob }); if (proofs.length > (settings.test ? 8 : 4)) proofs.shift(); render(); }, "image/jpeg", 0.8);
 }
 
+const thumbs = [canvas(189, 264), canvas(126, 176)]; // immer dieselben, iOS gibt den Speicher alter Zeichenflächen spät frei
 function thumbnail(buffer) {
-  const c = canvas(189, 264), small = canvas(126, 176);
+  const [c, small] = thumbs;
   c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buffer), 189, 264), 0, 0);
   small.getContext("2d").drawImage(c, 0, 0, 126, 176);
   return small.toDataURL("image/jpeg", 0.65);
@@ -556,7 +580,10 @@ function beep(kind) {
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 const label = id => { const c = matcher?.byID.get(id); return c ? { name: c.name, sub: `${c.set.name} · ${c.local}${c.set.official ? `/${c.set.official}` : ""}` } : { name: id, sub: "" }; };
 
+let shownItems = 40, unseen = false;
+const rows = new WeakMap();
 function render() {
+  if (tab !== "scan") { unseen = true; return; }
   const counted = items.filter(i => i.card).length, open = items.length - counted - items.filter(i => i.verdict === "unbekannt").length;
   $("count").replaceChildren(element("b", { textContent: counted.toLocaleString("de-DE") }), " ", element("span", { textContent: counted === 1 ? "Karte" : "Karten" })); $("count").classList.toggle("many", counted > 99); $("testBar").hidden = !settings.test;
   $("open").textContent = `${open} prüfen`; $("open").hidden = !open;
@@ -564,10 +591,12 @@ function render() {
   const waiting = items.filter(i => !i.verdict), known = waiting.filter(i => i.card).length;
   $("quick").hidden = !waiting.length; $("review").textContent = `Schnell prüfen (${waiting.length})`; $("allRight").hidden = !known;
   $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
-  const show = (item, tag) => {
+  const show = (item, tag) => { // unveränderte Zeilen behalten, sonst entstünde bei jedem Scan die ganze Liste samt Bildern neu
+    const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.card && label(item.card).name].join("|"), before = rows.get(item);
+    if (before?.state === state) return before.node;
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
-    const guard = shield(item); if (guard) text.append(element("div", { className: `guard ${guard.includes("Toploader") ? "strong" : ""}`, textContent: guard }));
+    if (guard) text.append(element("div", { className: `guard ${guard.includes("Toploader") ? "strong" : ""}`, textContent: guard }));
     if (item.reason && !item.verdict) text.append(element("div", { className: "why", textContent: item.reason }));
     const actions = element("div", { className: "actions" });
     if (item.verdict) {
@@ -575,13 +604,16 @@ function render() {
       actions.append(element("span", { className: `verdict ${words[0]}`, textContent: words[1] }));
     } else if (item.card) actions.append(element("button", { type: "button", className: "yes", textContent: "✓", ariaLabel: `${name}: richtig`, onclick: () => { item.verdict = "richtig"; teach(item); save(); render(); } }), element("button", { type: "button", className: "no", textContent: "✗", ariaLabel: `${name}: falsch`, onclick: () => choose(item) }));
     else actions.append(element("button", { type: "button", textContent: "Auswählen", ariaLabel: "Karte auswählen", onclick: () => choose(item) }));
-    return element(tag, { className: "scan" }, item.image ? element("img", { src: item.image, alt: "" }) : element("div", { className: "noimg" }), text, actions);
+    const node = element(tag, { className: "scan" }, item.image ? element("img", { src: item.image, alt: "" }) : element("div", { className: "noimg" }), text, actions); rows.set(item, { state, node });
+    return node;
   };
   // Die letzte Karte steht groß direkt unter der Kamera, die übrigen darunter.
   $("last").hidden = !items.length; $("last").replaceChildren(...items.slice(0, 1).map(i => show(i, "div")));
   $("earlier").hidden = !items.length; $("earlier").firstElementChild.textContent = items.length > 1 ? "Davor gescannt" : "";
-  $("list").replaceChildren(...items.slice(1).map(i => show(i, "li")));
+  $("list").replaceChildren(...items.slice(1, shownItems).map(i => show(i, "li")));
+  $("older").hidden = items.length <= shownItems; $("older").textContent = `Ältere zeigen (${items.length - shownItems})`;
 }
+$("older").onclick = () => { shownItems += 100; render(); };
 
 /** Neues aus Bestätigungen und Korrekturen sofort beim Erkennen benutzen, hier und im Hintergrundprozess. */
 function relearn() {
@@ -734,7 +766,7 @@ function newTest() {
 function setTest(on) {
   if (settings.test === on || !collection) return;
   save(); settings.test = on; saveSettings();
-  items = stored(listName(), []); collection.trial = on ? trial : null; engine = new ScanEngine(matcher, { stand: settings.stand });
+  items = stored(listName(), []); shownItems = 40; loadImages(); collection.trial = on ? trial : null; engine = new ScanEngine(matcher, { stand: settings.stand });
   if (on && !items.length) newTest(); else render();
   $("test").checked = on; setStatus(on ? "Test: Nichts kommt in deine Sammlung" : "Scans kommen in deine Sammlung", "good", 3);
 }
@@ -743,7 +775,7 @@ $("test").onchange = () => { setTest($("test").checked); $("test").checked = set
 for (const b of document.querySelectorAll("#mode button")) b.onclick = () => setTest(b.dataset.mode === "test");
 /** Mit der Sammlung verschwindet auch die Liste der Scans, die dorthin gehören. @returns macht es rückgängig */
 function emptied() {
-  const before = settings.test ? stored("ergebnisse", []) : items, put = list => { if (!settings.test) { items = list; save(); render(); } else try { localStorage.setItem("ergebnisse", JSON.stringify(list)); } catch { /* Speicher voll */ } };
+  const before = settings.test ? stored("ergebnisse", []) : items, put = list => { if (!settings.test) { items = list; loadImages(); save(); render(); } else try { localStorage.setItem("ergebnisse", JSON.stringify(list)); } catch { /* Speicher voll */ } };
   put([]);
   return () => put([...(settings.test ? stored("ergebnisse", []) : items), ...before]);
 }
@@ -898,7 +930,7 @@ async function compareLamp(item, crop, quad, { image, on, off, was }) {
   if (!settings.test) return;
   const c = canvas(2 * crop.width, crop.height), x = c.getContext("2d"), number = items.length - items.indexOf(item);
   (was ? [second, crop] : [crop, second]).forEach((p, k) => x.putImageData(new ImageData(new Uint8ClampedArray(p.data), p.width, p.height), k * crop.width, 0));
-  c.toBlob(blob => { if (blob) reports.add(`lampe-${number}-${item.card}.jpg`, blob); }, "image/jpeg", 0.9);
+  c.toBlob(blob => { c.width = 0; if (blob) reports.add(`lampe-${number}-${item.card}.jpg`, blob); }, "image/jpeg", 0.9);
 }
 
 let ev = 0, evRange = null, evAt = 0;
@@ -921,7 +953,7 @@ function goTo(name) {
   for (const [key, id] of Object.entries(views)) $(id).hidden = key !== name;
   scrollTo(0, 0);
   if (before === "collection") collection.hide();
-  if (name === "scan") { if (stream) restartCamera(); } else stream?.getTracks().forEach(t => t.stop()); // Kamera aus, spart Akku
+  if (name === "scan") { if (unseen) { unseen = false; render(); } if (stream) restartCamera(); } else stream?.getTracks().forEach(t => t.stop()); // Kamera aus, spart Akku
   if (name === "collection") { offerOld(); collection.show(); } else if (name === "settings") showSettings();
 }
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => goTo(b.dataset.tab);

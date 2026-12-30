@@ -11,6 +11,8 @@ const $ = id => document.getElementById(id);
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c != null)); return e; };
 const euro = v => v == null ? "–" : v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 const percent = v => `${v < 0 ? "−" : "+"}${Math.abs(v).toLocaleString("de-DE", { maximumFractionDigits: 0 })}\u00a0%`;
+const keys = new Map(), keyOf = t => { let k = keys.get(t); if (k == null) keys.set(t, k = key(t)); return k; }; // sonst rechnet jeder Buchstabe der Suche alle Namen neu um
+const byName = new Intl.Collator("de"), byNumber = new Intl.Collator("de", { numeric: true });
 const day = iso => iso ? iso.slice(0, 10).split("-").reverse().join(".") : "";
 const STORE = "sammlung";
 const problems = {
@@ -90,7 +92,7 @@ export class CollectionView {
 
   save() {
     if (!this.readable) return this.message("Die gespeicherte Sammlung ist nicht lesbar und wird nicht überschrieben. Bitte melden.", "warn", 8);
-    if (this.store()) { this.cloud.touch(); this.renderCloud(); return true; }
+    if (this.store() || this.room?.() && this.store()) { this.cloud.touch(); this.renderCloud(); return true; }
     this.message("Sammlung nicht gespeichert: Speicher voll", "warn", 8);
   }
   store() { try { localStorage.setItem(STORE, JSON.stringify(this.collection.export())); return true; } catch { return false; } }
@@ -160,15 +162,16 @@ export class CollectionView {
     await this.ready;
     if (this.updating || document.hidden || navigator.onLine === false || !this.collection.entries.some(e => this.cards.isStale(e.card))) return;
     this.updating = true;
-    let last = 0;
+    let last = 0, saved = performance.now(), open = false; // beim Laden von Tausenden Karten nicht jedes Mal die ganze Sammlung schreiben
     try {
       this.failed = await this.cards.refresh(this.collection.entries.map(e => e.card), (id, n, total) => {
         const info = this.cards.info(id);
-        if (info && this.collection.settle(id, info)) this.save();
+        if (info && this.collection.settle(id, info)) open = true;
+        if (open && (n === total || performance.now() - saved > 1000)) { open = false; saved = performance.now(); this.save(); }
         this.progress = `Preise werden geladen: ${n} von ${total}`;
         if (performance.now() - last > 700 && this.visible) { last = performance.now(); this.render(); }
       });
-    } finally { this.updating = false; this.progress = null; if (this.visible) this.render(); if (this.open) this.renderDetail(); }
+    } finally { if (open) this.save(); this.updating = false; this.progress = null; if (this.visible) this.render(); if (this.open) this.renderDetail(); }
   }
   hide() { this.visible = false; if (this.picking) { this.picking = null; this.render(); } if ($("detail").open) $("detail").close(); }
 
@@ -208,15 +211,16 @@ export class CollectionView {
     const notes = [dates.length ? "Es zählt der Cardmarket-Preistrend." : null, loaded ? `Preise zuletzt geladen: ${when} um ${new Date(loaded).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.` : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
     $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t })));
     $("collectionTools").hidden = $("selects").hidden = !all.length;
+    const inSet = new Map(); for (const r of all) inSet.set(r.card.set.id, (inSet.get(r.card.set.id) ?? 0) + r.entry.count);
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
-    $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${all.filter(r => r.card.set.id === s.id).reduce((n, r) => n + r.entry.count, 0)})`, s.id, false, s.id === set)));
+    $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${inSet.get(s.id)})`, s.id, false, s.id === set)));
     const copies = new Map(); for (const e of this.collection.entries) copies.set(sameKind(e), (copies.get(sameKind(e)) ?? 0) + e.count);
     const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", toploader: "Toploader", huelle: "Hülle" };
-    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.filter(r => fits(r, f)).reduce((n, r) => n + r.entry.count, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt"].includes(f); }
+    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt"].includes(f); }
     const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
-      && (!needle || [...Object.values(r.card.names), r.card.name, r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => key(t).includes(needle))));
-    const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => a.card.name.localeCompare(b.card.name, "de"), nummer: (a, b) => a.card.set.name.localeCompare(b.card.set.name, "de") || a.card.local.localeCompare(b.card.local, "de", { numeric: true }) }[$("sort").value];
+      && (!needle || [...Object.values(r.card.names), r.card.name, r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => keyOf(t).includes(needle))));
+    const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => byName.compare(a.card.name, b.card.name), nummer: (a, b) => byName.compare(a.card.set.name, b.card.set.name) || byNumber.compare(a.card.local, b.card.local) }[$("sort").value];
     rows.sort(order);
     $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0;
     const limits = [this.filter !== "alle" && names[this.filter], $("bySet").value && sets.find(s => s.id === $("bySet").value)?.name, needle && `„${$("find").value.trim()}“`].filter(Boolean);

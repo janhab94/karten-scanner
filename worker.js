@@ -32,16 +32,16 @@ async function load(url, done) {
 /** Verkleinert mit Mittelung über alle Bildpunkte. */
 function shrink({ data, width, height }, target) {
   const n = Math.max(1, Math.round(width / target)), w = width / n | 0, h = height / n | 0, out = new Uint8ClampedArray(w * h * 4);
-  for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++) for (let k = 0; k < 4; k++, o++) {
-    let s = 0;
-    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) s += data[((y * n + a) * width + x * n + b) * 4 + k];
-    out[o] = s / (n * n);
+  for (let y = 0, o = 0; y < h; y++) for (let x = 0; x < w; x++, o += 4) {
+    let r = 0, g = 0, b = 0;
+    for (let j = 0; j < n; j++) for (let i = 0, p = ((y * n + j) * width + x * n) * 4; i < n; i++, p += 4) { r += data[p]; g += data[p + 1]; b += data[p + 2]; }
+    out[o] = r / (n * n); out[o + 1] = g / (n * n); out[o + 2] = b / (n * n); out[o + 3] = 255;
   }
   return { data: out, width: w, height: h };
 }
 
-function compare(image, places) {
-  const small = shrink(image, 330), f = small.width / image.width, scaled = places.map(q => q.map(p => p.map(v => v * f)));
+function compare(image, small, places) {
+  const f = small.width / image.width, scaled = places.map(q => q.map(p => p.map(v => v * f)));
   const { scores, place } = looks.locate(small, scaled);
   return { scores, place, types: Float32Array.of(...looks.energies(small, scaled[place]), ...symbol.read(small, scaled[place])) };
 }
@@ -51,13 +51,14 @@ async function init({ threads, sizes }) {
   ort.env.wasm.numThreads = threads;
   const loaded = { det: 0, rec: 0 }, total = sizes.det + sizes.rec;
   const progress = name => size => { loaded[name] = size; postMessage({ type: "progress", value: Math.min(1, (loaded.det + loaded.rec) / total) }); };
+  // Kanten und Set-Symbol helfen nur mit. Lädt eines dieser Netze nicht, scannt die App ohne es weiter.
+  const small = ["edge", "side", "setsign"].map(name => fetch(`./data/${name}.onnx`).then(async r => r.ok ? new Uint8Array(await r.arrayBuffer()) : null).catch(() => null));
   const [det, rec, characters, looksData, symbolData] = await Promise.all([load("./models/det.onnx", progress("det")), load("./models/rec.onnx", progress("rec")), fetch("./models/characters.txt").then(r => r.text()), fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), fetch("./data/symbol.bin").then(r => { if (!r.ok) throw new Error(`Energiesymbol: Fehler ${r.status}`); return r.arrayBuffer(); })]);
   looks = new Looks(looksData); symbol = new SymbolNet(symbolData);
   postMessage({ type: "progress", value: 1 });
   const options = { executionProviders: ["wasm"], graphOptimizationLevel: "all" };
-  // Kanten und Set-Symbol helfen nur mit. Lädt eines dieser Netze nicht, scannt die App ohne es weiter.
-  const small = name => ort.InferenceSession.create(`./data/${name}.onnx`, options), optional = async make => { try { return await make(); } catch (error) { console.warn(error); return null; } };
-  edge = await optional(async () => new EdgeNet(ort, await small("edge"), await small("side"))); sign = await optional(async () => new SignNet(ort, await small("setsign")));
+  const net = async i => { const bytes = await small[i]; if (!bytes) throw new Error("Netz fehlt"); return ort.InferenceSession.create(bytes, options); }, optional = async make => { try { return await make(); } catch (error) { console.warn(error); return null; } };
+  edge = await optional(async () => new EdgeNet(ort, await net(0), await net(1))); sign = await optional(async () => new SignNet(ort, await net(2)));
   reader = new CardReader(ort, await ort.InferenceSession.create(det, options), await ort.InferenceSession.create(rec, options), characters.split("\n"));
 }
 
@@ -67,7 +68,7 @@ onmessage = async ({ data }) => {
     if (data.type === "crop") { // Ausschnitt der zuletzt gelesenen Karte für den Vergleich mit dem Originalbild
       let exact = null, thumb = null, fit = null;
       if (last && data.row != null) { // Karte ist erkannt: Lage am Katalogbild nachrücken, falls die Kante nicht klar war
-        const small = shrink(last.image, 330), f = small.width / last.image.width, r = looks.refine(small, last.quad.map(p => p.map(v => v * f)), data.row);
+        const { small } = last, f = small.width / last.image.width, r = looks.refine(small, last.quad.map(p => p.map(v => v * f)), data.row);
         fit = [r.before, r.score];
         if (r.score >= 0.75 && r.score > r.before + 0.02) { exact = last.quad = r.quad.map(p => p.map(v => v / f)); thumb = warp(last.image, homography(exact), [0, 0, 1, 1], 189, 264).data.buffer; }
       }
@@ -94,27 +95,27 @@ onmessage = async ({ data }) => {
     }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
     // Mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
-    const { scores, place, types } = compare(image, data.places); let quad = data.places[place];
+    const small = shrink(image, 330), { scores, place, types } = compare(image, small, data.places); let quad = data.places[place];
     // Beim zweiten Blick, wenn das Bild schon klar ist: Lage der obersten Karte am Katalogbild bestimmen und nur sie lesen.
     // Sonst liefert ein schiefer Stapel die Nummer der Karte darunter.
     let fitted = null;
     if (data.exact) {
       let row = 0; for (let i = 1; i < scores.length; i++) if (scores[i] > scores[row]) row = i;
-      if (scores[row] >= 0.75) { const small = shrink(image, 330), f = small.width / image.width, r = looks.refine(small, quad.map(p => p.map(v => v * f)), row); if (r.score >= 0.85) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); } }
+      if (scores[row] >= 0.75) { const f = small.width / image.width, r = looks.refine(small, quad.map(p => p.map(v => v * f)), row); if (r.score >= 0.85) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); } }
     }
     // Die Kandidaten der vorigen Aufnahmen einzeln passgenau vergleichen
     let fits = null;
     if (data.rows?.length) {
-      const small = shrink(image, 330), f = small.width / image.width, r = looks.fitEach(small, quad.map(p => p.map(v => v * f)), data.rows);
+      const f = small.width / image.width, r = looks.fitEach(small, quad.map(p => p.map(v => v * f)), data.rows);
       data.rows.forEach((row, i) => { scores[row] = Math.max(scores[row], r.scores[i]); }); fits = r.score;
       if (!fitted && r.score >= 0.75) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); }
     }
     // Kanten genau bestimmen. Ist die Lage sicher, wird genau dort gelesen, und nur dann zählt auch das Set-Symbol; sonst bleibt es bei der bisherigen Lage.
-    const edges = await edge?.find(image, shrink(image, 330), [quad, ...data.places.filter(p => p !== quad)].slice(0, 3)).catch(() => null), exactly = edges?.doubt < 1;
+    const edges = await edge?.find(image, small, [quad, ...data.places.filter(p => p !== quad)].slice(0, 3)).catch(() => null), exactly = edges?.doubt < 1;
     if (exactly) { quad = edges.quad; }
     const setSigns = exactly ? await sign?.read(image, quad).catch(() => null) ?? null : null;
-    last = { image, quad };
-    const light = meter(image, quad), tiny = shrink(image, 330), mark = looks.mark(tiny, quad.map(p => p.map(v => v * tiny.width / image.width)));
+    last = { image, quad, small };
+    const light = meter(image, quad), mark = looks.mark(small, quad.map(p => p.map(v => v * small.width / image.width)));
     const loose = data.loose && !fitted && !exactly, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
     // Nummer nicht lesbar, oder die vorige Aufnahme führte zu nichts: noch einmal vergrößert hinsehen.
     const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0) : [];
