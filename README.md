@@ -25,7 +25,7 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `lib/edgenet.js`, `data/edge.onnx`, `data/side.onnx` | Findet die genaue Kartenlage mit zwei kleinen neuronalen Netzen: erst grob an der ganzen Karte, dann jede Kante einzeln und vergrößert. Weil alle Karten 63 × 88 mm groß sind, prüft die App jedes Ergebnis an dieser Form. Nur dann gilt die Lage als sicher |
 | `lib/setsign.js`, `data/setsign.onnx`, `data/signs.json` | Liest das Set-Symbol, unterschieden werden 186 Sets. Läuft nur bei sicherer Kartenlage. Hilft vor allem bei Nachdrucken mit gleichem Bild und Text |
 | `tools/netze/` | Training der Netze: `lade.py` holt Kartenbilder, `lerne_*.py` trainiert, `onnx_*.py` speichert |
-| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr, Sprache, Kartentext und Set-Symbol. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Mit Kartentext, an 999 wieder anderen Karten: 930 gezählt, 69 zur Prüfung, 0 falsch. Mit Kartenlage und Set-Symbol, an 1.000 weiteren neuen Karten: 938 gezählt, 62 zur Prüfung, 0 falsch. An 2.000 weiteren neuen Karten (Normal, Holo, Reverse, Full Art, 40 % in Folie, gut die Hälfte teils verdeckt) mit Version 8.4: 1.843 gezählt, 156 zur Prüfung, 1 falsch; der Fehler ist in 8.5 behoben. Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
+| `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr, Sprache, Kartentext und Set-Symbol. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Mit Kartentext, an 999 wieder anderen Karten: 930 gezählt, 69 zur Prüfung, 0 falsch. Mit Kartenlage und Set-Symbol, an 1.000 weiteren neuen Karten: 938 gezählt, 62 zur Prüfung, 0 falsch. An 2.000 weiteren neuen Karten (Normal, Holo, Reverse, Full Art, 40 % in Folie, gut die Hälfte teils verdeckt) mit Version 8.4: 1.843 gezählt, 156 zur Prüfung, 1 falsch; der Fehler ist in 8.5 behoben. Mit Version 8.5 an 2.000 wieder anderen: 1.849 gezählt, 150 zur Prüfung, 1 falsch (abgeschnitten aufgenommen, aufgedrucktes Jahr passte nicht zur gezählten Karte); in 8.6 behoben. Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
 | `lib/pictures.js` | Kleine Bilder der Scans in der Datenbank des Browsers statt in localStorage. Dort ist nur für wenige Megabyte Platz, den braucht die Sammlung |
 | `tools/export-catalog.py` | Kartenkatalog neu erzeugen |
 
@@ -150,3 +150,7 @@ Nach dem Zählen legt ein eigener Hintergrundprozess das Kamerabild genau auf da
 - **Nachdrucke aus den Jubiläumssets 2021 und 2026** tragen teils die alte Nummer. Das Copyright-Jahr trennt sie vom Original. Ist es bei einer betroffenen englischen oder französischen Karte nicht lesbar, kommt sie zur Prüfung.
 - **Quer bedruckte Karten** (TURBO, LEGENDE, V-UNION) erkennt die App nur am Bild.
 - Nicht im Katalog: Karten aus dem Handyspiel Pokémon Pocket sowie einige rein indonesische und thailändische Sets.
+
+## Veröffentlichen
+
+Vor jeder Veröffentlichung wird das [Prüfprotokoll](PRUEFPROTOKOLL.md) vollständig durchlaufen. Nur mit „FREIGABE“ geht eine Version online.

@@ -1,0 +1,54 @@
+// Prüfprotokoll vor jeder Veröffentlichung, Erklärung in PRUEFPROTOKOLL.md.
+// Aufruf: node tools/pruefen.mjs <Materialordner> [Schritt,Schritt]   Danach: node tools/pruefen.mjs online
+// Nur wenn am Ende „FREIGABE“ steht, darf veröffentlicht werden. Fehlt Prüfmaterial, gilt der Schritt als nicht bestanden.
+import { spawn, execFileSync } from "node:child_process";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+const app = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, ""), [first, only] = process.argv.slice(2), git = (...a) => execFileSync("git", ["-C", app, ...a], { encoding: "utf8", maxBuffer: 1e9 });
+const version = text => text.match(/number: "([\d.]+)"/)?.[1], mine = version(readFileSync(app + "/version.js", "utf8"));
+
+if (first === "online") { // nach dem Hochladen: Ist genau dieser Stand veröffentlicht?
+  const r = (await (await fetch("https://api.github.com/repos/janhab94/karten-scanner/actions/runs?per_page=5")).json()).workflow_runs.find(r => r.head_sha === git("rev-parse", "HEAD").trim());
+  console.log(`Version ${mine}: ${r ? r.status + ", " + r.conclusion : "noch nicht begonnen"}`); process.exit(r?.conclusion === "success" ? 0 : 1);
+}
+
+const M = first?.replace(/\/$/, ""), run = (cmd, args, cwd = app, seconds = 240) => new Promise(done => {
+  const p = spawn(cmd, args, { cwd, env: { ...process.env, APP: app } }); let text = ""; const t = setTimeout(() => { text += "\nZEIT ABGELAUFEN"; p.kill(); }, seconds * 1000);
+  p.stdout.on("data", d => text += d); p.stderr.on("data", d => text += d); p.on("close", code => { clearTimeout(t); done({ code, text }); });
+});
+const page = async (file, args, check, seconds) => { const r = await run("node", [file, ...args], M + "/npm", seconds), bad = /FEHLER|Error:|ZEIT ABGELAUFEN/.exec(r.text); return bad ? "Fehlermeldung: " + r.text.slice(bad.index, bad.index + 160) : check(r.text) ? "" : "unerwartetes Ergebnis: " + r.text.slice(-300); };
+const tests = args => async () => { const r = await run("node", ["--test", ...args]), n = +r.text.match(/^# pass (\d+)/m)?.[1]; return r.code || !n ? r.text.match(/not ok.*/)?.[0] ?? "keine Tests gelaufen" : ""; };
+const cloud = part => async () => { const r = await run("node", ["cloudui.mjs", app, part], M + "/agenten/daten"); return /alles gut/.test(r.text) ? "" : r.text.match(/ABBRUCH.*|FEHLT.*|falsch.*/i)?.[0] ?? r.text.slice(-300); };
+// Alte Aufnahmen neu auswerten: keine falsche Karte, und höchstens 1 % weniger gezählt als beim bisher besten Stand.
+const replay = (list, out, before) => async () => {
+  const T = M + "/agenten/turm2000"; if (!existsSync(`${T}/${out}`)) return "Aufnahmen fehlen";
+  const r = await run("env", [`LIST=${T}/${list}.json`, `OUT=${T}/${out}`, `STAND=${T}/pruef_${out}.json`, "node", "auswertung.mjs", "kurz"], T), m = r.text.match(/(\d+) von (\d+): gezählt (\d+), zur Prüfung \d+, FALSCH (\d+)/);
+  if (!m) return r.text.slice(-200); console.log("     ", m[0]); return m[1] !== m[2] ? "nicht alle Karten gelesen" : +m[4] ? m[4] + " falsch" : before && +m[3] < before * .99 ? `nur ${m[3]} statt ${before} gezählt` : "";
+};
+const steps = {
+  version: async () => { const old = version(git("show", "origin/main:version.js")), n = v => v.split(".").reduce((s, x) => s * 1000 + +x, 0); return n(mine) > n(old) ? "" : `Version ${mine} ist nicht neuer als ${old}`; },
+  programm: async () => { for (const f of git("ls-files", "--cached", "--others", "--exclude-standard").split("\n").filter(f => /^(lib\/|tools\/|[^/]+$).*\.m?js$/.test(f) && existsSync(app + "/" + f))) { const r = await run("node", ["--check", f]); if (r.code) return f + ": " + r.text.slice(0, 200); } return ""; },
+  start: async () => { const r = await run("node", ["tools/pruefen-offline.mjs"]); return /in Ordnung/.test(r.text) ? "" : r.text.slice(-400); },
+  privat: async () => { // Das Repository ist öffentlich: keine Schlüssel, keine Adressen, keine Fotos, keine Sammlung.
+    const added = git("diff", "origin/main").split("\n").filter(l => l.startsWith("+")).join("\n"), fresh = [...new Set((git("diff", "--name-only", "--diff-filter=A", "origin/main") + git("ls-files", "--others", "--exclude-standard")).split("\n").filter(Boolean))];
+    const text = added + fresh.filter(f => /\.(m?js|md|json|py|html|css|txt)$/.test(f)).map(f => readFileSync(app + "/" + f, "utf8")).join("\n");
+    if (/gh[pousr]_[A-Za-z0-9]{30}|github_pat_[A-Za-z0-9_]{40}/.test(text)) return "sieht nach einem GitHub-Schlüssel aus"; if (/[\w.+-]+@(?:gmail|gmx|web|icloud|outlook|hotmail|yahoo|t-online)\.\w+/i.test(text)) return "private E-Mail-Adresse";
+    const photo = fresh.filter(f => /\.(jpe?g|png|webp|heic|mjpeg|mp4)$/i.test(f) || /sammlung\.json|protokoll/i.test(f) && !f.endsWith(".md")); return photo.length ? "neue Bilder oder Daten bitte ansehen: " + photo.join(", ") : ""; },
+  regeln: tests(["--test-skip-pattern=Knicke|ganzer Katalog"]), schaeden: tests(["--test-name-pattern=Knicke"]), katalog: tests(["--test-name-pattern=ganzer Katalog"]),
+  aufnahmen1: replay("liste2000", "aus2000", 1839), aufnahmen2: replay("liste2000b", "aus2000b", 1849),
+  neueKarten: async () => { const T = M + "/agenten/turm2000", name = process.env.NEU; if (!name) return "NEU=<Name der Liste mit 100 unbenutzten Karten> fehlt"; const r = await run("env", [`LIST=${T}/liste${name}.json`, `OUT=${T}/aus${name}`, "./lauf2.sh", "2", "70"], T, 3000); return /FERTIG/.test(r.text) ? replay("liste" + name, "aus" + name, 85)() : r.text.slice(-200); },
+  scanner: () => page("p_stand.mjs", ["stand", "32"], t => { const c = [...t.matchAll(/^  (\S+) \d+x \d+ms/gm)].map(m => m[1]), good = ["sv01-198", "base5-20", "sv06-035", "neo4-39"]; return good.every(x => c.includes(x)) && c.every(x => good.includes(x)) && /base5-20,base5-20,sv06-035,sv06-035/.test(c.join()); }),
+  glanz: () => page("p_shine.mjs", ["f3", "8396"], t => /sv04-134 \| Reverse/.test(t) && /swsh6-86 \| Normal/.test(t) && !/PRÜFEN/.test(t)),
+  sammlung: () => page("p_ui.mjs", ["390"], t => /53 → 51/.test(t) && /zurück 53/.test(t) && /geleert \[ 0, 0, 0 \]/.test(t) && /Breite ok: true/.test(t)),
+  doppelte: () => page("p_doppelt.mjs", [], t => /×2 \| Felori/.test(t) && /Karten gesamt 6/.test(t) && /zurück 2/.test(t)),
+  testmodus: () => page("p_testmodus.mjs", ["auto"], t => /echt: 0, test: \d/.test(t) && !/echt: 0, test: 0,/.test(t) && /danach \{ sammlung: false/.test(t)),
+  lernen: () => page("p_lernen.mjs", ["auto"], t => /Schon einmal verwechselt|schon einmal verwechselt/.test(t) && /Noch nichts gelernt/.test(t)),
+  preise: () => page("p_preise.mjs", ["f3", "8399"], t => /Preise von gestern, neu geöffnet: [1-9]/.test(t) && /noch einmal geöffnet: 0 Abrufe/.test(t)),
+  sicherung1: cloud("neuinstallation,speicherweg,geloescht,leeresGeraet,netz"), sicherung2: cloud("schliessen,zwei,dateien"), sicherung3: cloud("kaputt,voll"),
+};
+const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "glanz", "sammlung", "doppelte", "testmodus", "lernen", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = Object.keys(steps).filter(k => !only || only.split(",").includes(k)), result = [];
+for (const k of chosen) { // nacheinander: Überlastung führt zu falschen Fehlern
+  const t = Date.now(); let why; try { why = needs.has(k) && !(M && existsSync(M)) ? "Prüfmaterial fehlt" : await steps[k](); } catch (e) { why = e.message.slice(0, 300); }
+  result.push([k, why]); console.log(why ? "✗" : "✓", k, `${Math.round((Date.now() - t) / 1000)} s`, why);
+}
+const bad = result.filter(r => r[1]).length; console.log(bad ? `\n${bad} von ${result.length} nicht bestanden: NICHT VERÖFFENTLICHEN` : only ? "\nTeilprüfung bestanden, keine Freigabe" : `\nVersion ${mine}: alle ${result.length} Punkte bestanden, FREIGABE`); process.exit(bad ? 1 : 0);

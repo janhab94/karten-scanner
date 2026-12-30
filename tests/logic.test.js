@@ -1016,3 +1016,9 @@ test("Sicherung auf GitHub behält Hinweise auf Schäden und bleibt dabei gleich
   const damage = { places: [[0, "ol", [0, 0, .1, .1]]], total: 5, at: 1, key: "k" }, e = { id: "a", card: "base1-4", language: "de", finish: "", variant: null, condition: "", count: 1, added: 1, damage }, text = write([e]), back = read(text);
   assert.deepEqual(back[0].damage, damage); assert.equal(write(back), text);
 });
+test("Anderes Jahr aufgedruckt und keine Nummer lesbar: nachfragen statt zählen", () => { // im virtuellen Kartenständer falsch gezählt: abgeschnittene Promo
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog), looks = new Float32Array(m.cards.length).fill(.2);
+  m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards); looks[m.looks.row.get("xy5-118")] = .56;
+  const see = year => { const a = new Accumulator(); for (let i = 0; i < 2; i++) a.add({ ...parse([L("Bibarel", .04), L("HP 120", .05)]), hp: 120, year, looks }); return m.recognize(a.merged); };
+  assert.deepEqual([see(2015).kind, see(2015).matches[0].card.id], ["confident", "xy5-118"]); assert.equal(see(2022).kind, "ambiguous");
+});
