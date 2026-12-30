@@ -88,7 +88,7 @@ function read(shot) {
   return new Promise((resolve, reject) => {
     const id = nextID++;
     waiting.set(id, { resolve: r => resolve({ ...r, size: r.size / shot.scale }), reject });
-    worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose, exact: !!shot.exact, attempt: shot.attempt ?? 0, rows: shot.rows ?? null, side: shot.side ?? null, check: shot.check ?? null }, [shot.image.data.buffer]);
+    worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose, exact: !!shot.exact, guess: !!shot.guess, attempt: shot.attempt ?? 0, rows: shot.rows ?? null, side: shot.side ?? null, check: shot.check ?? null }, [shot.image.data.buffer]);
   });
 }
 
@@ -392,14 +392,14 @@ function shotFor(found, attempt) {
   const loose = !places.length || readFreely(attempt, found, attempt > 0 ? energyBy : null), everything = loose && wide && attempt >= 2 && !engine.bottomSeen;
   const g = { x: region.x + view.m / k, y: region.y + view.m / k, w: guide.w / k, h: guide.h / k }, m = g.w * 0.08;
   const area = everything ? corners(wide) : corners({ x: g.x - m, y: g.y - m, w: g.w + 2 * m, h: g.h + 2 * m });
-  if (!places.length) places.push(corners(g));
+  const guess = !places.length; if (guess) places.push(corners(g));
   // Nur so viel Bild übertragen, wie gebraucht wird.
   const used = [...places, ...(loose ? [area] : [])].flat(), x0 = Math.max(0, Math.floor(Math.min(...used.map(p => p[0])) - 8)), y0 = Math.max(0, Math.floor(Math.min(...used.map(p => p[1])) - 8));
   const cut = { x: x0, y: y0, w: Math.min(view.vw, Math.max(...used.map(p => p[0])) + 8) - x0, h: Math.min(view.vh, Math.max(...used.map(p => p[1])) + 8) - y0 };
   const width = Math.round(Math.min(1800, cut.w)), f = width / cut.w, local = quad => quad.map(([x, y]) => [(x - cut.x) * f, (y - cut.y) * f]);
   lastShot = { cut, scale: f };
   const seen = attempt > 0 ? engine.evidence : null;
-  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, exact: attempt % 2 === 1 && !seenEnergy(), attempt, rows: seen ? matcher.candidateRows(seen) : null, side: seen ? matcher.numberSide(seen) : null, check: seen ? matcher.printedNumbers(seen) : null, scale: f };
+  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), guess, loose, exact: attempt % 2 === 1 && !seenEnergy(), attempt, rows: seen ? matcher.candidateRows(seen) : null, side: seen ? matcher.numberSide(seen) : null, check: seen ? matcher.printedNumbers(seen) : null, scale: f };
 }
 
 let loggedAt = 0, loggedLines = 0, wasMoving = false, lastShot = null, exact = null, lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
@@ -462,9 +462,22 @@ function cellsNow() { const { cells, contrast } = fingerprint(grab(smallContext,
 /** Liegt die Karte im Kartenständer mehrfach neben dem Rahmen, etwa weil das Handy verrutscht ist, rückt der Ausschnitt von selbst nach. */
 function keepFramed(quad, { cut, scale }) {
   if (!settings.stand || !quad || !view || !$("aim").hidden) return;
-  const { region: r, guide, k, vw, vh } = view, to = framing.add(quad.map(([x, y]) => [cut.x + x / scale, cut.y + y / scale]), { x: r.x + r.w / 2, y: r.y + r.h / 2, w: guide.w / k });
-  if (!to) return;
-  const old = [settings.zoom, settings.shiftX, settings.shiftY];
+  const { region: r, guide, k } = view, to = framing.add(quad.map(([x, y]) => [cut.x + x / scale, cut.y + y / scale]), { x: r.x + r.w / 2, y: r.y + r.h / 2, w: guide.w / k });
+  if (to) setFrame(to);
+}
+let searches = 0;
+/** Noch keine Karte gesehen und das Fach scheint leer: Vielleicht liegt sie nur neben dem Rahmen. Dann rückt der Ausschnitt gleich dorthin. */
+async function searchAround() {
+  if (!settings.stand || framing.known || searches >= 2 || !view || !$("aim").hidden) return false;
+  searches++; const wide = { x: 0, y: 0, w: view.vw, h: view.vh }, image = grab(largeContext, Math.min(1400, view.vw), wide), f = image.width / view.vw, { width, height } = image, { region: r, guide, k } = view, w = guide.w / k, h = guide.h / k, x = r.x + (r.w - w) / 2, y = r.y + (r.h - h) / 2;
+  const { quad, sure } = await ask({ type: "search", buffer: image.data.buffer, width, height, quad: corners({ x: x * f, y: y * f, w: w * f, h: h * f }) }, [image.data.buffer]);
+  note("Suche", quad ? `Karte neben dem Rahmen gefunden, Sicherheit ${sure.toFixed(2)}` : "auch neben dem Rahmen keine Karte");
+  if (quad && view && $("aim").hidden) { const to = framing.add(quad.map(p => p.map(v => v / f)), { x: r.x + r.w / 2, y: r.y + r.h / 2, w }); if (to) { setFrame(to); engine.hold(); return true; } }
+  return false;
+}
+/** Rückt den Rahmen auf die Karte. */
+function setFrame(to) {
+  if (!view) return; const { guide, k, vw, vh } = view, old = [settings.zoom, settings.shiftX, settings.shiftY];
   settings.zoom = Math.min(5, Math.max(1, Math.round(guide.w * FILL / to.w / (k / settings.zoom) * 10) / 10));
   const clip = v => Math.min(0.6, Math.max(-0.6, v)); settings.shiftX = clip(to.x / vw - 0.5); settings.shiftY = clip(to.y / vh - 0.5);
   if (old[0] === settings.zoom && Math.abs(old[1] - settings.shiftX) < 0.01 && Math.abs(old[2] - settings.shiftY) < 0.01) return;
@@ -489,7 +502,9 @@ async function recognize(shot, hasEdges) {
     if (!engine.attempts) energyBy = null; if (evidence.energy) energyBy = !!result.loose;
     note("Lesen", () => describeRead(shot, result, evidence));
     // Auch ein leeres Fach hat Kanten. Ohne lesbaren Text und ohne ähnliche Karte ist es keine.
-    if (!looksLikeCard(evidence) && !engine.sawCard && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { note("Leer", "keine Karte zu erkennen"); engine.markEmpty(); return; }
+    if (!looksLikeCard(evidence) && !engine.sawCard && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { note("Leer", "keine Karte zu erkennen"); engine.markEmpty(); await searchAround(); return; }
+    // Im Rahmen ist nur ein Stück Karte zu sehen: erst den Ausschnitt richten, dann neu lesen
+    if (!result.spot && engine.attempts >= 1 && !evidence.numbers.length && matcher.looks.top(evidence.looks, 1)[0].score < 0.6 && await searchAround()) { engine.abortReading(); return; }
     const outcome = engine.finishedReading(evidence, result);
     for (let missed; (missed = engine.takeMissed());) {
       note("Nachtrag", `${missed.outcome.matches[0].card.id}: ${missed.outcome.type === "accepted" ? "zu früh weitergeschoben, trotzdem gezählt" : missed.outcome.reason}`);
@@ -499,9 +514,10 @@ async function recognize(shot, hasEdges) {
   } catch (error) { note("Fehler", `Lesen: ${error.message}`); engine.abortReading(); if (!isReady) return; setStatus("Das hat nicht geklappt. Leg die Karte noch mal hin", "warn", 3); if (++broken >= 3 && revived++ < 3) revive("Lesen schlägt wiederholt fehl"); } // etwa wenn der Speicher voll war
 }
 
-function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, total, late = false) {
+function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels }, total, late = false) {
   note("Ergebnis", () => `${{ accepted: "gezählt", same: "dieselbe Karte, nicht noch einmal gezählt", review: "zur Prüfung" }[outcome.type]}: ${outcome.matches[0] ? `${outcome.matches[0].card.id} ${outcome.matches[0].card.name}` : "–"}${outcome.reason ? ` [${outcome.reason}]` : ""}, ${outcome.attempts} Aufnahmen, ${Math.round(total)} ms`);
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
+  if (!late && spot && lastShot) lying = { quad: spot, from: { cut: lastShot.cut, scale: lastShot.scale } }; // auch eine unsichere Karte zeigt, wo das Fach liegt
   if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
     outcomeStyle = "warn"; setStatus("Schwer zu lesen. Etwas mehr Licht hilft", "warn", 4); beep("low"); return;
   }
@@ -638,7 +654,7 @@ function beep(kind) {
 // MARK: Liste
 
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-const label = id => { const c = matcher?.byID.get(id); return c ? { name: c.name, sub: `${c.set.name} · ${c.local}${c.set.official ? `/${c.set.official}` : ""}` } : { name: id, sub: "" }; };
+const label = id => { const c = matcher?.byID.get(id); return c ? matcher.plainEnergies.includes(c) ? { name: c.name, sub: "Nur wenn auf der Karte keine Nummer steht" } : { name: c.name, sub: `${c.set.name} · ${c.local}${c.set.official ? `/${c.set.official}` : ""}` } : { name: id, sub: "" }; };
 
 /** Das Protokoll teilt man in den Einstellungen unter „Erweitert“. */
 function shareState() { $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("share").disabled = !items.length; }
@@ -705,7 +721,7 @@ function choose(item) {
       assign(item, c.id); $("pick").close("done");
     } }, name, element("small", { textContent: sub })));
   }));
-  const suggestions = item.candidates.filter(id => id !== item.card).map(id => matcher.byID.get(id)).filter(Boolean);
+  const suggestions = [...new Set([...matcher.numberedEnergies((item.lines ?? []).map(l => l[0])), ...item.candidates.map(id => matcher.byID.get(id))])].filter(c => c && c.id !== item.card);
   $("search").value = ""; show(suggestions);
   $("search").oninput = () => show($("search").value.trim() ? matcher.search($("search").value) : suggestions);
   $("search").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };

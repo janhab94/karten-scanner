@@ -1057,7 +1057,7 @@ test("Ausschnitt stellt sich von selbst nach, springt aber nicht", () => {
   assert.equal(f.add(box(510, 690, 344), frame), null); assert.equal(f.add(box(510, 690, 344), frame), null); // liegt gut
   assert.equal(f.add(box(400, 700, 340), frame), null); assert.equal(f.add(box(505, 700, 340), frame), null); assert.equal(f.add(box(400, 700, 340), frame), null); // einzelne Ausreißer
   const to = f.add(box(404, 702, 338), frame); assert.ok(Math.abs(to.x - 404) < 1 && Math.abs(to.w - 338) < 1); assert.equal(f.add(box(404, 702, 338), { x: to.x, y: to.y, w: to.w / .86 }), null);
-  f.reset(); f.add(box(400, 700, 340), frame); assert.equal(f.add(box(600, 700, 340), frame), null, "zwei verschiedene Lagen"); f.reset(); f.add(box(500, 700, 240), frame); assert.ok(f.add(box(500, 700, 242), frame), "zu klein");
+  f.reset(); f.add(box(400, 700, 340), frame); assert.equal(f.add(box(600, 700, 340), frame), null, "zwei verschiedene Lagen"); f.reset(); f.add(box(500, 700, 344), frame); f.add(box(500, 700, 240), frame); assert.ok(f.add(box(500, 700, 242), frame), "zu klein");
 });
 test("Wartet kurz, solange die Kamera scharfstellt", () => {
   const picture = (soft, light) => { const width = 60, data = new Uint8ClampedArray(width * width * 4); for (let i = 0; i < width * width; i++) data[i * 4 + 1] = light * (128 + 90 * Math.max(-1, Math.min(1, Math.sin(i % width * .9) / soft))); return { data, width, height: width }; };
@@ -1075,4 +1075,16 @@ test("Basis-Energie ohne Nummer: Eine unlesbare Aufnahme dazwischen macht das Fa
   assert.deepEqual([read(nothing), read(good), read(nothing), read(nothing)], [false, true, true, true]);
   assert.deepEqual([0, 1, 2, 3].map(n => readFreely(n, true)), [false, true, false, true]); assert.deepEqual([0, 1].map(n => readFreely(n, null)), [true, false]);
   assert.deepEqual([readFreely(2, true, true), readFreely(3, true, false)], [true, false], "bleibt bei der Art, die lesbar war");
+});
+test("Ausrichten: Schon die erste Karte rückt den Ausschnitt zurecht, danach erst zwei gleiche", () => {
+  const box = (x, y, w) => [[x - w / 2, y - w * .7], [x + w / 2, y - w * .7], [x + w / 2, y + w * .7], [x - w / 2, y + w * .7]], frame = { x: 500, y: 700, w: 400 }, f = new Framing();
+  const to = f.add(box(420, 700, 270), frame); assert.ok(to && Math.abs(to.x - 420) < 1 && f.known); assert.equal(f.add(box(420, 700, 270), frame), null); assert.ok(f.add(box(420, 700, 270), frame));
+});
+test("Energie ohne Nummer wird nicht angelernt, gelesene Nummern stehen beim Auswählen oben", () => { // Bericht 30.12.: Feuerenergie 107/111 als „ohne Nummer“ eingetragen
+  let list = [{ id: "a", card: "energie-feuer", wrong: "neo1-107" }, { id: "b", card: "base1-98", wrong: "PMCG1-098" }];
+  const l = new Learned({ get: () => list, set: v => { list = v; } }, () => true);
+  assert.deepEqual(l.doubts("neo1-107"), []); assert.deepEqual(l.doubts("PMCG1-098"), ["base1-98"]);
+  assert.equal(l.teach({ id: "c", card: "energie-feuer", wrong: "neo1-107" }), false); assert.deepEqual(l.doubts("neo1-107"), []);
+  const ids = matcher.numberedEnergies(["ENERGIE", "Illus. Keiji Kinebuchi", "107/111"]).map(c => c.id); assert.ok(ids.includes("neo1-107") && ids.every(id => !id.startsWith("energie-")) && ids.length < 5, ids.join());
+  assert.deepEqual(matcher.numberedEnergies(["©2022 Pokémon"]), []);
 });

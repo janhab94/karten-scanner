@@ -46,6 +46,14 @@ function compare(image, small, places) {
   return { scores, place, types: Float32Array.of(...looks.energies(small, scaled[place]), ...symbol.read(small, scaled[place])) };
 }
 
+/** Verkleinert ein Viereck um seine Mitte und schiebt es, beides in Anteilen seiner Größe. */
+const scaledQuad = (quad, zoom, dx = 0, dy = 0) => { const [a, b, , d] = quad, cx = quad.reduce((s, p) => s + p[0], 0) / 4, cy = quad.reduce((s, p) => s + p[1], 0) / 4; return quad.map(([x, y]) => [cx + (x - cx) * zoom + dx * (b[0] - a[0]) + dy * (d[0] - a[0]), cy + (y - cy) * zoom + dx * (b[1] - a[1]) + dy * (d[1] - a[1])]); };
+/** Wie sicher an dieser Stelle eine Karte liegt: Ähnlichkeit zum besten Katalogbild, oder Symbol und Bild nennen dieselbe Basis-Energie. */
+function certainty({ scores, types }) {
+  const net = types.slice(18), type = net.indexOf(Math.max(...net)), looks = types.slice(9, 18);
+  return Math.max(scores.reduce((a, b) => Math.max(a, b), -1), net[type] >= 0.85 && looks.indexOf(Math.max(...looks)) === type ? Math.min(net[type], looks[type]) : -1);
+}
+
 async function init({ threads, sizes }) {
   ort.env.wasm.wasmPaths = new URL("./vendor/", import.meta.url).href;
   ort.env.wasm.numThreads = threads;
@@ -93,9 +101,27 @@ onmessage = async ({ data }) => {
       const small = shrink(scene, 450), f = small.width / scene.width, r = looks.refine(small, data.quad.map(p => p.map(v => v * f)), data.rows);
       postMessage({ type: "align", id: data.id, score: r.score, row: r.row, quad: r.quad.map(p => p.map(v => v / f)) }); return;
     }
+    if (data.type === "search") { // liegt neben dem Rahmen eine Karte? Vom Rahmen aus ringsum mit dem Kantennetz suchen
+      const image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, small = shrink(image, 400), f = small.width / image.width; let best = null;
+      const steps = [0, 0.25, -0.25, 0.5, -0.5], starts = [1.2, 0.8].flatMap(zoom => steps.flatMap(dy => steps.map(dx => ({ zoom, dx, dy })))).sort((a, b) => a.dx ** 2 + a.dy ** 2 - b.dx ** 2 - b.dy ** 2);
+      for (const { zoom, dx, dy } of edge ? starts : []) {
+        const start = scaledQuad(data.quad, zoom, dx, dy); if (start.some(([x, y]) => x < -0.15 * image.width || y < -0.15 * image.height || x > 1.15 * image.width || y > 1.15 * image.height)) continue;
+        // Erst grob: Eine Karte kommt so schon auf mindestens 0,8, ein leeres Fach nicht über 0,6.
+        const rough = (await edge.rough(small, start.map(p => p.map(v => v * f)))).map(p => p.map(v => v / f)), sure = certainty(compare(image, small, [rough]));
+        if (!best || sure > best.sure) best = { quad: rough, sure };
+        if (best.sure >= 0.8) break;
+      }
+      if (best?.sure >= 0.8) { const e = await edge.find(image, small, [best.quad]).catch(() => null); if (e?.doubt < 5 && certainty(compare(image, small, [e.quad])) >= 0.6) best.quad = e.quad; }
+      postMessage({ type: "search", id: data.id, quad: best?.sure >= 0.8 ? best.quad : null, sure: best?.sure ?? null }); return;
+    }
     const start = performance.now(), image = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };
     // Mehrere mögliche Lagen vergleichen; es zählt die, bei der eine Katalogkarte am besten passt.
-    const small = shrink(image, 330), { scores, place, types } = compare(image, small, data.places); let quad = data.places[place];
+    const small = shrink(image, 330); let { scores, place, types } = compare(image, small, data.places), quad = data.places[place], moved = null;
+    // Keine Kante gefunden, die Lage ist nur der eingezeichnete Rahmen: Von etwas weiter innen aus findet das Kantennetz auch eine Karte, die ihn nicht füllt.
+    if (data.guess && edge) {
+      const e = await edge.find(image, small, [scaledQuad(quad, 0.85), scaledQuad(quad, 0.7)]).catch(() => null);
+      if (e?.doubt < 5) { const there = compare(image, small, [e.quad]); if (certainty(there) > certainty({ scores, types }) + 0.03) { ({ scores, types } = there); quad = e.quad; moved = e; } }
+    }
     // Beim zweiten Blick, wenn das Bild schon klar ist: Lage der obersten Karte am Katalogbild bestimmen und nur sie lesen.
     // Sonst liefert ein schiefer Stapel die Nummer der Karte darunter.
     let fitted = null;
@@ -111,12 +137,12 @@ onmessage = async ({ data }) => {
       if (!fitted && r.score >= 0.75) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); }
     }
     // Kanten genau bestimmen. Ist die Lage sicher, wird genau dort gelesen, und nur dann zählt auch das Set-Symbol; sonst bleibt es bei der bisherigen Lage.
-    const edges = await edge?.find(image, small, [quad, ...data.places.filter(p => p !== quad)].slice(0, 3)).catch(() => null), exactly = edges?.doubt < 1;
+    const edges = moved ?? await edge?.find(image, small, [quad, ...data.places.filter(p => p !== quad)].slice(0, 3)).catch(() => null), exactly = edges?.doubt < 1;
     if (exactly) { quad = edges.quad; }
     const setSigns = exactly ? await sign?.read(image, quad).catch(() => null) ?? null : null;
     last = { image, quad, small };
     const light = meter(image, quad), mark = looks.mark(small, quad.map(p => p.map(v => v * small.width / image.width)));
-    const loose = data.loose && !fitted && !exactly, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
+    const loose = data.loose && !fitted && !exactly && !(moved && data.attempt % 2 === 0), lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
     // Nummer nicht lesbar, oder die vorige Aufnahme führte zu nichts: noch einmal vergrößert hinsehen.
     const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0, data.side) : [];
     lines.push(...closer);
@@ -131,6 +157,6 @@ onmessage = async ({ data }) => {
     if (said.modern && !said.numbers.length) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
     // Ab dem zweiten Bild, also nur bei noch unklaren Karten, hilft der Text der Karte.
     const bodyStart = performance.now(), body = data.attempt > 0 && !said.modern && !said.energy ? await reader.body(image, quad) : [], bodyMs = Math.round(performance.now() - bodyStart);
-    postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, signs: setSigns, doubt: edges?.doubt ?? null, place, mark, proof, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, signs: setSigns, doubt: edges?.doubt ?? null, spot: edges?.doubt < 1 || moved && certainty({ scores, types }) >= 0.8 ? quad : null, moved: !!moved, place, mark, proof, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };
