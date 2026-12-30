@@ -41,7 +41,7 @@ const steps = {
   scanner: () => page("p_stand.mjs", ["stand", "32"], t => { const c = [...t.matchAll(/^  (\S+) \d+x \d+ms/gm)].map(m => m[1]), good = ["sv01-198", "base5-20", "sv06-035", "neo4-39"]; return good.every(x => c.includes(x)) && c.every(x => good.includes(x)) && /base5-20,base5-20,sv06-035,sv06-035/.test(c.join()); }),
   glanz: () => page("p_shine.mjs", ["f3", "8396"], t => /sv04-134 \| Reverse/.test(t) && /swsh6-86 \| Normal/.test(t) && !/PRÜFEN/.test(t)),
   startseite: () => page("heim.mjs", [], t => (t.match(/Breite ok true/g) ?? []).length === 6 && ["Einzelansicht true", "Kamera läuft [ true, true ]", "Prüfen true", "Prüfdialog true", "Tipps true", "Kopf true", "Alle true true"].every(x => t.includes(x)) && !t.includes("FEHLER")),
-  sammlung: () => page("p_ui.mjs", ["390"], t => /53 → 51/.test(t) && /zurück 53/.test(t) && /geleert \[ 0, 0, \d+ \]/.test(t) && /Breite ok: true/.test(t)),
+  sammlung: () => page("p_ui.mjs", ["390"], t => { const [, n, m] = t.match(/gewählt gelöscht (\d+) → (\d+)/) ?? []; return n > 2 && n - m === 2 && t.includes(`zurück ${n}\n`) && /geleert \[ 0, 0, \d+ \]/.test(t) && /Breite ok: true/.test(t); }),
   doppelte: () => page("p_doppelt.mjs", [], t => /×2 \| Felori/.test(t) && /Karten gesamt 6/.test(t) && /zurück 2/.test(t)),
   testmodus: () => page("p_testmodus.mjs", ["auto"], t => /echt: 0, test: \d/.test(t) && !/echt: 0, test: 0,/.test(t) && /danach \{ sammlung: false/.test(t)),
   lernen: () => page("p_lernen.mjs", ["auto"], t => /Schon einmal verwechselt|schon einmal verwechselt/.test(t) && /Noch keine gemerkt/.test(t)),
