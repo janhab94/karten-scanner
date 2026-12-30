@@ -118,12 +118,19 @@ onmessage = async ({ data }) => {
     const light = meter(image, quad), mark = looks.mark(small, quad.map(p => p.map(v => v * small.width / image.width)));
     const loose = data.loose && !fitted && !exactly, lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
     // Nummer nicht lesbar, oder die vorige Aufnahme führte zu nichts: noch einmal vergrößert hinsehen.
-    const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0) : [];
+    const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0, data.side) : [];
     lines.push(...closer);
+    // Welche der möglichen Karten passt zur Nummer? Steht eine davon genau so da, gilt sie als gelesen.
+    let proof = null;
+    if (data.check && data.side) {
+      const texts = data.check, scores = await reader.check(image, quad, texts, data.side, data.attempt); proof = { texts, scores };
+      const [a, b] = [...texts.keys()].sort((x, y) => scores[y] - scores[x]);
+      if (scores[a] >= -1 && !(scores[b] > scores[a] - 4) && !parse(lines).numbers.some(n => `${n.number}/${n.total}` === parse([{ text: texts[a], y: 0.95 }]).numbers.map(n => `${n.number}/${n.total}`)[0])) lines.push({ text: texts[a], confidence: 1, x: data.side === "left" ? 0.15 : 0.8, y: 0.95, height: 0.02 });
+    }
     const said = parse(lines);
     if (said.modern && !said.numbers.length) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
     // Ab dem zweiten Bild, also nur bei noch unklaren Karten, hilft der Text der Karte.
     const bodyStart = performance.now(), body = data.attempt > 0 && !said.modern && !said.energy ? await reader.body(image, quad) : [], bodyMs = Math.round(performance.now() - bodyStart);
-    postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, signs: setSigns, doubt: edges?.doubt ?? null, place, mark, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
+    postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, signs: setSigns, doubt: edges?.doubt ?? null, place, mark, proof, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

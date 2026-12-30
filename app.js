@@ -84,7 +84,7 @@ function read(shot) {
   return new Promise((resolve, reject) => {
     const id = nextID++;
     waiting.set(id, { resolve: r => resolve({ ...r, size: r.size / shot.scale }), reject });
-    worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose, exact: !!shot.exact, attempt: shot.attempt ?? 0, rows: shot.rows ?? null }, [shot.image.data.buffer]);
+    worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose, exact: !!shot.exact, attempt: shot.attempt ?? 0, rows: shot.rows ?? null, side: shot.side ?? null, check: shot.check ?? null }, [shot.image.data.buffer]);
   });
 }
 
@@ -364,7 +364,8 @@ function shotFor(found, attempt) {
   const cut = { x: x0, y: y0, w: Math.min(view.vw, Math.max(...used.map(p => p[0])) + 8) - x0, h: Math.min(view.vh, Math.max(...used.map(p => p[1])) + 8) - y0 };
   const width = Math.round(Math.min(1800, cut.w)), f = width / cut.w, local = quad => quad.map(([x, y]) => [(x - cut.x) * f, (y - cut.y) * f]);
   lastShot = { cut, scale: f };
-  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, exact: attempt % 2 === 1 && !seenEnergy(), attempt, rows: attempt > 0 && engine.evidence ? matcher.candidateRows(engine.evidence) : null, scale: f };
+  const seen = attempt > 0 ? engine.evidence : null;
+  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), loose, exact: attempt % 2 === 1 && !seenEnergy(), attempt, rows: seen ? matcher.candidateRows(seen) : null, side: seen ? matcher.numberSide(seen) : null, check: seen ? matcher.printedNumbers(seen) : null, scale: f };
 }
 
 let loggedAt = 0, loggedLines = 0, wasMoving = false, lastShot = null, exact = null, lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
@@ -412,7 +413,7 @@ function loop() {
   }
 }
 
-const evidenceOf = ({ lines, looks, types, mark, signs, body = [] }) => ({ ...parse(lines, body), looks, types, mark, signs, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
+const evidenceOf = ({ lines, looks, types, mark, signs, proof, body = [] }) => ({ ...parse(lines, body), looks, types, mark, signs, proof, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
 const cutOff = "Karte nicht ganz im Bild. Etwas weiter weg halten";
 
 /** Unterscheidet eine Karte von Muster oder Schrift auf dem Untergrund. */

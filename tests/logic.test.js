@@ -952,3 +952,38 @@ test("Kartenständer: zwei Karten hintereinander zu schnell weitergeschoben, kei
   assert.deepEqual(run([bisasam, "Bild 1"], [glumanda, "Bild 2"]), ["accepted sv03.5-001 Bild 1", "accepted sv03.5-004 Bild 2", "accepted sv03.5-006"]);
   assert.deepEqual(run([bisasam, "Bild 1"], [bisasam, "Bild 2"]), ["accepted sv03.5-001 Bild 1", "accepted sv03.5-006"], "nur verrutscht: einmal");
 });
+
+test("Gleiches Bild in zwei Sets: Text, der nur in der Datenbank fehlt, gibt nie den Ausschlag", async () => { // im virtuellen Kartenständer falsch gezählt
+  const { Words, wordsOf } = await import("../lib/words.js"), read = f => { const b = readFileSync(new URL(`../data/${f}`, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+  const m = new Matcher(catalog), looks = new Float32Array(m.cards.length).fill(.2); m.looks = new Looks(read("looks.bin"), m.cards); m.words = new Words(read("words.bin"), m.cards);
+  looks[m.looks.row.get("2022swsh-10")] = .66; looks[m.looks.row.get("swsh4-57")] = .65;
+  const words = new Set(["Schwebe", "Mini-Stromstoß", "hat es keine Rückzugskosten", "mindestens"].flatMap(t => [...wordsOf(t)]));
+  const a = new Accumulator(); for (let i = 0; i < 3; i++) a.add({ ...parse([]), looks, words });
+  assert.equal(m.recognize(a.merged).kind, "ambiguous");
+});
+
+test("Gezielte Prüfung der Nummer trennt Karten mit gleichem Namen und Bild", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog), looks = new Float32Array(m.cards.length).fill(.2);
+  m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  looks[m.looks.row.get("sv01-137")] = .66; looks[m.looks.row.get("sv04.5-063")] = .66;
+  const seen = scores => { const a = new Accumulator(), e = { ...parse([L("Mastifioso", .05)]), hp: 130, looks }; a.add(e); const texts = m.printedNumbers(a.merged); for (const s of scores) a.add({ ...e, proof: { texts, scores: texts.map(t => s[t] ?? -20) } }); return [a.merged, texts]; };
+  const [first, texts] = seen([]); assert.ok(texts.includes("137/198") && texts.includes("063/091")); assert.equal(m.numberSide(first), "left"); assert.equal(m.recognize(first).kind, "ambiguous");
+  const r = m.recognize(seen([{ "063/091": -2 }])[0]); assert.deepEqual([r.kind, r.matches[0].card.id], ["confident", "sv04.5-063"]);
+  assert.equal(m.recognize(seen([{ "063/091": -2, "137/198": -5 }])[0]).kind, "ambiguous"); // zu knapp
+  assert.equal(m.recognize(seen([{ "063/091": -9 }])[0]).kind, "ambiguous"); // Nummer passt nicht wirklich
+  assert.equal(m.recognize(seen([{ "063/091": -2 }, { "137/198": -2 }])[0]).kind, "ambiguous"); // Aufnahmen widersprechen sich
+});
+
+test("Gedruckte Nummer je Generation und Seite", () => {
+  const print = id => matcher.printed(matcher.byID.get(id));
+  assert.deepEqual([print("sv03.5-006"), print("base1-4"), print("swsh4-57"), print("SV-P-217"), print("swshp-SWSH050")], [["006/165"], ["4/102"], ["057/185"], ["217/SV-P"], ["SWSH050"]]);
+  assert.match(print("swsh12.5gg-GG01")[0] ?? "", /^GG01\/GG70$/); assert.deepEqual(print("svp-208"), []); // Promos ohne Gesamtzahl lassen sich so nicht prüfen
+});
+
+test("Zeichenkette mit der Texterkennung vergleichen", async () => {
+  const { spotter } = await import("../lib/ocr.js"), characters = [..."0123456789/ab"], classes = characters.length + 1;
+  const show = text => { const steps = text.length * 2 + 1, data = new Float32Array(steps * classes).fill(.001); for (let s = 0; s < steps; s++) data[s * classes + (s % 2 ? characters.indexOf(text[(s - 1) / 2]) + 1 : 0)] = .98; return spotter({ dims: [1, steps, classes], data }, characters); };
+  const seen = show("ab112/167"); assert.ok(seen("112/167") > -.1); assert.ok(seen("113/167") < -5);
+  assert.ok(seen("12/167") < -5); assert.ok(seen("112/16") < -5); // nur ein Teil der Nummer
+  assert.equal(seen("X12/167"), -99);
+});
