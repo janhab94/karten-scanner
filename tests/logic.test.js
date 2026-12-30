@@ -6,7 +6,8 @@ import { Matcher } from "../lib/matcher.js";
 import { Learned } from "../lib/learned.js";
 import { Looks, energyType } from "../lib/looks.js";
 import { createHash } from "node:crypto";
-import { Cloud, checksum, read, write } from "../lib/cloud.js";
+import { tongue } from "../lib/tongue.js";
+import { Cloud, checksum, merge, read, write } from "../lib/cloud.js";
 import { creases } from "../lib/creases.js";
 import { balance, findings, grade, inspect } from "../lib/condition.js";
 import { Accumulator, ScanEngine } from "../lib/engine.js";
@@ -325,13 +326,14 @@ function hub() {
       if (h.fail === "antwort") { h.fail = null; throw new TypeError("Load failed"); }
       return answer(201, {});
     }
+    if (path.startsWith("/git/blobs/")) { const c = commits.find(c => c.blob === path.slice(11)); return c ? answer(200, c.text) : answer(404, {}); }
     return answer(200, (ref ? commits[+ref.slice(1)] : last).text);
   };
   return h;
 }
 function device(h, entries = []) {
   let saved = null; const d = { collection: new Collection(entries) };
-  d.cloud = new Cloud({ store: { get: () => saved, set: v => { saved = v && structuredClone(v); } }, entries: () => d.collection.entries, replace: e => { d.collection = new Collection(e); }, name: id => id.toUpperCase(), request: h.request, wait: 1e6 });
+  d.cloud = new Cloud({ store: { get: () => saved, set: v => { saved = v && structuredClone(v); } }, entries: () => d.collection.entries, replace: e => { d.collection = new Collection(e); }, name: id => id.toUpperCase(), lost: () => !!d.lost, request: h.request, wait: 1e6 });
   return d;
 }
 test("GitHub: sichern, Verlauf, Funkloch und zwei Geräte ohne Verlust", async () => {
@@ -365,6 +367,63 @@ test("GitHub: öffentlicher Speicherort, falscher Schlüssel und unlesbare Samml
   await assert.rejects(d.cloud.connect("a/b", "ghp_x"), /kein passender/); await assert.rejects(d.cloud.connect("a/b", "github_pat_y"), /ungültig/);
   h.private = false; await assert.rejects(d.cloud.connect("a/b", "github_pat_x"), /öffentlich/); assert.equal(d.cloud.connected, false);
   h.private = true; d.collection = { entries: null }; await d.cloud.connect("a/b", "github_pat_x"); assert.deepEqual([d.cloud.state, h.commits.length], ["fehler", 0]); d.cloud.disconnect();
+});
+
+test("Sprache: gelesener Text entscheidet, sonst ist sie sichtbar nur angenommen", () => {
+  const cards = [["sv01-013", { de: "Felori", en: "Sprigatito", es: "Sprigatito", it: "Sprigatito", pt: "Sprigatito", fr: "Poussacha" }], ["x-1", { de: "Xatu", en: "Xatu", fr: "Xatu", es: "Xatu", it: "Xatu", pt: "Xatu" }]].map(([id, names]) => ({ id, names, set: { abbreviation: "SVI" } }));
+  const say = (card, lines, body = [], habit = {}) => { const r = tongue(parse(lines.map(([text, y]) => ({ text, y, confidence: 1 })), body.map(text => ({ text, y: 0.6 }))), card, habit); return r.language + (r.guessed ? "?" : ""); };
+  const foot = "SVI ES 013/198";
+  assert.equal(say(cards[0], [["Felori", 0.05], ["KP 70", 0.05], [foot, 0.96]]), "de", "verlesenes Kürzel überstimmt den Namen nicht");
+  assert.equal(say(cards[0], [["Felo", 0.05], ["KP 70", 0.05], [foot, 0.96]], ["Dieses Pokémon hat einen Rückzugskosten-Aufschlag für deine Gegner"]), "de");
+  assert.equal(say(cards[1], [["Xatu", 0.05], ["o 110", 0.05]]), "de?", "ein einzelner Buchstabe ist kein Beleg");
+  assert.equal(say(cards[1], [["Xatu", 0.05]], [], { en: 200 }), "en?", "ohne Beleg wie die übrigen Karten");
+  assert.equal(say(cards[1], [["Xatu", 0.05]], ["Wirf eine Münze. Bei Kopf ist das Aktive Pokémon deines Gegners jetzt schläfrig."], { en: 200 }), "de");
+  assert.equal(say(cards[1], [["Xatu", 0.05]], ["Flip a coin. If heads, your opponent's Active Pokémon is now Asleep."]), "en");
+  assert.equal(say(cards[1], [["Xatu", 0.05]], ["Lance une pièce. Si c'est face, le Pokémon Actif de votre adversaire est maintenant Endormi."]), "fr");
+  assert.equal(say(cards[1], [["Xatu", 0.05]], ["Lanza 1 moneda. Si sale cara, el Pokémon Activo de tu rival pasa a estar Dormido."]), "es");
+  assert.equal(say(cards[1], [["Xatu", 0.05]], ["Lancia una moneta. Se esce testa, il Pokémon attivo del tuo avversario viene addormentato."]), "it");
+  assert.equal(say(cards[1], [["Xatu", 0.05]], ["Jogue uma moeda. Se sair cara, o Pokémon Ativo do seu oponente agora está Adormecido."]), "pt");
+});
+test("Doppelt geführte Karte zählt für den Eintrag mit den meisten Sprachen", () => {
+  const catalog = { sets: [["pl3", "Eins", "intl", "pl", 147, "SV", 2009], ["pl4", "Zwei", "intl", "pl", 99, "AR", 2009]], cards: [[0, "AR8", 80, { Arceus: "fr" }], [1, "AR8", 80, { Arceus: "de,en" }]] }, own = new Matcher(catalog);
+  const r = own.recognize(parse([["Arceus", 0.05], ["PV 80", 0.05], ["AR8", 0.96]].map(([text, y]) => ({ text, y, confidence: 1 }))));
+  assert.deepEqual(r.matches.map(m => [m.card.id, m.language]), [["pl4-AR8", "fr"]]);
+});
+test("Angenommene Sprache: eigener Eintrag bis zur Bestätigung, zählt nicht als Gewohnheit", () => {
+  const c = new Collection(), a = c.add({ card: "x", language: "de" }), b = c.add({ card: "x", language: "de", guess: true }); assert.equal(c.entries.length, 2); assert.deepEqual(c.spoken, { de: 1 });
+  const back = read(write(c.entries)); assert.deepEqual(back.map(e => !!e.guess).sort(), [false, true]);
+  c.confirmLanguages([a.id, b.id]); assert.deepEqual([c.entries.length, c.count, c.spoken], [1, 2, { de: 2 }]);
+});
+test("GitHub: Verlorener Gerätespeicher leert die Sicherung nie, absichtliches Löschen schon", async () => {
+  const h = hub(), d = device(h, [{ id: "a", card: "base1-4", count: 3, added: 1 }]);
+  await d.cloud.connect("a/b", "github_pat_x"); d.collection = new Collection(); d.lost = true;
+  assert.equal(await d.cloud.sync(), true); assert.deepEqual([d.collection.count, h.commits.length], [3, 1], "nur die Verbindung hat überlebt: Karten kommen zurück");
+  d.lost = false; d.collection = new Collection(); await d.cloud.sync(); assert.equal(read(h.commits.at(-1).text).length, 0); d.cloud.disconnect();
+});
+test("GitHub: beschädigte Datei blockiert das Zurückholen nicht", async () => {
+  const h = hub(), full = device(h, [{ id: "a", card: "base1-4", count: 3, added: 1 }]); await full.cloud.connect("a/b", "github_pat_x");
+  const spoil = async text => h.commits.push({ text, message: "x", blob: await checksum(text) });
+  await spoil('{"app":"karten-sc'); const fresh = device(h); await fresh.cloud.connect("a/b", "github_pat_x");
+  assert.deepEqual([fresh.cloud.state, fresh.collection.count, h.commits.length], ["fehler", 0, 2]); assert.match(fresh.cloud.error, /beschädigt/); assert.ok(fresh.cloud.broken);
+  await fresh.cloud.restore(await fresh.cloud.version("c0")); assert.deepEqual([fresh.cloud.state, fresh.collection.count, h.commits.length], ["gut", 3, 3]);
+  await spoil('{"app":"etwas anderes"}'); full.collection.add({ card: "base1-5" }); assert.equal(await full.cloud.sync(), false); assert.equal(h.commits.length, 4, "nicht ungefragt überschrieben");
+  assert.equal(await full.cloud.repair(), true); assert.equal(read(h.commits.at(-1).text).length, 2);
+  full.collection = { entries: null }; const restored = full.cloud.replace; full.cloud.replace = e => { restored(e); }; await full.cloud.sync(); assert.equal(full.cloud.state, "fehler"); // Speicher des Geräts unlesbar
+  await full.cloud.restore(await full.cloud.version("c4")); assert.deepEqual([full.cloud.state, full.collection.count], ["gut", 4]); for (const d of [fresh, full]) d.cloud.disconnect();
+});
+test("GitHub: Zwei Geräte zusammenlegen verliert und verdoppelt nichts", async () => {
+  const h = hub(), one = device(h, [{ id: "a", card: "base1-4", language: "de", count: 2, added: 1 }, { id: "b", card: "base1-5", count: 1, added: 1 }, { id: "c", card: "base1-6", count: 1, added: 1 }]), two = device(h);
+  await one.cloud.connect("a/b", "github_pat_x"); await two.cloud.connect("a/b", "github_pat_x");
+  one.collection.setCount("a", 3); one.collection.setCount("b", 0); one.collection.add({ card: "neu-1" }); await one.cloud.sync();
+  two.collection.setCount("a", 5); two.collection.change("c", { condition: "NM" }); two.collection.add({ card: "neu-2" }); await two.cloud.sync(); assert.equal(two.cloud.state, "streit");
+  assert.equal(await two.cloud.decide("beide"), true); const now = Object.fromEntries(two.collection.entries.map(e => [e.card, `${e.count}${e.condition}`]));
+  assert.deepEqual(now, { "base1-4": "6", "base1-6": "1NM", "neu-1": "1", "neu-2": "1" }, "2 + 1 + 3 Exemplare, b bleibt gelöscht");
+  assert.equal(await one.cloud.sync(), true); assert.equal(one.collection.count, 9);
+  // Neues Gerät, auf dem vor dem Verbinden schon gescannt wurde: kein gemeinsamer Stand
+  const three = device(h, read(write([{ id: "z", card: "base1-4", language: "de", count: 1, added: 9 }]))); await three.cloud.connect("a/b", "github_pat_x"); assert.equal(three.cloud.state, "streit"); assert.equal(await three.cloud.decide("beide"), true);
+  assert.equal(three.collection.count, 10); assert.equal(three.collection.entries.find(e => e.card === "base1-4").count, 7);
+  for (const d of [one, two, three]) d.cloud.disconnect();
+  assert.deepEqual(merge([], [{ id: "a", card: "x", count: 1, added: 1 }], [{ id: "a", card: "x", count: 1, added: 1 }]), [], "hier gelöscht, dort unverändert");
 });
 
 test("Kartenständer: rutscht dieselbe Karte noch einmal darüber, zählt sie, verrutscht sie nur, nicht", () => {

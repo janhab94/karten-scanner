@@ -154,10 +154,9 @@ async function prepare() {
     matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
     relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
-    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced, emptied });
+    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced, emptied, room });
     if (settings.test) collection.trial = trial;
-    collection.room = () => { if (!dropImages()) return false; save(); return true; }; // die Sammlung ist wichtiger als Bilder in der Liste
-    collection.onCloud = () => { if (tab === "settings") showReports(); };
+    matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); };
     note("Start", () => `Version ${APP_VERSION.number}, ${settings.test ? "Testmodus" : "echte Scans"}, Kartenständer ${settings.stand ? "an" : "aus"}`);
     render();
     isReady = true;
@@ -413,7 +412,7 @@ function loop() {
   }
 }
 
-const evidenceOf = ({ lines, looks, types, mark, signs, body = [] }) => ({ ...parse(lines), looks, types, mark, signs, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
+const evidenceOf = ({ lines, looks, types, mark, signs, body = [] }) => ({ ...parse(lines, body), looks, types, mark, signs, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
 const cutOff = "Karte nicht ganz im Bild. Etwas weiter weg halten";
 
 /** Unterscheidet eine Karte von Muster oder Schrift auf dem Untergrund. */
@@ -451,7 +450,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, tot
   if (training.active) { setTimeout(learn, 0, best?.card, ok); return; }
   outcomeStyle = ok ? "good" : "warn";
   items.unshift({
-    id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, candidates: outcome.matches.map(m => m.card.id),
+    id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, guessed: !!best?.guessed, candidates: outcome.matches.map(m => m.card.id), tongues: Object.fromEntries(outcome.matches.map(m => [m.card.id, [m.language, m.guessed]])),
     reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, size: Math.round(size / (view.guide.w / view.k) * 100), attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].slice(0, ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), mark: pack(outcome.evidence.mark), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit, levels: levels ? [levels.card, levels.around] : null, ev,
@@ -524,7 +523,7 @@ $("trainAgain").onclick = () => shareTraining(training.last, true);
 function book(item) {
   if (item.booked === item.card) return;
   if (item.booked) collection.remove(item.entry, item.booked);
-  item.booked = item.card; item.entry = item.card ? collection.add(item.card, item.language, settings.finish) : null;
+  item.booked = item.card; item.entry = item.card ? collection.add(item.card, item.language, settings.finish, item.guessed) : null;
 }
 
 /** Merkt sich das Kamerabild der letzten Fehlschläge mit eingezeichnetem Rahmen. Nur im Arbeitsspeicher, geteilt wird es erst auf Knopfdruck. */
@@ -592,10 +591,10 @@ function render() {
   $("quick").hidden = !waiting.length; $("review").textContent = `Schnell prüfen (${waiting.length})`; $("allRight").hidden = !known;
   $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
   const show = (item, tag) => { // unveränderte Zeilen behalten, sonst entstünde bei jedem Scan die ganze Liste samt Bildern neu
-    const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.card && label(item.card).name].join("|"), before = rows.get(item);
+    const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.card && label(item.card).name].join("|"), before = rows.get(item);
     if (before?.state === state) return before.node;
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
-    const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language]].filter(Boolean).join(" · ") }));
+    const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language] && languages[item.language] + (item.guessed ? " (angenommen)" : "")].filter(Boolean).join(" · ") }));
     if (guard) text.append(element("div", { className: `guard ${guard.includes("Toploader") ? "strong" : ""}`, textContent: guard }));
     if (item.reason && !item.verdict) text.append(element("div", { className: "why", textContent: item.reason }));
     const actions = element("div", { className: "actions" });
@@ -631,7 +630,7 @@ function teach(item, auto = false) {
 function assign(item, id) {
   if (item.card && item.card !== id) item.wrong = item.card;
   item.card = id; item.finish = null; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
-  if (!matcher.byID.get(id).names[item.language]) item.language = null;
+  const { language, guessed } = matcher.tongue(null, matcher.byID.get(id)); [item.language, item.guessed] = item.tongues?.[id] ?? [language, guessed]; // was auf der Karte zu lesen war, sonst die Annahme
   teach(item); book(item); save(); render();
 }
 
@@ -773,6 +772,13 @@ function setTest(on) {
 $("forget").onclick = () => { if (confirm("Alles vergessen, was die App aus deinen Korrekturen gelernt hat? Deine Sammlung bleibt.")) { matcher.learned.clear(); relearn(); } };
 $("test").onchange = () => { setTest($("test").checked); $("test").checked = settings.test; };
 for (const b of document.querySelectorAll("#mode button")) b.onclick = () => setTest(b.dataset.mode === "test");
+/** Schafft Platz für die Sammlung: Bilder der älteren Hälfte der Scans weichen. @returns false, wenn es keine mehr gibt */
+function room() {
+  if (!settings.test) { if (!dropImages()) return false; save(); return true; }
+  const list = stored("ergebnisse", []), shown = list.filter(i => i.image); if (!shown.length) return false;
+  shown.slice(-Math.ceil(shown.length / 2)).forEach(i => { i.image = ""; });
+  try { localStorage.setItem("ergebnisse", JSON.stringify(list)); } catch { return false; } return true;
+}
 /** Mit der Sammlung verschwindet auch die Liste der Scans, die dorthin gehören. @returns macht es rückgängig */
 function emptied() {
   const before = settings.test ? stored("ergebnisse", []) : items, put = list => { if (!settings.test) { items = list; loadImages(); save(); render(); } else try { localStorage.setItem("ergebnisse", JSON.stringify(list)); } catch { /* Speicher voll */ } };

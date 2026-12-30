@@ -20,6 +20,7 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `lib/symbol.js`, `data/symbol.bin` | Kleines neuronales Netz für das Symbol der Basis-Energien, trainiert mit `tools/train-symbol.py` |
 | `lib/learned.js` | Lernt auf dem Gerät aus Bestätigungen und Korrekturen: Verwechselte Karten werden beim nächsten Mal nachgefragt, bis sie zweimal bestätigt sind. Karten ohne Katalogbild bekommen das Aussehen ihrer sicher gelesenen oder bestätigten Aufnahmen als Vergleichsbild, ohne Zutun |
 | `lib/words.js`, `data/words.bin` | Attacken, Fähigkeiten und Kartentext als Merkmal. Ab dem zweiten Bild, also nur bei noch unklaren Karten, liest die App auch die Mitte der Karte und vergleicht die Wörter mit rund 38.000 Karten (Deutsch, Englisch, Japanisch). Gebaut mit `tools/build-words.mjs` aus der offenen Datenbank von TCGdex |
+| `lib/tongue.js`, `lib/tongue-data.js` | Sprache der Karte aus Name, Aufdrucken („KP“, „BASIS“), Sprachkürzel und typischen Buchstabenfolgen im Kartentext. Reicht das nicht, nimmt die App die Sprache der übrigen Sammlung an und zeigt „(angenommen)“. Ändert nie, welche Karte erkannt wird. An 1.878 Aufnahmen (Deutsch, Englisch, Japanisch), die nicht zum Einstellen dienten: 1.714 gelesen, 0 falsch, 164 angenommen, davon 26 falsch. Gelernt mit `tools/build-tongue.mjs` |
 | `lib/edgenet.js`, `data/edge.onnx`, `data/side.onnx` | Findet die genaue Kartenlage mit zwei kleinen neuronalen Netzen: erst grob an der ganzen Karte, dann jede Kante einzeln und vergrößert. Weil alle Karten 63 × 88 mm groß sind, prüft die App jedes Ergebnis an dieser Form. Nur dann gilt die Lage als sicher |
 | `lib/setsign.js`, `data/setsign.onnx`, `data/signs.json` | Liest das Set-Symbol, unterschieden werden 186 Sets. Läuft nur bei sicherer Kartenlage. Hilft vor allem bei Nachdrucken mit gleichem Bild und Text |
 | `tools/netze/` | Training der drei Netze: `lade.py` holt Kartenbilder, `lerne_*.py` trainiert, `onnx_*.py` speichert |
@@ -47,6 +48,14 @@ Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/col
 - Bei rund 4000 Karten von 2013 bis 2019 nennt TCGdex pauschal nur „Normal“. Dann ergeben sich die Ausführungen aus den Preisfeldern von TCGplayer.
 - Ob eine Karte Reverse Holo ist, misst `lib/shine.js` am aufgedruckten Muster im Textfeld (Vergleich mit dem Originalbild, dafür ist Internet nötig). Ab Karmesin & Purpur zählt vor allem die Form des Zahnrads (`lib/wheel.js`, gelernt aus 19 Aufnahmen echter Karten). Schatten und Spiegelungen werden herausgerechnet. „Vergangenheit“-Karten tragen ein anderes Muster und bleiben offen. Kein Muster zählt nur bei Pokémon und Trainern ab Karmesin & Purpur als Beleg für Normal oder Holo. Ball- und Kosmos-Muster werden nicht unterschieden.
 - Die Ausführung wird nur eingetragen, wenn danach oder nach den Angaben des Nutzers genau eine übrig bleibt. Sonst ist sie „offen“ und zählt mit dem niedrigsten möglichen Preis.
+
+## Sicherung auf GitHub
+
+- `sammlung.json` enthält die Karten, `verlauf/<Monat>.json` die Tagespreise für den Wertverlauf (`keepPrices`, höchstens alle sechs Stunden). Beides kommt auf einem neuen Gerät nach dem Verbinden von selbst zurück.
+- Ein leeres Gerät überschreibt nie eine volle Sicherung, auch dann nicht, wenn nur der Speicher der Sammlung verloren ging und die Verbindung noch besteht (`lost`). Absichtlich gelöscht wird dagegen übertragen; der Stand davor bleibt im Verlauf.
+- Haben zwei Geräte verschiedene Stände, entscheidet der Nutzer. „Beide zusammenlegen“ (`merge`) zählt auf beiden Seiten nur die Änderungen seit dem letzten gemeinsamen Stand.
+- Eine beschädigte Datei auf GitHub wird nicht ungefragt ersetzt; ältere Stände lassen sich trotzdem zurückholen.
+- Ist der Gerätespeicher voll, weichen zuerst die Bilder der Scan-Liste.
 
 ## Schutz
 

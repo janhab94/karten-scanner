@@ -1,6 +1,6 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
-import { Cloud } from "./lib/cloud.js";
+import { Cloud, checksum, write } from "./lib/cloud.js";
 import { Collection, CONDITIONS, facts, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, together, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describeShine, shineOf } from "./lib/foil.js";
@@ -47,14 +47,17 @@ function marked({ image, mask }) {
 
 export class CollectionView {
   /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
-  constructor(matcher, languages, photoOf, message, { limits = () => ({}), priced = () => {}, emptied = () => () => {} } = {}) {
-    this.emptied = emptied;
+  constructor(matcher, languages, photoOf, message, { limits = () => ({}), priced = () => {}, emptied = () => () => {}, room = () => false } = {}) {
+    this.emptied = emptied; this.room = room;
     this.matcher = matcher; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
     this.cards = new Cards(matcher.byID); this.filter = "alle"; this.failed = 0; this.visible = false; this.limit = 120;
     this.collection = new Collection();
     this.trial = null; // Testmodus: Scans landen hier statt in der Sammlung und werden nie gespeichert
     this.readable = true;
     try { const raw = localStorage.getItem(STORE); if (raw) this.collection = new Collection(Collection.parse(JSON.parse(raw)).slice()); } catch { this.readable = false; }
+    addEventListener("storage", e => { // in einem zweiten Fenster geändert: nicht mit dem alten Stand überschreiben
+      if (e.key !== STORE || !e.newValue) return; try { this.collection = new Collection(Collection.parse(JSON.parse(e.newValue)).slice()); this.readable = true; this.renderCloud(); if (this.visible) this.render(); } catch { /* dann gilt der eigene Stand */ }
+    });
     this.ready = this.cards.restore().then(() => { for (const id of new Set(this.collection.entries.map(e => e.card))) if (this.cards.info(id)) this.collection.settle(id, this.cards.info(id)); });
     for (const b of document.querySelectorAll("#filters button")) b.onclick = () => { this.filter = b.dataset.filter; this.limit = 120; this.render(); };
     $("showAll").onclick = () => { this.filter = "alle"; $("find").value = $("bySet").value = ""; this.limit = 120; this.render(); };
@@ -66,13 +69,17 @@ export class CollectionView {
       this.collection.markShiny(id => this.cards.info(id)); this.save(); this.render();
       const left = open(); alert(`${before - left} eingetragen.${left ? ` Bei ${left} gibt es mehrere glänzende Ausführungen. Tippe sie an und wähle selbst.` : ""}`);
     };
+    $("spoken").onclick = () => { this.collection.confirmLanguages(this.shown); this.filter = "alle"; this.save(); this.render(); };
     $("export").onclick = () => this.export(); $("import").onclick = () => $("importFile").click(); $("importFile").onchange = () => this.import();
     this.cloud = new Cloud({
-      store: { get: () => { try { return JSON.parse(localStorage.getItem("github")); } catch { return null; } }, set: v => { try { v ? localStorage.setItem("github", JSON.stringify(v)) : localStorage.removeItem("github"); } catch { /* Speicher voll: gilt bis zum Schließen */ } } },
-      entries: () => this.readable ? this.collection.entries : null, name: id => this.card(id).name, changed: () => { this.renderCloud(); this.onCloud?.(); },
+      store: { get: () => { try { return JSON.parse(localStorage.getItem("github")); } catch { return null; } }, set: v => { if (v && this.kept === false) return void this.keepBase(v); try { v ? localStorage.setItem("github", JSON.stringify(v)) : localStorage.removeItem("github"); } catch { /* Speicher voll: gilt bis zum Schließen */ } } },
+      entries: () => this.readable ? this.collection.entries : null, name: id => this.card(id).name, changed: () => { this.renderCloud(); this.onCloud?.(); if (this.cloud.state === "gut") setTimeout(() => this.keepPrices()); },
+      lost: () => { try { return localStorage.getItem(STORE) == null && !this.collection.entries.length; } catch { return false; } },
       replace: entries => {
         const before = this.collection; this.collection = new Collection(entries);
+        if (!this.readable) try { localStorage.setItem(`${STORE}-beschaedigt`, localStorage.getItem(STORE) ?? ""); } catch { /* kein Platz für die Kopie */ }
         if (!this.store()) { this.collection = before; return false; }
+        this.readable = this.kept = true;
         if ($("detail").open && !this.collection.get(this.open)) $("detail").close();
         if (this.visible) this.show(); return true;
       }
@@ -92,15 +99,41 @@ export class CollectionView {
 
   save() {
     if (!this.readable) return this.message("Die gespeicherte Sammlung ist nicht lesbar und wird nicht überschrieben. Bitte melden.", "warn", 8);
-    if (this.store() || this.room?.() && this.store()) { this.cloud.touch(); this.renderCloud(); return true; }
-    this.message("Sammlung nicht gespeichert: Speicher voll", "warn", 8);
+    const kept = this.kept = this.store(); this.cloud.touch(); this.renderCloud(); // auch bei vollem Gerät: Auf GitHub ist noch Platz
+    if (kept) return true;
+    this.message(this.cloud.connected ? "Speicher des Geräts voll. Neue Karten stehen nur auf GitHub, sobald oben „✓ Gesichert“ steht" : "Sammlung nicht gespeichert: Speicher voll. Sichere sie jetzt als Datei", "warn", 8);
   }
-  store() { try { localStorage.setItem(STORE, JSON.stringify(this.collection.export())); return true; } catch { return false; } }
+  /** Ist kein Platz, weichen zuerst die Bilder der Scan-Liste. */
+  store() { const text = JSON.stringify(this.collection.export()); for (;;) try { localStorage.setItem(STORE, text); return true; } catch { if (!this.room()) return false; } }
+  /** Die Karten stehen nur auf GitHub, das Gerät hat noch den älteren Stand. Er gilt als gemeinsamer Stand, damit nach einem Neustart GitHub ihn ersetzt und nicht umgekehrt. */
+  async keepBase(v) {
+    if (v.trying || !v.base) return; const copy = structuredClone(v);
+    try { const base = await checksum(write(Collection.parse(JSON.parse(localStorage.getItem(STORE))))); if (this.kept === false) localStorage.setItem("github", JSON.stringify({ ...copy, base })); } catch { /* dann fragt die App nach dem Neustart */ }
+  }
+  /** Sichert die Tagespreise für den Wertverlauf, je Monat eine Datei. Auf einem neuen Gerät kommen sie so zurück. Höchstens alle sechs Stunden. */
+  async keepPrices() {
+    const c = this.cloud, { saved } = c;
+    if (!c.connected || !this.readable || this.keeping || !this.collection.count || Date.now() - (saved.prices ?? 0) < 6 * 3600e3) return;
+    this.keeping = true;
+    try {
+      await this.ready; const there = Object.fromEntries((await c.list("verlauf")).filter(f => /^\d{4}-\d\d\.json$/.test(f.name)).map(f => [f.name.slice(0, 7), f.sha]));
+      const own = () => this.cards.prices(this.collection.entries.map(e => e.card)), textOf = cards => `{\n${Object.entries(cards ?? {}).map(([id, v]) => `${JSON.stringify(id)}:${JSON.stringify(v)}`).join(",\n")}\n}\n`;
+      for (const m of [...new Set([...Object.keys(there), ...Object.keys(own())])].sort()) {
+        let text = textOf(own()[m]); if (await checksum(text) === there[m]) continue;
+        // Erst übernehmen, was dort steht, dann ergänzt zurückschreiben: So geht kein Tag verloren.
+        if (there[m]) { try { await this.cards.addPrices({ [m]: JSON.parse(await c.text(`verlauf/${m}.json`)) }); } catch (e) { if (!(e instanceof SyntaxError)) throw e; } text = textOf(own()[m]); }
+        if (c.saved !== saved) return; // inzwischen getrennt
+        if (await checksum(text) !== there[m]) await c.put(`verlauf/${m}.json`, new Blob([text]), `Wertverlauf ${m}`, there[m] ?? null);
+      }
+      if (c.saved === saved) c.note({ prices: Date.now() });
+      if (this.visible) { this.worthShown = null; this.render(); }
+    } catch { /* beim nächsten Sichern wieder */ } finally { this.keeping = false; }
+  }
 
   // MARK: Vom Scanner
 
-  add(card, language, finish) {
-    const known = this.matcher.looks?.displayed(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, finish, photo: known ? null : this.photoOf(card) });
+  add(card, language, finish, guess = false) {
+    const known = this.matcher.looks?.displayed(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, guess, finish, photo: known ? null : this.photoOf(card) });
     this.cards.info(card) && into.settle(card, this.cards.info(card));
     if (real) this.save();
     if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && into.settle(card, info) && real) this.save(); if (this.visible) this.render(); if (info) this.priced(card); }).catch(() => {});
@@ -195,6 +228,7 @@ export class CollectionView {
     img.src = `${info.image}/${large ? "high" : "low"}.webp`;
     return img;
   }
+  spokenName(e) { return this.languages[e.language] ? this.languages[e.language] + (e.guess ? " (angenommen)" : "") : "Sprache offen"; }
   variantName(r) { return r.entry.variant ? r.options.find(v => v.id === r.entry.variant)?.name ?? "Unbekannt" : r.entry.finish === "stempel" ? "1. Auflage" : r.open ? "Ausführung offen" : null; }
 
   render() {
@@ -215,13 +249,15 @@ export class CollectionView {
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${inSet.get(s.id)})`, s.id, false, s.id === set)));
     const copies = new Map(); for (const e of this.collection.entries) copies.set(sameKind(e), (copies.get(sameKind(e)) ?? 0) + e.count);
-    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", toploader: "Toploader", huelle: "Hülle" };
-    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt"].includes(f); }
+    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "sprache" ? r.entry.guess || !r.entry.language : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", sprache: "Sprache prüfen", toploader: "Toploader", huelle: "Hülle" };
+    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "sprache"].includes(f); }
     const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && (!needle || [...Object.values(r.card.names), r.card.name, r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => keyOf(t).includes(needle))));
     const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => byName.compare(a.card.name, b.card.name), nummer: (a, b) => byName.compare(a.card.set.name, b.card.set.name) || byNumber.compare(a.card.local, b.card.local) }[$("sort").value];
     rows.sort(order);
+    const assumed = this.filter === "sprache" ? rows.filter(r => r.entry.guess) : [], tongues = [...new Set(assumed.map(r => this.languages[r.entry.language]))];
+    $("spoken").hidden = !assumed.length; $("spoken").textContent = tongues.length === 1 ? `Stimmt, alle sind ${tongues[0]}` : `Angenommene Sprachen stimmen (${tongues.join(", ")})`;
     $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0;
     const limits = [this.filter !== "alle" && names[this.filter], $("bySet").value && sets.find(s => s.id === $("bySet").value)?.name, needle && `„${$("find").value.trim()}“`].filter(Boolean);
     $("active").hidden = !limits.length; $("activeText").textContent = limits.length ? `${rows.reduce((n, r) => n + r.entry.count, 0).toLocaleString("de-DE")} von ${count.toLocaleString("de-DE")} Karten: ${limits.join(", ")}` : "";
@@ -391,7 +427,7 @@ export class CollectionView {
     // Mehrere Einträge derselben Karte, etwa in zwei Sprachen oder als Holo und Reverse: hier umschalten
     const copies = this.collection.entries.filter(e => e.card === entry.card), total = copies.reduce((n, e) => n + e.count, 0);
     if (copies.length > 1) parts.push(element("h3", { textContent: `Du hast diese Karte ${total}-mal` }), element("div", { className: "copies" }, ...copies.map(e => element("button", { type: "button", ariaPressed: e === entry, onclick: () => { this.open = e.id; this.renderDetail(); },
-      textContent: `${e.count}× ${[this.languages[e.language] ?? "Sprache offen", this.variantName(this.row(e)), e.condition].filter(Boolean).join(" · ")}` }))));
+      textContent: `${e.count}× ${[this.spokenName(e), this.variantName(this.row(e)), e.condition].filter(Boolean).join(" · ")}` }))));
 
     // Preis, Verlauf und Schutz in einem Kasten
     const past = Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1), value = [], below = [];
@@ -422,13 +458,14 @@ export class CollectionView {
     mine.push(element("button", { type: "button", textContent: entry.count > 1 ? "Zustand einer Karte prüfen" : entry.check ? "Zustand neu prüfen" : "Zustand prüfen", onclick: () => this.check(entry.id) }));
     const spoken = Object.keys(card.names).filter(l => this.languages[l]);
     if (spoken.length) mine.push(select("Sprache", [...(entry.language ? [] : [["", "Nicht erkannt"]]), ...spoken.map(l => [l, this.languages[l]])], entry.language, v => v && this.edit({ language: v })));
+    if (entry.guess) mine.push(element("p", { className: "hint", textContent: "Die Sprache war nicht zu lesen und ist nach deinen anderen Karten angenommen." }), element("button", { type: "button", textContent: `✓ ${this.languages[entry.language]} stimmt`, onclick: () => this.edit({ language: entry.language }) }));
     mine.push(element("div", { className: "fact" }, element("span", { textContent: "Anzahl" }), number));
     if (entry.count > 1 && options.length > 1) mine.push(element("button", { type: "button", textContent: "Ein Exemplar hat eine andere Ausführung", onclick: () => {
       const other = $("other"); other.replaceChildren(...options.filter(v => v.id !== entry.variant).map(v => element("button", { type: "button", textContent: v.name, onclick: () => { const e = this.collection.split(entry.id, { variant: v.id }); if (e) { this.open = e.id; this.save(); this.renderDetail(); $("detail").scrollTop = 0; } } }))); other.hidden = false;
     } }), element("div", { id: "other", hidden: true }));
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", { className: "box" }, ...mine));
     parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `${copies.length > 1 ? "Diese" : "Alle"} ${entry.count} löschen`]] : [[1, copies.length > 1 ? "Dieses Exemplar löschen" : "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
-    if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.language)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
+    if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.guess ? null : entry.language)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
 
     if (options.length) parts.push(element("h3", { textContent: "So sehen die Ausführungen aus" }), element("div", { className: "box looks" }, ...options.map(v => element("figure", {}, this.shiny(entry, info, v), element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("p", { textContent: describeShine(shineOf(info, v), v.foil) }))))),
       element("p", { className: "hint", textContent: "Der Glanz ist nachgestellt, das sind keine Fotos der Ausführungen. Echter Glanz sieht je nach Licht anders aus." }));
@@ -482,21 +519,23 @@ export class CollectionView {
     $("cloudButton").replaceChildren(element("strong", { textContent: this.cloud.connected ? "Sicherung auf GitHub" : "Auf GitHub sichern" }), element("small", { textContent: text })); $("cloudButton").classList.toggle("bad", bad);
     const c = this.cloud; $("cloudChip").textContent = !c.connected ? "Nicht gesichert" : { gut: "✓ Gesichert", bereit: "Verbunden", wartet: "Wird gleich gesichert", laeuft: "Sichert …", offline: "Offline", fehler: "Sicherung prüfen", streit: "Bitte entscheiden" }[c.state]; $("cloudChip").classList.toggle("bad", bad || c.state === "offline"); $("cloudChip").hidden = !c.connected && !this.collection.count;
     if (!$("cloud").open) return;
-    const status = $("cloudStatus"); if (!status || this.cloudShown !== `${this.cloud.connected}${Boolean(this.cloud.conflict)}`) return this.drawCloud();
+    const status = $("cloudStatus"); if (!status || this.cloudShown !== `${this.cloud.connected}${Boolean(this.cloud.conflict)}${this.cloud.broken}`) return this.drawCloud();
     status.textContent = text; status.classList.toggle("warning", bad);
   }
   showCloud() { this.renewing = false; $("cloud").showModal(); this.drawCloud(); $("cloud").scrollTop = 0; }
   drawCloud() {
-    const c = this.cloud, bad = ["fehler", "streit"].includes(c.state); this.cloudShown = `${c.connected}${Boolean(c.conflict)}`;
+    const c = this.cloud, bad = ["fehler", "streit"].includes(c.state); this.cloudShown = `${c.connected}${Boolean(c.conflict)}${c.broken}`;
     const parts = [element("h2", { textContent: "Sicherung auf GitHub" }), element("p", { id: "cloudStatus", className: bad ? "warning" : "", role: "status", textContent: this.cloudText() })];
     if (c.conflict) parts.push(element("p", { textContent: `Auf diesem Gerät: ${this.collection.count} Karten. Auf GitHub: ${c.conflict.count} Karten. Der andere Stand bleibt im Verlauf und geht nicht verloren.` }),
-      ...[["geraet", "Stand dieses Geräts behalten"], ["github", "Stand von GitHub übernehmen"]].map(([keep, textContent]) => element("button", { type: "button", textContent, onclick: () => c.decide(keep) })));
+      element("p", { className: "hint", textContent: "„Beide zusammenlegen“ behält die Karten von beiden. Das ist richtig, wenn du auf zwei Geräten gescannt hast oder hier schon neue Karten dazugekommen sind." }),
+      ...[["beide", "Beide zusammenlegen"], ["geraet", "Stand dieses Geräts behalten"], ["github", "Stand von GitHub übernehmen"]].map(([keep, textContent]) => element("button", { type: "button", textContent, className: keep === "beide" ? "main" : "", onclick: () => c.decide(keep) })));
     else if (c.connected && !this.renewing) {
       const list = element("div"), load = element("button", { type: "button", textContent: "Verlauf anzeigen", onclick: async () => {
         load.disabled = true; list.replaceChildren(element("p", { className: "sub", textContent: "Wird geladen …" }));
-        try { const all = await c.history(); list.replaceChildren(all.length ? element("ol", {}, ...all.map((v, i) => this.cloudVersion(v, i === 0))) : element("p", { textContent: "Noch keine Stände." })); } catch (e) { list.replaceChildren(element("p", { className: "warning", textContent: e.message })); }
+        try { const all = await c.history(); list.replaceChildren(all.length ? element("ol", {}, ...all.map((v, i) => this.cloudVersion(v, i === 0 && this.readable))) : element("p", { textContent: "Noch keine Stände." })); } catch (e) { list.replaceChildren(element("p", { className: "warning", textContent: e.message })); }
         load.disabled = false;
       } });
+      if (c.broken && this.collection.count) parts.push(element("button", { type: "button", textContent: "Mit den Karten dieses Geräts ersetzen", onclick: () => c.repair() }));
       parts.push(element("button", { type: "button", className: "main", textContent: "Jetzt sichern", onclick: () => c.sync() }), load, list,
         element("p", { className: "hint", textContent: `Speicherort: ${c.saved.repo}. Die App sichert nach jeder Änderung von selbst.` }),
         element("button", { type: "button", textContent: "Neuen Schlüssel eintragen", onclick: () => { this.renewing = true; this.drawCloud(); } }),
@@ -531,7 +570,7 @@ export class CollectionView {
   // MARK: Sicherung als Datei
 
   async export() {
-    const file = new File([JSON.stringify(this.collection.export())], `sammlung-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
+    const file = new File([JSON.stringify({ ...this.collection.export(), prices: this.cards.prices(this.collection.entries.map(e => e.card)) })], `sammlung-${new Date().toISOString().slice(0, 10)}.json`, { type: "application/json" });
     try {
       if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); return; }
       const url = URL.createObjectURL(file); element("a", { href: url, download: file.name }).click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -541,9 +580,11 @@ export class CollectionView {
     const file = $("importFile").files[0]; $("importFile").value = "";
     if (!file) return;
     try {
-      const next = new Collection(Collection.parse(JSON.parse(await file.text())));
+      const data = JSON.parse(await file.text()), next = new Collection(Collection.parse(data));
       if (this.collection.count && !confirm(`Deine jetzige Sammlung (${this.collection.count} Karten) durch die Sicherung (${next.count} Karten) ersetzen?`)) return;
-      this.collection = next; this.readable = true; this.save(); this.show();
-    } catch (error) { alert(error instanceof SyntaxError ? "Das ist keine Sicherung dieser App." : error.message); }
+      const before = this.collection, could = this.readable; this.collection = next; this.readable = true;
+      if (!this.store()) { this.collection = before; this.readable = could; throw new Error("Die Sicherung passt nicht in den Speicher dieses Geräts. Deine jetzige Sammlung bleibt unverändert."); }
+      await this.cards.addPrices(data.prices).catch(() => {}); this.save(); this.worthShown = null; this.show();
+    } catch (error) { alert(error instanceof SyntaxError ? "Die Datei ist beschädigt oder keine Sicherung dieser App." : error.message); }
   }
 }
