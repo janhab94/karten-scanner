@@ -6,6 +6,7 @@
 <title>Foliant</title>
 <meta name="apple-mobile-web-app-title" content="Foliant">
 <meta name="theme-color" content="#0d1015">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <script>
 // Vor dem ersten Bild, damit beim Start nichts umspringt
 self.showLook = () => {
@@ -13,11 +14,13 @@ self.showLook = () => {
   const light = look === "hell" || (look ?? "auto") === "auto" && matchMedia("(prefers-color-scheme: light)").matches;
   document.documentElement.dataset.look = light ? "hell" : "dunkel";
   document.querySelector("meta[name=theme-color]").content = light ? "#f1f3f6" : "#0d1015";
+  // Hell: dunkle Uhr auf hellem Grund. Dunkel: weiße Uhr, die App reicht bis unter die Uhr.
+  document.querySelector("meta[name=apple-mobile-web-app-status-bar-style]").content = light ? "default" : "black-translucent";
 };
+document.documentElement.style.setProperty("--full", `${Math.max(screen.width, screen.height)}px`);
 showLook(); matchMedia("(prefers-color-scheme: light)").addEventListener("change", showLook);
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="robots" content="noindex">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-180.png">

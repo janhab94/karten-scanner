@@ -162,6 +162,6 @@ Vor jeder Veröffentlichung wird das [Prüfprotokoll](PRUEFPROTOKOLL.md) vollst�
 
 ## Versionen
 
-- Wünsche werden gesammelt und zusammen als eine Version eingebaut. Die Nummer steht erst fest, wenn das Prüfprotokoll bestanden ist.
+- Wünsche werden gesammelt und zusammen als eine Version eingebaut. Die Nummer gilt erst, wenn das Prüfprotokoll bestanden ist; fällt es durch, wird dieselbe Nummer weiter benutzt.
 - 10.0: großer Umbau. 9.3: gesammelte Verbesserungen. 9.2.1: ein dringender Fehler, geht sofort raus.
-- Nach jedem Update zeigt die App kurz, was neu ist (ab der Version nach 9.2).
+- Nach jedem Update zeigt die App kurz, was neu ist (ab 9.3).
