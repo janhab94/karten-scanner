@@ -2,6 +2,8 @@
 
 Jede neue Version durchläuft alle Punkte. Fällt einer durch oder fehlt Prüfmaterial, wird **nicht veröffentlicht**: Ursache allgemein beheben und das ganze Protokoll wiederholen, mit 100 anderen neuen Karten.
 
+Lag der Fehler nur im Prüfprogramm und bleibt die App unverändert, genügt es, den betroffenen Schritt zu wiederholen.
+
 `NEU=<Liste> node tools/pruefen.mjs <Materialordner>` prüft alles nacheinander und endet mit „FREIGABE“ oder „NICHT VERÖFFENTLICHEN“. Einzelne Schritte: Namen mit Komma anhängen.
 
 | Bereich | Schritt | Bestanden, wenn … |
