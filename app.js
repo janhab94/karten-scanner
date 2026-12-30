@@ -1,4 +1,5 @@
 /* global APP_VERSION: aus version.js, showLook: aus index.html */
+import { FILL, Focus, Framing, sharpness } from "./lib/framing.js";
 import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
 import { Words, wordsOf } from "./lib/words.js";
@@ -97,6 +98,7 @@ async function judge(item, lamp = null) {
   const card = item.card; let picture = null;
   try {
     const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, place, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
+    if (fit?.[1] >= 0.75) lying = { quad: quad ?? place, from: { cut, scale } };
     if (quad && cut) { // Umriss und Bild zeigen jetzt genau die erkannte Karte, nicht den Stapel darunter
       const px = SMALL / view.region.w; if (engine.phase === "waiting") exact = quad.map(([x, y]) => [(cut.x + x / scale - view.region.x) * px, (cut.y + y / scale - view.region.y) * px]);
       item.image = thumbnail(thumb); await pictures.keep([item]); save(); render();
@@ -402,6 +404,7 @@ function loop() {
   const { hash, cells, contrast } = fingerprint(small, corners(guide)), change = lastCells ? cells.reduce((s, v, n) => s + Math.abs(v - lastCells[n]), 0) / cells.length : 255;
   lastCells = cells;
   if (flashing || performance.now() < quietUntil) return;
+  if (lying) { const { quad, from } = lying; lying = null; if (engine.phase === "waiting" && from.cut) { keepFramed(quad, from); if (!view) return; } }
   // Liegt die gezählte Karte still, werden ihre Kanten nur noch gelegentlich gesucht. Den Wechsel erkennt allein der Bildvergleich.
   calmSince = change < 3 && ["waiting", "empty", "searching"].includes(engine.phase) ? calmSince || performance.now() : 0;
   const found = calmSince && engine.phase === "waiting" && contrast > 9 && performance.now() - foundAt < 700 ? lastFound : findCard(small, guide);
@@ -411,6 +414,7 @@ function loop() {
   watchLight(small, guide, card, change > MOVING);
   if (card && !card.moving && found) watchExposure(meter(small, found.quad));
   const state = () => `Änderung ${change.toFixed(1)}, Kontrast ${contrast.toFixed(1)}, Kante ${found ? found.support.toFixed(2) : "keine"}, Helligkeit ${lastBright}${lit ? " mit Licht" : ""}`;
+  if (card && engine.phase === "settling") card.focusing = focusing(); else focus.reset();
   const before = engine.phase, shouldRead = engine.observe(performance.now() / 1000, card);
   if (settings.test) {
     const names = { searching: "sucht", settling: "wartet auf Ruhe", reading: "liest", waiting: "fertig, wartet", empty: "Fach leer" };
@@ -428,6 +432,25 @@ function loop() {
     const text = { searching: "Karte in den Rahmen legen", settling: "Ruhig halten …", reading: "Lese …", waiting: engine.blind >= 2 ? "Ausschnitt passt nicht: neu ausrichten, sonst zählen gleiche Karten nur einmal" : "Nächste Karte auflegen", empty: "Karte in den Rahmen legen" }[engine.phase];
     if ($("status").textContent !== text) setStatus(text);
   }
+}
+
+let lying = null; // Lage der zuletzt gezählten Karte im Kamerabild
+const framing = new Framing(), focus = new Focus(), focusContext = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+/** Schärfe an der Kartenmitte, in voller Auflösung. */
+function focusing() {
+  const { region: r } = view, w = Math.min(200, r.w); return focus.rising(performance.now() / 1000, sharpness(grab(focusContext, 200, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - w) / 2, w, h: w })));
+}
+/** Liegt die Karte im Kartenständer mehrfach neben dem Rahmen, etwa weil das Handy verrutscht ist, rückt der Ausschnitt von selbst nach. */
+function keepFramed(quad, { cut, scale }) {
+  if (!settings.stand || !quad || !view || !$("aim").hidden) return;
+  const { region: r, guide, k, vw, vh } = view, to = framing.add(quad.map(([x, y]) => [cut.x + x / scale, cut.y + y / scale]), { x: r.x + r.w / 2, y: r.y + r.h / 2, w: guide.w / k });
+  if (!to) return;
+  const old = [settings.zoom, settings.shiftX, settings.shiftY];
+  settings.zoom = Math.min(5, Math.max(1, Math.round(guide.w * FILL / to.w / (k / settings.zoom) * 10) / 10));
+  const clip = v => Math.min(0.6, Math.max(-0.6, v)); settings.shiftX = clip(to.x / vw - 0.5); settings.shiftY = clip(to.y / vh - 0.5);
+  if (old[0] === settings.zoom && Math.abs(old[1] - settings.shiftX) < 0.01 && Math.abs(old[2] - settings.shiftY) < 0.01) return;
+  saveSettings(); layout(); engine.hold(); lastCells = null;
+  note("Ausschnitt", `von selbst nachgestellt: Zoom ${old[0]} → ${settings.zoom}, verschoben ${(settings.shiftX * 100).toFixed(1)}|${(settings.shiftY * 100).toFixed(1)} %`);
 }
 
 const evidenceOf = ({ lines, looks, types, mark, signs, proof, body = [] }) => ({ ...parse(lines, body), looks, types, mark, signs, proof, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });

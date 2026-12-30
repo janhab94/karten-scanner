@@ -72,6 +72,8 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 - Wird eine Karte weitergeschoben, bevor sie fertig gelesen ist, wird sie nachgetragen oder zur Prüfung vorgelegt, sofern ihr Name schon lesbar war.
 - Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.
 - Ist der Ausschnitt schlecht eingestellt, ändert ein Kartenwechsel das Bild nur wenig. Nach jeder Bewegung liest die App deshalb einmal nach. Fällt der Wechsel zweimal erst so auf, bittet sie darum, neu auszurichten: Zwei gleiche Karten hintereinander zählen sonst nur einmal.
+- Lagen zwei sicher erkannte Karten hintereinander gleich weit neben dem Rahmen, rückt der Ausschnitt einmal von selbst nach (`lib/framing.js`). Eine einzelne schiefe Karte ändert nichts.
+- Den Fokus stellt das iPhone selbst, Safari gibt ihn nicht frei (gemeldete Nahgrenze: 20 cm). Wird das Bild gerade noch schärfer, wartet die App bis zu 0,8 Sekunden mit der Aufnahme.
 
 ## Bedienung
 

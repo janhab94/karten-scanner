@@ -1,3 +1,4 @@
+import { Focus, Framing, sharpness } from "../lib/framing.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -598,9 +599,9 @@ test("Seltenheitszeichen als 0, angeklebtes Wort, quer bedruckte Karte", () => {
   const n = t => parse([L(t, .96)]).numbers.map(x => `${x.number}/${x.total}`);
   assert.deepEqual([n("68/950X"), n("13/1190"), n("Illus. 5ban Graphics13/124"), n("6/264"), n("100/742")], [["68/95"], ["13/119"], ["13/124"], ["6/264"], ["100/742"]]);
   const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
-  const see = (id, value, times = 2) => { const a = new Accumulator(), looks = new Float32Array(m.looks.count).fill(.3); looks[m.looks.row.get(id)] = value; for (let i = 0; i < times; i++) a.add({ ...parse([]), looks }); const r = m.recognize(a.merged); return r.kind === "confident" && r.matches[0].card.id; };
+  const see = (id, value, times = 2, other = null, similar = 0) => { const a = new Accumulator(), looks = new Float32Array(m.looks.count).fill(.3); looks[m.looks.row.get(id)] = value; if (other) looks[m.looks.row.get(other)] = similar; for (let i = 0; i < times; i++) a.add({ ...parse([]), looks }); const r = m.recognize(a.merged); return r.kind === "confident" && r.matches[0].card.id; };
   assert.equal(see("xy8-50", .9), "xy8-50"); assert.equal(see("xy8-50", .9, 1), false); assert.equal(see("xy8-50", .7), false); assert.equal(see("base1-47", .95), false);
-  assert.equal(see("xy9-41", .95), false); // davon gibt es einen Nachdruck ohne Katalogbild
+  assert.equal(see("xy9-41", .95, 2, "30th-c-009", .85), false); assert.equal(see("30th-c-009", .95, 2, "xy9-41", .85), false); // Original und Nachdruck sehen fast gleich aus
 });
 
 test("japanische Startersets am Kürzel, POP-Serie mit angeklebtem Setzeichen", () => {
@@ -1029,4 +1030,18 @@ test("Schlecht eingestellter Ausschnitt: Kartenwechsel fallen beim Nachlesen auf
   const first = () => { show(a, 0, false); }; first(); assert.equal(out.length, 1); show(a, 0, true); assert.equal(out.length, 2); assert.match(out[1], /^same /);
   show(b, .5, true); assert.equal(out.length, 3); assert.match(out[2], /^accepted /); assert.notEqual(out[2].split(" ")[1], out[0].split(" ")[1]);
   const n = out.length; show(b, .5, false); assert.equal(out.length, n); assert.equal(e.blind, 1); e.hold(); assert.equal(e.blind, 0);
+});
+test("Ausschnitt stellt sich von selbst nach, springt aber nicht", () => {
+  const box = (x, y, w) => [[x - w / 2, y - w * .7], [x + w / 2, y - w * .7], [x + w / 2, y + w * .7], [x - w / 2, y + w * .7]], frame = { x: 500, y: 700, w: 400 }, f = new Framing();
+  assert.equal(f.add(box(510, 690, 344), frame), null); assert.equal(f.add(box(510, 690, 344), frame), null); // liegt gut
+  assert.equal(f.add(box(400, 700, 340), frame), null); assert.equal(f.add(box(505, 700, 340), frame), null); assert.equal(f.add(box(400, 700, 340), frame), null); // einzelne Ausreißer
+  const to = f.add(box(404, 702, 338), frame); assert.ok(Math.abs(to.x - 404) < 1 && Math.abs(to.w - 338) < 1); assert.equal(f.add(box(404, 702, 338), { x: to.x, y: to.y, w: to.w / .86 }), null);
+  f.reset(); f.add(box(400, 700, 340), frame); assert.equal(f.add(box(600, 700, 340), frame), null, "zwei verschiedene Lagen"); f.reset(); f.add(box(500, 700, 240), frame); assert.ok(f.add(box(500, 700, 242), frame), "zu klein");
+});
+test("Wartet kurz, solange die Kamera scharfstellt", () => {
+  const picture = (soft, light) => { const width = 60, data = new Uint8ClampedArray(width * width * 4); for (let i = 0; i < width * width; i++) data[i * 4 + 1] = light * (128 + 90 * Math.max(-1, Math.min(1, Math.sin(i % width * .9) / soft))); return { data, width, height: width }; };
+  const s = sharpness(picture(.1, 1)); assert.ok(s > sharpness(picture(1, 1)) * 1.1); assert.ok(Math.abs(sharpness(picture(.1, .6)) / s - 1) < .05);
+  const f = new Focus(); assert.equal(f.rising(0, 1), false); assert.equal(f.rising(.1, 1.05), false); assert.equal(f.rising(.2, 1.3), true); assert.equal(f.rising(.6, 1.3), false);
+  const wait = focusing => { const e = new ScanEngine(matcher, { stand: true }); let t = 0; while (!e.observe(t += .07, { x: .5, y: .5, area: 1, hash: [1, 2], focusing }) && t < 3); return t; };
+  assert.ok(wait(false) < .5); assert.ok(wait(true) > 1 && wait(true) < 1.3);
 });

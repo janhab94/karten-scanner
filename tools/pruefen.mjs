@@ -8,7 +8,7 @@ const app = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, ""), [f
 const version = text => text.match(/number: "([\d.]+)"/)?.[1], mine = version(readFileSync(app + "/version.js", "utf8"));
 
 if (first === "online") { // nach dem Hochladen: Ist genau dieser Stand veröffentlicht?
-  const r = (await (await fetch("https://api.github.com/repos/janhab94/karten-scanner/actions/runs?per_page=5")).json()).workflow_runs.find(r => r.head_sha === git("rev-parse", "HEAD").trim());
+  const r = ((await (await fetch("https://api.github.com/repos/janhab94/karten-scanner/actions/runs?per_page=5")).json()).workflow_runs ?? []).find(r => r.head_sha === git("rev-parse", "HEAD").trim());
   console.log(`Version ${mine}: ${r ? r.status + ", " + r.conclusion : "noch nicht begonnen"}`); process.exit(r?.conclusion === "success" ? 0 : 1);
 }
 
@@ -43,7 +43,7 @@ const steps = {
   doppelte: () => page("p_doppelt.mjs", [], t => /×2 \| Felori/.test(t) && /Karten gesamt 6/.test(t) && /zurück 2/.test(t)),
   testmodus: () => page("p_testmodus.mjs", ["auto"], t => /echt: 0, test: \d/.test(t) && !/echt: 0, test: 0,/.test(t) && /danach \{ sammlung: false/.test(t)),
   lernen: () => page("p_lernen.mjs", ["auto"], t => /Schon einmal verwechselt|schon einmal verwechselt/.test(t) && /Noch nichts gelernt/.test(t)),
-  ausschnitt: () => page("p_schief.mjs", ["auto"], t => { const c = [...t.matchAll(/^(\S+) \|/gm)].map(m => m[1]).reverse().join(); return /sv01-198,base5-20,sv06-035,neo4-39/.test(c); }),
+  ausschnitt: () => page("p_schief.mjs", ["auto"], t => { const c = [...t.matchAll(/^(\S+) \|/gm)].map(m => m[1]).reverse().join(); return /base5-20,base5-20,sv06-035,sv06-035/.test(c) && /neo4-39,sv01-198/.test(c); }),
   preise: () => page("p_preise.mjs", ["f3", "8399"], t => /Preise von gestern, neu geöffnet: [1-9]/.test(t) && /noch einmal geöffnet: 0 Abrufe/.test(t)),
   sicherung1: cloud("neuinstallation,speicherweg,geloescht,leeresGeraet,netz"), sicherung2: cloud("schliessen,zwei,dateien"), sicherung3: cloud("kaputt,voll"),
 };
