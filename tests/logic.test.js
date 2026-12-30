@@ -1022,3 +1022,11 @@ test("Anderes Jahr aufgedruckt und keine Nummer lesbar: nachfragen statt zählen
   const see = year => { const a = new Accumulator(); for (let i = 0; i < 2; i++) a.add({ ...parse([L("Bibarel", .04), L("HP 120", .05)]), hp: 120, year, looks }); return m.recognize(a.merged); };
   assert.deepEqual([see(2015).kind, see(2015).matches[0].card.id], ["confident", "xy5-118"]); assert.equal(see(2022).kind, "ambiguous");
 });
+test("Schlecht eingestellter Ausschnitt: Kartenwechsel fallen beim Nachlesen auf, dieselbe Karte zählt nicht noch einmal", () => {
+  const e = new ScanEngine(matcher, { stand: true }), out = []; let t = 0; const base = Array.from({ length: 64 }, (_, i) => i % 2 ? .8 : -.8);
+  const show = (lines, shade, moving) => { const cells = base.map((v, i) => i < 16 ? v + shade : v); for (let i = 0; i < 14; i++) if (e.observe(t += .07, { x: .5, y: .5, area: 1, hash: [0, 0], cells, moving: moving && i < 3 })) { const r = e.finishedReading(parse(lines)); if (r) out.push(r.type + " " + r.matches[0].card.id); } };
+  const a = [L("Flampivian", .05), L("KP 140", .05), L("035/167", .95)], b = [L("Knirps", .05), L("KP 70", .05), L("198/198", .95)];
+  const first = () => { show(a, 0, false); }; first(); assert.equal(out.length, 1); show(a, 0, true); assert.equal(out.length, 2); assert.match(out[1], /^same /);
+  show(b, .5, true); assert.equal(out.length, 3); assert.match(out[2], /^accepted /); assert.notEqual(out[2].split(" ")[1], out[0].split(" ")[1]);
+  const n = out.length; show(b, .5, false); assert.equal(out.length, n); assert.equal(e.blind, 1); e.hold(); assert.equal(e.blind, 0);
+});

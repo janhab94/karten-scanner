@@ -71,6 +71,7 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 - Nach dem Erkennen rückt `Looks.refine` die Lage am Katalogbild zurecht, damit Umriss, Bild und Ausführung nur die oberste Karte betreffen.
 - Wird eine Karte weitergeschoben, bevor sie fertig gelesen ist, wird sie nachgetragen oder zur Prüfung vorgelegt, sofern ihr Name schon lesbar war.
 - Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.
+- Ist der Ausschnitt schlecht eingestellt, ändert ein Kartenwechsel das Bild nur wenig. Nach jeder Bewegung liest die App deshalb einmal nach. Fällt der Wechsel zweimal erst so auf, bittet sie darum, neu auszurichten: Zwei gleiche Karten hintereinander zählen sonst nur einmal.
 
 ## Bedienung
 

@@ -425,7 +425,7 @@ function loop() {
   if (shouldRead) isManual || !isReady ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
   lastCard = card;
   if (performance.now() > statusUntil && !isManual) {
-    const text = { searching: "Karte in den Rahmen legen", settling: "Ruhig halten …", reading: "Lese …", waiting: "Nächste Karte auflegen", empty: "Karte in den Rahmen legen" }[engine.phase];
+    const text = { searching: "Karte in den Rahmen legen", settling: "Ruhig halten …", reading: "Lese …", waiting: engine.blind >= 2 ? "Ausschnitt passt nicht: neu ausrichten, sonst zählen gleiche Karten nur einmal" : "Nächste Karte auflegen", empty: "Karte in den Rahmen legen" }[engine.phase];
     if ($("status").textContent !== text) setStatus(text);
   }
 }

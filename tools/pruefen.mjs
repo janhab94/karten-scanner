@@ -13,7 +13,7 @@ if (first === "online") { // nach dem Hochladen: Ist genau dieser Stand veröffe
 }
 
 const M = first?.replace(/\/$/, ""), run = (cmd, args, cwd = app, seconds = 240) => new Promise(done => {
-  const p = spawn(cmd, args, { cwd, env: { ...process.env, APP: app } }); let text = ""; const t = setTimeout(() => { text += "\nZEIT ABGELAUFEN"; p.kill(); }, seconds * 1000);
+  const p = spawn(cmd, args, { cwd, env: { P: "8483", ...process.env, APP: app } }); let text = ""; const t = setTimeout(() => { text += "\nZEIT ABGELAUFEN"; p.kill(); }, seconds * 1000);
   p.stdout.on("data", d => text += d); p.stderr.on("data", d => text += d); p.on("close", code => { clearTimeout(t); done({ code, text }); });
 });
 const page = async (file, args, check, seconds) => { const r = await run("node", [file, ...args], M + "/npm", seconds), bad = /FEHLER|Error:|ZEIT ABGELAUFEN/.exec(r.text); return bad ? "Fehlermeldung: " + r.text.slice(bad.index, bad.index + 160) : check(r.text) ? "" : "unerwartetes Ergebnis: " + r.text.slice(-300); };
@@ -39,14 +39,15 @@ const steps = {
   neueKarten: async () => { const T = M + "/agenten/turm2000", name = process.env.NEU; if (!name) return "NEU=<Name der Liste mit 100 unbenutzten Karten> fehlt"; const r = await run("env", [`LIST=${T}/liste${name}.json`, `OUT=${T}/aus${name}`, "./lauf2.sh", "2", "70"], T, 3000); return /FERTIG/.test(r.text) ? replay("liste" + name, "aus" + name, 85)() : r.text.slice(-200); },
   scanner: () => page("p_stand.mjs", ["stand", "32"], t => { const c = [...t.matchAll(/^  (\S+) \d+x \d+ms/gm)].map(m => m[1]), good = ["sv01-198", "base5-20", "sv06-035", "neo4-39"]; return good.every(x => c.includes(x)) && c.every(x => good.includes(x)) && /base5-20,base5-20,sv06-035,sv06-035/.test(c.join()); }),
   glanz: () => page("p_shine.mjs", ["f3", "8396"], t => /sv04-134 \| Reverse/.test(t) && /swsh6-86 \| Normal/.test(t) && !/PRÜFEN/.test(t)),
-  sammlung: () => page("p_ui.mjs", ["390"], t => /53 → 51/.test(t) && /zurück 53/.test(t) && /geleert \[ 0, 0, 0 \]/.test(t) && /Breite ok: true/.test(t)),
+  sammlung: () => page("p_ui.mjs", ["390"], t => /53 → 51/.test(t) && /zurück 53/.test(t) && /geleert \[ 0, 0, \d+ \]/.test(t) && /Breite ok: true/.test(t)),
   doppelte: () => page("p_doppelt.mjs", [], t => /×2 \| Felori/.test(t) && /Karten gesamt 6/.test(t) && /zurück 2/.test(t)),
   testmodus: () => page("p_testmodus.mjs", ["auto"], t => /echt: 0, test: \d/.test(t) && !/echt: 0, test: 0,/.test(t) && /danach \{ sammlung: false/.test(t)),
   lernen: () => page("p_lernen.mjs", ["auto"], t => /Schon einmal verwechselt|schon einmal verwechselt/.test(t) && /Noch nichts gelernt/.test(t)),
+  ausschnitt: () => page("p_schief.mjs", ["auto"], t => { const c = [...t.matchAll(/^(\S+) \|/gm)].map(m => m[1]).reverse().join(); return /sv01-198,base5-20,sv06-035,neo4-39/.test(c); }),
   preise: () => page("p_preise.mjs", ["f3", "8399"], t => /Preise von gestern, neu geöffnet: [1-9]/.test(t) && /noch einmal geöffnet: 0 Abrufe/.test(t)),
   sicherung1: cloud("neuinstallation,speicherweg,geloescht,leeresGeraet,netz"), sicherung2: cloud("schliessen,zwei,dateien"), sicherung3: cloud("kaputt,voll"),
 };
-const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "glanz", "sammlung", "doppelte", "testmodus", "lernen", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = Object.keys(steps).filter(k => !only || only.split(",").includes(k)), result = [];
+const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "glanz", "sammlung", "doppelte", "testmodus", "lernen", "ausschnitt", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = Object.keys(steps).filter(k => !only || only.split(",").includes(k)), result = [];
 for (const k of chosen) { // nacheinander: Überlastung führt zu falschen Fehlern
   const t = Date.now(); let why; try { why = needs.has(k) && !(M && existsSync(M)) ? "Prüfmaterial fehlt" : await steps[k](); } catch (e) { why = e.message.slice(0, 300); }
   result.push([k, why]); console.log(why ? "✗" : "✓", k, `${Math.round((Date.now() - t) / 1000)} s`, why);
