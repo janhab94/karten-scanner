@@ -89,6 +89,7 @@ export class CollectionView {
     if (this.readable) tidy(new Set(this.collection.entries.map(e => e.damage?.key).filter(Boolean)));
     $("cloudButton").onclick = $("cloudChip").onclick = () => this.showCloud();
     this.picking = null; const pick = on => { this.picking = on ? new Set() : null; this.render(); };
+    $("filterOpen").onclick = () => { const open = $("filterBox").hidden; $("filterBox").hidden = !open; $("filterOpen").setAttribute("aria-expanded", open); };
     $("choose").onclick = () => pick(!this.picking); $("chosenDone").onclick = () => pick(false);
     $("chosenAll").onclick = () => { const all = this.shown.every(id => this.picking.has(id)); this.picking = new Set(all ? [] : this.shown); this.render(); };
     $("chosenDelete").onclick = () => this.discardChosen();
@@ -265,7 +266,7 @@ export class CollectionView {
     $("alerts").textContent = alerts.join(" "); $("alerts").hidden = !alerts.length;
     const notes = [dates.length ? "Es zählt der Cardmarket-Preistrend." : null, loaded ? `Preise zuletzt geladen: ${when} um ${new Date(loaded).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.` : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
     $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t })));
-    $("collectionTools").hidden = $("selects").hidden = !all.length;
+    $("collectionTools").hidden = $("line").hidden = !all.length; if (!all.length) { $("filterBox").hidden = true; $("filterOpen").setAttribute("aria-expanded", false); }
     const inSet = new Map(); for (const r of all) inSet.set(r.card.set.id, (inSet.get(r.card.set.id) ?? 0) + r.entry.count);
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${inSet.get(s.id)})`, s.id, false, s.id === set)));
@@ -281,12 +282,14 @@ export class CollectionView {
     $("spoken").hidden = !assumed.length; $("spoken").textContent = tongues.length === 1 ? `Stimmt, alle sind ${tongues[0]}` : `Angenommene Sprachen stimmen (${tongues.join(", ")})`;
     $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0;
     const limits = [this.filter !== "alle" && names[this.filter], $("bySet").value && sets.find(s => s.id === $("bySet").value)?.name, needle && `„${$("find").value.trim()}“`].filter(Boolean);
+    const chosenFilters = limits.length - (needle ? 1 : 0); $("filterOpen").textContent = chosenFilters ? `Filter (${chosenFilters})` : "Filter"; $("filterOpen").classList.toggle("set", !!chosenFilters);
+    $("sorted").textContent = { neu: "Neueste zuerst", wert: "Wertvollste zuerst", name: "Nach Name", nummer: "Nach Set und Nummer" }[$("sort").value]; $("nothing").textContent = needle ? `Keine Karte zu „${$("find").value.trim()}“ gefunden.` : "Keine Karte passt zum Filter.";
     $("active").hidden = !limits.length; $("activeText").textContent = limits.length ? `${rows.reduce((n, r) => n + r.entry.count, 0).toLocaleString("de-DE")} von ${count.toLocaleString("de-DE")} Karten: ${limits.join(", ")}` : "";
     const groups = together(rows, $("sort").value !== "wert"); $("more").hidden = groups.length <= this.limit; // jede Karte je Ausführung einmal, mit Anzahl
     this.shown = rows.map(r => r.entry.id);
     if (this.picking) for (const id of this.picking) if (!this.collection.get(id)) this.picking.delete(id);
     const chosen = this.picking ? this.collection.entries.filter(e => this.picking.has(e.id)).reduce((n, e) => n + e.count, 0) : 0;
-    document.body.classList.toggle("choosing", !!this.picking); $("choose").textContent = this.picking ? "Fertig" : "Auswählen"; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen;
+    document.body.classList.toggle("choosing", !!this.picking); $("choose").hidden = !!this.picking; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen;
     // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
     $("cards").replaceChildren(...groups.slice(0, this.limit).map(({ rows, count, kind: same }) => {
@@ -553,7 +556,7 @@ export class CollectionView {
   }
   renderCloud() {
     const bad = ["fehler", "streit"].includes(this.cloud.state) || !this.cloud.connected && this.collection.count > 0, text = this.cloudText();
-    $("cloudButton").replaceChildren(element("strong", { textContent: this.cloud.connected ? "Sicherung auf GitHub" : "Auf GitHub sichern" }), element("small", { textContent: text })); $("cloudButton").classList.toggle("bad", bad);
+    $("cloudButton").replaceChildren(element("strong", { textContent: "Automatisch sichern" }), element("small", { textContent: text })); $("cloudButton").classList.toggle("bad", bad);
     const c = this.cloud; $("cloudChip").textContent = !c.connected ? "Nicht gesichert" : { gut: "✓ Gesichert", bereit: "Verbunden", wartet: "Wird gleich gesichert", laeuft: "Sichert …", offline: "Offline", fehler: "Sicherung prüfen", streit: "Bitte entscheiden" }[c.state]; $("cloudChip").classList.toggle("bad", bad || c.state === "offline"); $("cloudChip").hidden = !c.connected && !this.collection.count;
     if (!$("cloud").open) return;
     const status = $("cloudStatus"); if (!status || this.cloudShown !== `${this.cloud.connected}${Boolean(this.cloud.conflict)}${this.cloud.broken}`) return this.drawCloud();
@@ -562,7 +565,7 @@ export class CollectionView {
   showCloud() { this.renewing = false; $("cloud").showModal(); this.drawCloud(); $("cloud").scrollTop = 0; }
   drawCloud() {
     const c = this.cloud, bad = ["fehler", "streit"].includes(c.state); this.cloudShown = `${c.connected}${Boolean(c.conflict)}${c.broken}`;
-    const parts = [element("h2", { textContent: "Sicherung auf GitHub" }), element("p", { id: "cloudStatus", className: bad ? "warning" : "", role: "status", textContent: this.cloudText() })];
+    const parts = [element("h2", { textContent: "Automatisch sichern" }), element("p", { id: "cloudStatus", className: bad ? "warning" : "", role: "status", textContent: this.cloudText() })];
     if (c.conflict) parts.push(element("p", { textContent: `Auf diesem Gerät: ${this.collection.count} Karten. Auf GitHub: ${c.conflict.count} Karten. Der andere Stand bleibt im Verlauf und geht nicht verloren.` }),
       element("p", { className: "hint", textContent: "„Beide zusammenlegen“ behält die Karten von beiden. Das ist richtig, wenn du auf zwei Geräten gescannt hast oder hier schon neue Karten dazugekommen sind." }),
       ...[["beide", "Beide zusammenlegen"], ["geraet", "Stand dieses Geräts behalten"], ["github", "Stand von GitHub übernehmen"]].map(([keep, textContent]) => element("button", { type: "button", textContent, className: keep === "beide" ? "main" : "", onclick: () => c.decide(keep) })));
@@ -586,9 +589,9 @@ export class CollectionView {
         try { await c.connect(repo.value, secret.value); this.renewing = false; secret.value = ""; this.drawCloud(); } catch (e) { note.textContent = e.message; }
         button.disabled = false; button.textContent = "Verbinden";
       } }, element("label", {}, "Speicherort", repo), element("label", {}, "Schlüssel", secret), button, note);
-      parts.push(element("p", { textContent: "Deine Sammlung wird nach jeder Änderung in deinen privaten Speicherort auf GitHub kopiert. Ältere Stände kannst du zurückholen." }),
+      parts.push(element("p", { textContent: "Foliant sichert deine Sammlung nach jeder Änderung auf GitHub, in einem Speicherort, den nur du siehst. Ältere Stände kannst du zurückholen." }),
         element("ol", { className: "steps" }, element("li", {}, link), element("li", { textContent: "Bei „Repository access“ wähle „Only select repositories“ und dort nur „karten-sammlung“." }), element("li", { textContent: "Bei „Permissions“ muss „Contents“ auf „Read and write“ stehen." }), element("li", { textContent: "Tippe unten auf „Generate token“, kopiere den Schlüssel und füge ihn hier ein." })), form,
-        element("p", { className: "hint", textContent: "Der Schlüssel bleibt nur auf diesem Gerät. Gib ihn niemandem und schicke ihn nicht in einem Chat." }));
+        element("p", { className: "hint", textContent: "Der Schlüssel ist ein Passwort nur für diesen einen Speicherort und bleibt auf diesem Gerät. Gib ihn niemandem und schicke ihn nicht in einem Chat." }));
     }
     $("cloudBody").replaceChildren(...parts);
   }

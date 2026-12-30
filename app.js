@@ -27,7 +27,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, look: "dunkel", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, look: "auto", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 const pictures = new Pictures();
@@ -145,7 +145,7 @@ async function revive(reason) {
   worker.terminate();
   for (const w of waiting.values()) w.reject(new Error("keine Antwort"));
   waiting.clear();
-  try { await startWorker(threads).catch(error => { if (threads === 1) throw error; worker.terminate(); return startWorker(1); }); isReady = true; statusUntil = 0; relearn(); } catch (error) { setStatus(`Bitte Seite neu laden: ${error.message}`, "warn", 60); }
+  try { await startWorker(threads).catch(error => { if (threads === 1) throw error; worker.terminate(); return startWorker(1); }); isReady = true; statusUntil = 0; relearn(); } catch (error) { note("Fehler", `Neustart: ${error.message}`); setStatus("Bitte öffne Foliant neu", "warn", 60); }
 }
 
 async function prepare() {
@@ -189,7 +189,7 @@ async function prepare() {
     $("loadinfo").textContent = "Safari fragt gleich nach der Kamera. Tippe auf „Erlauben“.";
     setStatus("Bereit");
   } catch (error) {
-    $("loadinfo").textContent = `Laden fehlgeschlagen: ${error.message}. Prüfe die Verbindung und lade die Seite neu.`;
+    $("loadinfo").textContent = "Das Laden hat nicht geklappt. Prüf deine Internetverbindung und öffne Foliant neu."; note("Fehler", `Laden: ${error.message}`);
   }
 }
 
@@ -254,7 +254,7 @@ $("start").onclick = async () => {
     keepAwake(); loop();
   } catch (error) {
     $("start").disabled = false;
-    $("loadinfo").textContent = error.name === "NotAllowedError" ? "Die Kamera wurde nicht erlaubt. Tippe in Safari links in der Adresszeile auf das Seitensymbol und erlaube die Kamera." : `Kamera startet nicht: ${error.message}`;
+    $("loadinfo").textContent = error.name === "NotAllowedError" ? "Die Kamera wurde nicht erlaubt. Tippe in Safari links in der Adresszeile auf das Seitensymbol und erlaube die Kamera." : "Die Kamera startet nicht. Schließ andere Apps, die sie nutzen, und versuch es noch mal."; note("Fehler", `Kamera: ${error.message}`);
   }
 };
 document.addEventListener("visibilitychange", () => {
@@ -278,7 +278,7 @@ async function restartCamera() {
     await Promise.race([openCamera(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("keine Antwort")), 8000); })]);
     keepAwake(); audio?.resume(); $("again").hidden = true; setStatus("Kamera läuft wieder", "", 1);
   } catch (error) {
-    failures++; $("again").hidden = false; setStatus(`Kamera startet nicht (${error.message})`, "warn", 5);
+    failures++; $("again").hidden = false; note("Fehler", `Kamera: ${error.message}`); setStatus("Die Kamera startet nicht", "warn", 5);
   } finally { clearTimeout(timer); restarting = false; lastFrame = performance.now(); }
 }
 $("again").onclick = () => { failures = 0; restartCamera(); };
@@ -480,7 +480,7 @@ async function recognize(shot, hasEdges) {
       if (missed.tag && !training.active) conclude(missed.outcome, missed.tag, missed.tag.ms, true);
     }
     if (outcome) { conclude(outcome, result, performance.now() - started); started = 0; } else await helpWithLight();
-  } catch (error) { note("Fehler", `Lesen: ${error.message}`); engine.abortReading(); if (!isReady) return; setStatus(`Lesefehler: ${error.message}`, "warn", 3); if (++broken >= 3 && revived++ < 3) revive("Lesen schlägt wiederholt fehl"); } // etwa wenn der Speicher voll war
+  } catch (error) { note("Fehler", `Lesen: ${error.message}`); engine.abortReading(); if (!isReady) return; setStatus("Das hat nicht geklappt. Leg die Karte noch mal hin", "warn", 3); if (++broken >= 3 && revived++ < 3) revive("Lesen schlägt wiederholt fehl"); } // etwa wenn der Speicher voll war
 }
 
 function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, total, late = false) {
@@ -559,7 +559,7 @@ async function shareTraining(pack, again) {
     else for (const f of trainFiles) { const url = URL.createObjectURL(f); element("a", { href: url, download: f.name }).click(); setTimeout(() => URL.revokeObjectURL(url), 10000); await new Promise(r => setTimeout(r, 200)); }
     if (!again) training.done(pack);
     fillTraining();
-  } catch (error) { if (error.name !== "AbortError") $("trainCount").textContent = `Teilen nicht möglich: ${error.message}`; }
+  } catch (error) { if (error.name !== "AbortError") $("trainCount").textContent = "Teilen hat nicht geklappt. Versuch es noch mal."; }
 }
 $("trainShare").onclick = () => shareTraining(training.pack, false);
 $("trainAgain").onclick = () => shareTraining(training.last, true);
@@ -604,7 +604,7 @@ $("read").onclick = async () => {
         break;
       }
     }
-  } catch (error) { setStatus(`Lesefehler: ${error.message}`, "warn", 3); }
+  } catch (error) { note("Fehler", `Lesen: ${error.message}`); setStatus("Das hat nicht geklappt. Versuch es noch mal", "warn", 3); }
   isManual = false;
 };
 
@@ -624,17 +624,19 @@ function beep(kind) {
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 const label = id => { const c = matcher?.byID.get(id); return c ? { name: c.name, sub: `${c.set.name} · ${c.local}${c.set.official ? `/${c.set.official}` : ""}` } : { name: id, sub: "" }; };
 
+/** Das Protokoll teilt man in den Einstellungen unter „Erweitert“. */
+function shareState() { $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("share").disabled = !items.length; }
 let shownItems = 40, unseen = false;
 const rows = new WeakMap();
 function render() {
   if (tab !== "scan") { unseen = true; return; }
-  const counted = items.filter(i => i.card).length, open = items.length - counted - items.filter(i => i.verdict === "unbekannt").length;
+  const counted = items.filter(i => i.card).length;
   $("count").replaceChildren(element("b", { textContent: counted.toLocaleString("de-DE") }), " ", element("span", { textContent: counted === 1 ? "Karte" : "Karten" })); $("count").classList.toggle("many", counted > 99); $("testBar").hidden = !settings.test;
-  $("open").textContent = `${open} prüfen`; $("open").hidden = !open;
+  $("mode").hidden = !settings.test;
   for (const b of document.querySelectorAll("#mode button")) b.setAttribute("aria-pressed", (b.dataset.mode === "test") === settings.test);
   const waiting = items.filter(i => !i.verdict), known = waiting.filter(i => i.card).length;
-  $("quick").hidden = !waiting.length; $("review").textContent = `Schnell prüfen (${waiting.length})`; $("allRight").hidden = !known;
-  $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
+  $("quick").hidden = !waiting.length; $("review").textContent = `Karten prüfen (${waiting.length})`; $("allRight").hidden = !known;
+  shareState(); $("empty").hidden = items.length > 0;
   const show = (item, tag) => { // unveränderte Zeilen behalten, sonst entstünde bei jedem Scan die ganze Liste samt Bildern neu
     const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.damage, !!collection?.collection.get(item.entry), item.booked, label(item.card ?? item.candidates[0]).name].join("|"), before = rows.get(item);
     if (before?.state === state) return before.node;
@@ -717,8 +719,8 @@ $("share").onclick = async () => {
   try {
     if (images.length && navigator.canShare?.({ files: [file, ...images] })) await navigator.share({ files: [file, ...images] });
     else if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file] });
-    else { await navigator.clipboard.writeText(text); setStatus("Protokoll kopiert", "good", 3); $("share").textContent = "Kopiert"; setTimeout(render, 2000); }
-  } catch (error) { if (error.name !== "AbortError") setStatus(`Teilen nicht möglich: ${error.message}`, "warn", 4); }
+    else { await navigator.clipboard.writeText(text); $("share").textContent = "Kopiert"; setTimeout(shareState, 2000); }
+  } catch (error) { if (error.name !== "AbortError") note("Fehler", `Teilen: ${error.message}`), $("share").textContent = "Teilen hat nicht geklappt"; setTimeout(shareState, 3000); }
 };
 
 // MARK: Schnell prüfen
@@ -731,7 +733,7 @@ function nextReview() {
   if (!item) {
     const n = items.filter(i => !i.verdict).length;
     $("reviewCount").textContent = ""; $("reviewActions").replaceChildren(button("Fertig", "main", () => $("reviewDialog").close()));
-    card.replaceChildren(element("h2", { textContent: n ? `${n} übersprungen` : "Alles geprüft" }), element("p", { className: "sub", textContent: settings.test ? "Du kannst jetzt das Protokoll teilen." : "Deine Sammlung stimmt mit der Liste überein." })); return;
+    card.replaceChildren(element("h2", { textContent: n ? n === 1 ? "1 Karte noch offen" : `${n} Karten noch offen` : "Alles geprüft" }), element("p", { className: "sub", textContent: n ? settings.test ? "Du findest sie unter „Scannen“." : "Du findest sie auf der Startseite." : settings.test ? "Du kannst jetzt das Protokoll teilen, in den Einstellungen unter „Erweitert“." : "Deine Sammlung ist auf dem neuesten Stand." })); return;
   }
   $("reviewCount").textContent = left.length === 1 ? "Letzte Karte" : `Noch ${left.length} Karten`;
   const scan = item.image ? element("img", { src: item.image, alt: "Dein Scan" }) : element("div", { className: "nopicture", textContent: "Kein Bild gespeichert" });
@@ -748,7 +750,7 @@ function nextReview() {
     $("reviewActions").replaceChildren(button("✗ Falsch", "no", () => judgeReview(false)), button("✓ Richtig", "yes", () => judgeReview(true)));
   } else {
     const ids = item.candidates.filter(id => matcher.byID.has(id)).slice(0, 4);
-    card.replaceChildren(element("figure", { className: "one" }, scan), element("div", {}, element("h2", { textContent: "Welche Karte ist es?" }), element("p", { className: "why", textContent: item.reason ?? "" })),
+    card.replaceChildren(element("div", { className: "ask" }, element("figure", { className: "one" }, scan), element("div", {}, element("h2", { textContent: "Welche Karte ist es?" }), element("p", { className: "why", textContent: item.reason ?? "" }))),
       element("div", { className: "picks" }, ...ids.map(id => element("button", { type: "button", onclick: () => { assign(item, id); nextReview(); } }, original(id), label(id).name, element("small", { className: "sub", textContent: ` ${matcher.byID.get(id).local}` })))));
     $("reviewActions").replaceChildren(skip, button("Andere suchen", "", () => choose(item)));
   }
@@ -757,7 +759,7 @@ function judgeReview(right) {
   const item = reviewing?.item; if (!item?.card) return;
   if (right) { item.verdict = "richtig"; teach(item); save(); render(); nextReview(); } else { $("reviewCard").style.transform = ""; choose(item); }
 }
-$("review").onclick = $("open").onclick = () => { reviewing = { skipped: new Set() }; $("reviewDialog").showModal(); nextReview(); };
+$("review").onclick = () => { reviewing = { skipped: new Set() }; $("reviewDialog").showModal(); nextReview(); };
 $("reviewClose").onclick = () => $("reviewDialog").close();
 $("reviewDialog").addEventListener("close", e => { if (e.target === $("reviewDialog")) reviewing = null; });
 $("pick").addEventListener("close", () => { if (reviewing) nextReview(); });
@@ -840,7 +842,7 @@ $("placed").oninput = () => { const v = $("placed").valueAsNumber; testLog.place
 function showReports() {
   const cloud = collection?.cloud, on = settings.report, linked = Boolean(cloud?.connected), time = reports.at && new Date(reports.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   $("report").checked = on; $("reportNow").hidden = !on || !linked; $("reportNow").disabled = reports.state === "sendet";
-  $("reportState").textContent = !linked ? on ? "Es wird nichts gesendet: Verbinde zuerst oben „Auf GitHub sichern“." : "Dafür muss oben „Auf GitHub sichern“ verbunden sein." : !on ? "Aus. Es wird nichts gesendet." : { bereit: "An. Der erste Bericht kommt nach dem nächsten Scan.", sendet: "Sendet …", gut: `✓ Zuletzt gesendet: ${time} Uhr`, offline: "Keine Verbindung. Wird später gesendet.", fehler: `Senden klappt nicht: ${reports.error}` }[reports.state];
+  $("reportState").textContent = !linked ? on ? "Es wird nichts gesendet: Verbinde zuerst oben „Automatisch sichern“." : "Dafür muss oben „Automatisch sichern“ verbunden sein." : !on ? "Aus. Es wird nichts gesendet." : { bereit: "An. Der erste Bericht kommt nach dem nächsten Scan.", sendet: "Sendet …", gut: `✓ Zuletzt gesendet: ${time} Uhr`, offline: "Keine Verbindung. Wird später gesendet.", fehler: `Senden klappt nicht: ${reports.error}` }[reports.state];
 }
 $("report").onchange = () => { settings.report = $("report").checked; saveSettings(); note("Start", `Fehlerberichte an, Version ${APP_VERSION.number}`); showReports(); if (settings.report) { for (const p of proofs.filter(p => items.some(i => i.id === p.id))) reports.add(`scan-${[...items].reverse().findIndex(i => i.id === p.id) + 1}.jpg`, p.blob); reports.send(true); } };
 $("reportNow").onclick = () => reports.send(true);
@@ -912,7 +914,7 @@ $("stand").onchange = () => { settings.stand = $("stand").checked; if (engine) e
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
 $("lamp").onchange = () => { settings.lamp = $("lamp").checked; saveSettings(); };
-$("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => setStatus(`Kamera startet nicht: ${e.message}`, "warn", 4)); };
+$("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => (note("Fehler", `Kamera: ${e.message}`), setStatus("Die Kamera startet nicht", "warn", 4))); };
 $("clear").onclick = () => { if (items.length && confirm(`${items.length} ${settings.test ? "Test-Scans samt Verlauf" : "Scans aus der Liste"} löschen? Deine Sammlung bleibt erhalten.`)) { settings.test ? newTest() : (items = [], save(), render()); } };
 // MARK: Licht
 
@@ -1008,10 +1010,10 @@ function goTo(name) {
   scrollTo(0, 0); if (name !== "home") $("mini").hidden = true;
   if (before === "collection") collection.hide();
   if (name === "scan") { if (unseen) { unseen = false; render(); } if (stream) restartCamera(); else if (!$("start").disabled && (items.length || collection.collection.count)) $("start").onclick(); } else stream?.getTracks().forEach(t => t.stop()); // Kamera aus, spart Akku
-  if (name === "home") home?.render(); else if (name === "collection") { offerOld(); collection.show(); } else if (name === "settings") showSettings();
+  if (name === "home") home?.render(); else if (name === "collection") { offerOld(); collection.show(); } else if (name === "settings") { shareState(); showSettings(); }
 }
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => goTo(b.dataset.tab);
-$("scanNow").onclick = $("miniScan").onclick = () => goTo("scan"); $("miniWorth").onclick = () => goTo("collection");
+$("scanNow").onclick = $("miniScan").onclick = () => goTo("scan"); $("miniWorth").onclick = () => goTo("collection"); $("firstScan").onclick = () => goTo("scan");
 $("manage").onclick = () => { goTo("settings"); $("data").scrollIntoView(); };
 /** Scans aus früheren Fassungen, die es noch ohne Sammlung gab. */
 function offerOld() {

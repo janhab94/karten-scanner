@@ -124,7 +124,7 @@ test("Karte in der Hülle: Set-Code und Nummer getrennt gelesen", () => { // ech
   const p = (text, x, y) => ({ text, x, y });
   assert.equal(sure([p("Basis-Energie", .3, .01), p("ENERGIE", .1, .02), p("Basis--Energie", .3, .07), p("3", .05, .95), p("SVEDE", .1, .95), p("008", .25, .95)]).card.id, "sve-008");
   assert.equal(sure([p("Prof. Antiquas Vitalität", .1, .03), p("PRED 120/137", .1, .95)]).card.id, "sv08.5-120");
-  assert.equal(matcher.recognize(parse([p("ENERGIE", .1, .04), p("©2022 Pokémon/Nintendo", .4, .97)])).reason, "Energie ohne lesbare Nummer");
+  assert.equal(matcher.recognize(parse([p("ENERGIE", .1, .04), p("©2022 Pokémon/Nintendo", .4, .97)])).reason, "Nummer nicht lesbar");
 });
 test("Bild und Text zusammen", () => {
   const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog);

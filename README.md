@@ -79,11 +79,11 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 
 Vier Bereiche: Start, Scannen, Sammlung, Einstellungen. Die Leiste liegt am unteren Rand und berücksichtigt den Home-Balken; quer sitzt sie links. Die Startseite (`home-view.js`) zeigt die fünf neuesten Karten als Fächer, den Gesamtwert mit der Veränderung zum letzten Tag davor, offene Prüfungen, Karten im Plus (Durchschnitt der letzten 7 Tage gegen 30 Tage, Regel `MOVE`) und die neuesten Karten. Testmodus, Lampenfoto, Anlernen und Fehlerberichte stehen in den Einstellungen unter „Erweitert“.
 
-Beim Scannen: Oben im Bild stehen Zähler, Prüfliste und der Umschalter Sammlung/Test. Der Bildrand wird grün, wenn eine Karte erkannt ist, und orange bei einem Hinweis. Direkt unter dem Kamerabild steht die letzte Karte mit ✓ und ✗, darunter „Schnell prüfen“ und Licht, Ausrichten, Jetzt lesen. „Schnell prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
+Beim Scannen: Oben im Bild steht der Zähler; nur im Testmodus erscheint daneben der Umschalter Sammlung/Test. Der Bildrand wird grün, wenn eine Karte erkannt ist, und orange bei einem Hinweis. Direkt unter dem Kamerabild steht die letzte Karte mit ✓ und ✗, darunter „Karten prüfen“ und Licht, Ausrichten, Jetzt scannen. „Karten prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
 
-In der Sammlung lassen sich über „Auswählen“ mehrere Karten löschen. „Sammlung leeren“ steht in den Einstellungen und leert auch die Scan-Liste. Beides lässt sich kurz danach zurücknehmen, ein gesicherter Stand bleibt im Verlauf auf GitHub.
+Set, Sortierung und Filter liegen in der Sammlung hinter „Filter“. Über „Auswählen“ lassen sich mehrere Karten löschen. „Sammlung leeren“ steht in den Einstellungen und leert auch die Scan-Liste. Beides lässt sich kurz danach zurücknehmen, ein gesicherter Stand bleibt im Verlauf auf GitHub.
 
-*Einstellungen → Aussehen*: Dunkel (Standard), Hell oder Automatisch wie das Handy. Die Farben stehen als Variablen oben in `style.css`, `showLook` in `index.html` setzt sie vor dem ersten Bild.
+*Einstellungen → Aussehen*: Dunkel, Hell oder Automatisch wie das Handy (Standard). Alle Schriftgrößen hängen an `--u` und folgen der Textgröße des iPhones, begrenzt auf 15 bis 23 px. Die Farben stehen als Variablen oben in `style.css`, `showLook` in `index.html` setzt sie vor dem ersten Bild.
 
 ## Fehlerberichte
 
