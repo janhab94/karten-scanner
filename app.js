@@ -1,5 +1,5 @@
 /* global APP_VERSION: aus version.js, showLook: aus index.html */
-import { FILL, Focus, Framing, sharpness } from "./lib/framing.js";
+import { FILL, Focus, Framing, readFreely, sharpness } from "./lib/framing.js";
 import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
 import { Words, wordsOf } from "./lib/words.js";
@@ -389,7 +389,7 @@ function shotFor(found, attempt) {
     for (const c of findLargerCards(grab(smallContext, 420, wide), { x, y, w, h })) places.push(c.quad.map(([x, y]) => [wide.x + x / f, wide.y + y / f]));
   }
   // Der eingezeichnete Rahmen hat Vorrang. Erst wenn dort nichts zu lesen ist, zählt auch das Bild drumherum.
-  const loose = !places.length || attempt % 2 === (found ? 1 : 0), everything = loose && wide && attempt >= 2 && !engine.bottomSeen;
+  const loose = !places.length || readFreely(attempt, found, attempt > 0 ? energyBy : null), everything = loose && wide && attempt >= 2 && !engine.bottomSeen;
   const g = { x: region.x + view.m / k, y: region.y + view.m / k, w: guide.w / k, h: guide.h / k }, m = g.w * 0.08;
   const area = everything ? corners(wide) : corners({ x: g.x - m, y: g.y - m, w: g.w + 2 * m, h: g.h + 2 * m });
   if (!places.length) places.push(corners(g));
@@ -481,11 +481,12 @@ function looksLikeCard(e) {
   return e.names.length > 0 && matcher.recognize(e).matches.some(m => m.nameSimilarity >= 0.8);
 }
 
-let started = 0;
+let started = 0, energyBy = null;
 async function recognize(shot, hasEdges) {
   if (engine.phase === "reading" && !started) started = performance.now();
   try {
     const result = await read(shot), evidence = evidenceOf(result); broken = revived = 0;
+    if (!engine.attempts) energyBy = null; if (evidence.energy) energyBy = !!result.loose;
     note("Lesen", () => describeRead(shot, result, evidence));
     // Auch ein leeres Fach hat Kanten. Ohne lesbaren Text und ohne ähnliche Karte ist es keine.
     if (!looksLikeCard(evidence) && !engine.sawCard && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { note("Leer", "keine Karte zu erkennen"); engine.markEmpty(); return; }

@@ -1066,3 +1066,13 @@ test("Wartet kurz, solange die Kamera scharfstellt", () => {
   const wait = focusing => { const e = new ScanEngine(matcher, { stand: true }); let t = 0; while (!e.observe(t += .07, { x: .5, y: .5, area: 1, hash: [1, 2], focusing }) && t < 3); return t; };
   assert.ok(wait(false) < .5); assert.ok(wait(true) > 1 && wait(true) < 1.3);
 });
+
+test("Basis-Energie ohne Nummer: Eine unlesbare Aufnahme dazwischen macht das Fach nicht leer", async () => { // Protokoll 30.12.: Feuer-Energie von 2020
+  const { readFreely } = await import("../lib/framing.js"), good = parse([L("Basis-Energie", .04), L("ENERGIE", .05), L("©2020 Pokémon/Nintendo/Creatures/GAME FREAK", .97)]), nothing = parse([]);
+  assert.equal(good.energy, true); assert.equal(good.numbers.length, 0);
+  const e = new ScanEngine({ recognize: () => ({ kind: "none", matches: [] }) }, { stand: true }), card = { x: .5, y: .5, area: 1, hash: [1, 2] }; let t = 0;
+  const read = lines => { for (let i = 0; i < 20; i++) if (e.observe(t += .07, card)) { e.finishedReading(lines); return e.sawCard; } };
+  assert.deepEqual([read(nothing), read(good), read(nothing), read(nothing)], [false, true, true, true]);
+  assert.deepEqual([0, 1, 2, 3].map(n => readFreely(n, true)), [false, true, false, true]); assert.deepEqual([0, 1].map(n => readFreely(n, null)), [true, false]);
+  assert.deepEqual([readFreely(2, true, true), readFreely(3, true, false)], [true, false], "bleibt bei der Art, die lesbar war");
+});
