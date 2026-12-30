@@ -323,6 +323,17 @@ function preview(now) {
   paint(c.getContext("2d", { alpha: false }), r, c.width, c.height);
 }
 requestAnimationFrame(preview);
+/** Bewegt sich im Kartenständer etwas, schaut die App eine halbe Sekunde lang bei jedem Bild hin. Sonst verpasst sie, wie eine gleiche Karte über die letzte rutscht. */
+let glancing = 0, trail = [];
+function glance() {
+  const now = performance.now(); if (now > glancing || !view || !engine || !isCurrent() || flashing || now < quietUntil) { glancing = 0; trail = []; return; }
+  requestAnimationFrame(glance);
+  if (trail.length && now - trail.at(-1).now < 14) return;
+  const { cells, contrast } = fingerprint(grab(smallContext, SMALL), corners(guideIn(SMALL))), before = trail.findLast(t => now - t.now >= 45);
+  trail = [...trail.filter(t => now - t.now < 150), { now, cells }];
+  if (!before || contrast <= 9 || cells.reduce((s, v, n) => s + Math.abs(v - before.cells[n]), 0) / cells.length <= MOVING) return;
+  const mean = cells.reduce((a, b) => a + b, 0) / cells.length; engine.glance(cells.map(v => (v - mean) / Math.max(8, contrast)));
+}
 addEventListener("resize", layout); video.addEventListener("resize", layout);
 
 const canvas = (w = 1, h = 1) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
@@ -407,8 +418,9 @@ function loop() {
   // Beobachtet wird immer der feste Rahmen, damit wechselnd erkannte Kanten (Hülle, Folie) nicht wie eine neue Karte wirken.
   const { hash, cells, contrast } = fingerprint(small, corners(guide)), change = lastCells ? cells.reduce((s, v, n) => s + Math.abs(v - lastCells[n]), 0) / cells.length : 255;
   lastCells = cells;
+  if (settings.stand && change > 2 && change < 255 && ["waiting", "settling", "reading"].includes(engine.phase)) { const idle = !glancing; glancing = performance.now() + 500; if (idle) requestAnimationFrame(glance); }
   if (flashing || performance.now() < quietUntil) return;
-  if (lying) { const { quad, from } = lying; lying = null; if (engine.phase === "waiting" && from.cut) { keepFramed(quad, from); if (!view) return; } }
+  if (lying && (change < 3 || engine.phase !== "waiting")) { const { quad, from } = lying; lying = null; if (engine.phase === "waiting" && from.cut) { keepFramed(quad, from); if (!view) return; } }
   // Liegt die gezählte Karte still, werden ihre Kanten nur noch gelegentlich gesucht. Den Wechsel erkennt allein der Bildvergleich.
   calmSince = change < 3 && ["waiting", "empty", "searching"].includes(engine.phase) ? calmSince || performance.now() : 0;
   const found = calmSince && engine.phase === "waiting" && contrast > 9 && performance.now() - foundAt < 700 ? lastFound : findCard(small, guide);
@@ -445,6 +457,8 @@ function focusing() {
   const { region: r } = view, w = Math.min(200, r.w); return focus.rising(performance.now() / 1000, sharpness(grab(focusContext, 200, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - w) / 2, w, h: w })));
 }
 /** Liegt die Karte im Kartenständer mehrfach neben dem Rahmen, etwa weil das Handy verrutscht ist, rückt der Ausschnitt von selbst nach. */
+/** Aussehen der liegenden Karte im jetzigen Ausschnitt, in der Form, die `engine` vergleicht */
+function cellsNow() { const { cells, contrast } = fingerprint(grab(smallContext, SMALL), corners(guideIn(SMALL))), mean = cells.reduce((a, b) => a + b, 0) / cells.length; return cells.map(v => (v - mean) / Math.max(8, contrast)); }
 function keepFramed(quad, { cut, scale }) {
   if (!settings.stand || !quad || !view || !$("aim").hidden) return;
   const { region: r, guide, k, vw, vh } = view, to = framing.add(quad.map(([x, y]) => [cut.x + x / scale, cut.y + y / scale]), { x: r.x + r.w / 2, y: r.y + r.h / 2, w: guide.w / k });
@@ -453,7 +467,7 @@ function keepFramed(quad, { cut, scale }) {
   settings.zoom = Math.min(5, Math.max(1, Math.round(guide.w * FILL / to.w / (k / settings.zoom) * 10) / 10));
   const clip = v => Math.min(0.6, Math.max(-0.6, v)); settings.shiftX = clip(to.x / vw - 0.5); settings.shiftY = clip(to.y / vh - 0.5);
   if (old[0] === settings.zoom && Math.abs(old[1] - settings.shiftX) < 0.01 && Math.abs(old[2] - settings.shiftY) < 0.01) return;
-  saveSettings(); layout(); engine.hold(); lastCells = null;
+  saveSettings(); layout(); engine.hold(view && cellsNow()); lastCells = null; trail = [];
   note("Ausschnitt", `von selbst nachgestellt: Zoom ${old[0]} → ${settings.zoom}, verschoben ${(settings.shiftX * 100).toFixed(1)}|${(settings.shiftY * 100).toFixed(1)} %`);
 }
 

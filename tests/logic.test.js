@@ -430,13 +430,21 @@ test("GitHub: Zwei Geräte zusammenlegen verliert und verdoppelt nichts", async 
 test("Kartenständer: rutscht dieselbe Karte noch einmal darüber, zählt sie, verrutscht sie nur, nicht", () => {
   const card = { id: "base5-20", local: "20" }, fake = { recognize: () => ({ kind: "confident", settled: true, margin: 1, matches: [{ card, nameSimilarity: 1 }] }) };
   const evidence = { numbers: [], names: [], codes: [], languageHints: [] }, picture = v => ({ x: .5, y: .5, area: 1, hash: [0, 0], cells: Array.from({ length: 40 }, (_, i) => (i % 2 ? 1 : -1) * v) });
-  const run = (stand, middle) => {
-    const e = new ScanEngine(fake, { stand }); let t = 0; const lie = () => { for (let i = 0; i < 12; i++) if (e.observe(t += .07, { ...picture(1), moving: false })) return e.finishedReading(evidence)?.type; return null; };
-    const first = lie(); for (const v of middle) e.observe(t += .07, { ...picture(v), moving: true }); return [first, lie()];
+  const run = (stand, middle, end = 1) => {
+    const e = new ScanEngine(fake, { stand }); let t = 0; const lie = (v = 1) => { for (let i = 0; i < 12; i++) if (e.observe(t += .07, { ...picture(v), moving: false })) return e.finishedReading(evidence)?.type; return null; };
+    const first = lie(); for (const v of middle) e.observe(t += .07, { ...picture(v), moving: true }); return [first, lie(end)];
   };
   assert.deepEqual(run(true, [.4, 0, 0, .5]), ["accepted", "accepted"]); // Unterschied bis 1,0
   assert.deepEqual(run(true, [.5, .4, .4, .5]), ["accepted", "same"]); // Unterschied bis 0,6
   assert.deepEqual(run(false, [.4, 0, 0, .5]), ["accepted", "same"]);
+  assert.deepEqual(run(true, [.5, .34, .5]), ["accepted", "accepted"], "kleiner Ausschlag, danach wieder wie vorher: nachgerutscht"); // Unterschied bis 0,66
+  assert.deepEqual(run(true, [.5, .34, .5], .5), ["accepted", "same"], "bleibt verändert: nur verrutscht");
+  const held = middle => { // Der Ausschnitt stellt sich nach: Dieselbe Karte sieht jetzt anders aus
+    const e = new ScanEngine(fake, { stand: true }); let t = 0; const lie = v => { for (let i = 0; i < 12; i++) if (e.observe(t += .07, { ...picture(v), moving: false })) return e.finishedReading(evidence)?.type; return null; };
+    lie(1); e.hold(picture(.2).cells); for (const v of middle) e.observe(t += .07, { ...picture(v), moving: true }); return lie(.2);
+  };
+  assert.equal(held([.2]), "same", "Ausschnitt nachgestellt: keine neue Karte");
+  assert.equal(held([.2, .6, 1, .6]), "accepted", "direkt danach rutscht eine gleiche Karte nach");
 });
 
 test("Schutz: nach Preis, offene Ausführung vorsichtig, ohne Preis keine Empfehlung", () => {

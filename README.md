@@ -70,7 +70,7 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 - Bleibt eine Karte beim ersten Blick unklar, ihr Bild ist aber erkannt, wird ihre genaue Lage am Katalogbild bestimmt und nur sie gelesen. Das hilft, wenn sie schief auf dem Stapel liegt.
 - Nach dem Erkennen rückt `Looks.refine` die Lage am Katalogbild zurecht, damit Umriss, Bild und Ausführung nur die oberste Karte betreffen.
 - Wird eine Karte weitergeschoben, bevor sie fertig gelesen ist, wird sie nachgetragen oder zur Prüfung vorgelegt, sofern ihr Name schon lesbar war.
-- Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Eingestellt an nachgestellten Aufnahmen; Verrutschen bis 4 mm blieb darunter.
+- Schalter „Kartenständer“: Rutscht eine Karte über die vorherige, unterscheidet sich das Bild kurz stark (über 0,68). Dann zählt auch ein gleiches Exemplar neu. Bei dunklen Karten oder weitem Ausschnitt ist der Ausschlag kleiner. Ab 0,62 zählt er deshalb auch, wenn das Bild danach wieder aussieht wie vorher; eine nur verrutschte Karte bliebe verändert. Gemessen an 150 Karten mit weitem Ausschnitt (0,85): Nachrutschen von oben über 0,68 bei 91 %, Verrutschen um 2 mm nie.
 - Ist der Ausschnitt schlecht eingestellt, ändert ein Kartenwechsel das Bild nur wenig. Nach jeder Bewegung liest die App deshalb einmal nach. Fällt der Wechsel zweimal erst so auf, bittet sie darum, neu auszurichten: Zwei gleiche Karten hintereinander zählen sonst nur einmal.
 - Lagen zwei sicher erkannte Karten hintereinander gleich weit neben dem Rahmen, rückt der Ausschnitt einmal von selbst nach (`lib/framing.js`). Eine einzelne schiefe Karte ändert nichts.
 - Den Fokus stellt das iPhone selbst, Safari gibt ihn nicht frei (gemeldete Nahgrenze: 20 cm). Wird das Bild gerade noch schärfer, wartet die App bis zu 0,8 Sekunden mit der Aufnahme.
@@ -159,3 +159,9 @@ Nach dem Zählen legt ein eigener Hintergrundprozess das Kamerabild genau auf da
 ## Veröffentlichen
 
 Vor jeder Veröffentlichung wird das [Prüfprotokoll](PRUEFPROTOKOLL.md) vollständig durchlaufen. Nur mit „FREIGABE“ geht eine Version online.
+
+## Versionen
+
+- Wünsche werden gesammelt und zusammen als eine Version eingebaut. Die Nummer steht erst fest, wenn das Prüfprotokoll bestanden ist.
+- 10.0: großer Umbau. 9.3: gesammelte Verbesserungen. 9.2.1: ein dringender Fehler, geht sofort raus.
+- Nach jedem Update zeigt die App kurz, was neu ist (ab der Version nach 9.2).
