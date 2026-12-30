@@ -19,6 +19,9 @@ self.showLook = () => {
 };
 document.documentElement.style.setProperty("--full", `${Math.max(screen.width, screen.height)}px`);
 showLook(); matchMedia("(prefers-color-scheme: light)").addEventListener("change", showLook);
+// Beim Öffnen eines Fensters setzt Safari den Fokus auf den ersten Knopf. Der Rahmen darum soll nur bei Tastatur erscheinen.
+addEventListener("pointerdown", () => { document.documentElement.dataset.touch = ""; }, true);
+addEventListener("keydown", () => { delete document.documentElement.dataset.touch; }, true);
 </script>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="robots" content="noindex">
@@ -35,6 +38,7 @@ showLook(); matchMedia("(prefers-color-scheme: light)").addEventListener("change
   <div id="homeFull" hidden><div id="fan"></div><button id="homeWorth" type="button"><small id="homeCount"></small><strong id="homeTotal"></strong><span id="homeChange" hidden></span></button></div>
   <button id="scanNow" type="button" class="main"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg><span>Karten scannen</span></button>
   <p id="homeSize" hidden>Einmaliger Download: 52 MB, am besten im WLAN.</p>
+  <div id="homeNews" hidden><h2></h2><ul></ul><button id="newsDone" type="button">Alles klar</button></div>
   <button id="homeReview" type="button" hidden><i id="homeOpen"></i><span><b id="homeOpenText"></b><small id="homeOpenHint"></small></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   <div id="homeUp" hidden><header><div><h2>Im Plus</h2><small>Diese Woche gegenüber dem Monatsschnitt</small></div><button id="homeUpAll" type="button">Alle</button></header><ul id="gains"></ul></div>
   <div id="homeNew" hidden><header><h2>Neu in der Sammlung</h2><button id="homeNewAll" type="button">Alle</button></header><ul id="fresh"></ul></div>

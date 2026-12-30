@@ -5,9 +5,11 @@ import { Cloud, checksum, write } from "./lib/cloud.js";
 import { Collection, CONDITIONS, facts, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, together, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describe, suggestion } from "./lib/damage.js";
-import { describeShine, shineOf } from "./lib/foil.js";
+import { shineOf } from "./lib/foil.js";
 import { finishOf } from "./lib/shine.js";
 import { key } from "./lib/text.js";
+import { repair, repairOf } from "./lib/unstamp.js";
+import { logoReverse, signsOf } from "./lib/variant-signs.js";
 
 const $ = id => document.getElementById(id);
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c != null)); return e; };
@@ -231,16 +233,19 @@ export class CollectionView {
   }
   /** Bild mit nachgestelltem Glanz der Ausführung. */
   shiny(entry, info, variant, large = false) {
-    const box = element("div", { className: "foil" }, this.picture(entry, info, large)), { area, pattern } = shineOf(info, variant);
+    const box = element("div", { className: "foil" }, this.picture(entry, info, large, variant)), { area, pattern } = shineOf(info, variant);
     if (area) box.append(element("i", { className: `shine ${area} ${pattern}` }));
+    if (logoReverse(info, variant)) box.append(element("img", { className: "logo", alt: "", crossOrigin: "anonymous", loading: "lazy", src: `https://assets.tcgdex.net/en/ex/${info.set.id}/logo.webp`, onerror: e => e.target.remove() }));
     return box;
   }
-  picture(entry, info, large = false) {
+  picture(entry, info, large = false, variant = variants(info).find(v => v.id === entry.variant)) {
     const own = entry.photo ?? this.photoOf(entry.card), name = this.card(entry.card).name;
     const fallback = () => own ? element("img", { src: own, alt: name }) : element("div", { className: "nopicture", textContent: name });
     const url = catalogPicture(entry.card, info, large); if (!url) return fallback();
     const img = element("img", { crossOrigin: "anonymous", loading: large ? "eager" : "lazy", alt: name });
     img.onerror = () => img.replaceWith(fallback());
+    const bare = variant ? !variant.first : entry.finish === "ohne", kind = repairOf(entry.card, bare); // das Katalogbild trägt den Stempel, dieses Exemplar nicht
+    if (kind) { img.style.visibility = "hidden"; img.onload = () => { img.onload = null; const fixed = repair(img, entry.card, kind); if (fixed) img.src = fixed; img.style.visibility = ""; }; }
     img.src = url;
     return img;
   }
@@ -474,7 +479,7 @@ export class CollectionView {
     const trend = (name, text, days = []) => value.push(element("div", { className: "trend" }, element("div", {}, element("p", { className: "sub", textContent: name }), element("p", { className: "worth", textContent: text })), this.step(days)));
     if (price?.trend != null) { trend("Preistrend Cardmarket", euro(price.trend), past); below.push(`Stand ${day(price.updated)}.`); }
     else if (r.price.value != null) { trend("Preistrend Cardmarket", r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value)); value.push(element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." })); }
-    else value.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
+    else value.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten. Das Bild ist ein Beispiel, der Hintergrund kann je nach Druckjahr etwas anders aussehen." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
     if (r.move?.way) value.push(element("p", { className: `move-note ${r.move.way > 0 ? "up" : "down"}`, textContent: `${r.move.way > 0 ? "▲ Gestiegen" : "▼ Gefallen"}: 7 Tage ${euro(r.move.to)}, 30 Tage ${euro(r.move.from)} (${percent(r.move.percent)})` }));
     if (price) value.push(this.chart(past, "Preis"));
     if (price?.trend != null && entry.count > 1) value.push(line(`${entry.count} Stück zusammen`, euro(price.trend * entry.count)));
@@ -507,8 +512,8 @@ export class CollectionView {
     parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `${copies.length > 1 ? "Diese" : "Alle"} ${entry.count} löschen`]] : [[1, copies.length > 1 ? "Dieses Exemplar löschen" : "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
     if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.guess ? null : entry.language)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
 
-    if (options.length) parts.push(element("h3", { textContent: "So sehen die Ausführungen aus" }), element("div", { className: "box looks" }, ...options.map(v => element("figure", {}, this.shiny(entry, info, v), element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("p", { textContent: describeShine(shineOf(info, v), v.foil) }))))),
-      element("p", { className: "hint", textContent: "Der Glanz ist nachgestellt, das sind keine Fotos der Ausführungen. Echter Glanz sieht je nach Licht anders aus." }));
+    if (options.length) parts.push(element("h3", { textContent: options.length > 1 ? "Daran erkennst du die Ausführung" : "Ausführung" }), element("div", { className: "box looks" }, ...options.map(v => { const picture = this.shiny(entry, info, v), sign = signsOf(v, options, info, shineOf(info, v).area); if (sign.spot && info.image) picture.append(element("i", { className: `spot ${sign.has ? "" : "none"}`, style: `left:${sign.spot[0] * 100}%;top:${sign.spot[1] * 100}%` })); return element("figure", {}, picture, element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("ul", {}, ...sign.text.map(t => element("li", { textContent: t }))), sign.missing ? element("small", { textContent: sign.missing }) : null)); })),
+      element("p", { className: "hint", textContent: `Die Datenbank hat je Karte nur ein Foto. ${options.some(v => v.type !== "normal") ? "Der Glanz ist nachgestellt und sieht in echt je nach Licht anders aus. " : ""}${options.some(v => v.first) && repairOf(entry.card, true) ? "Der gestrichelte Kreis zeigt, wo der Stempel fehlt." : ""}`.trim() }));
 
     const list = facts(info, set);
     if (list.length) parts.push(element("h3", { textContent: "Karteninfos" }), element("dl", { className: "box" }, ...list.map(([k, v]) => line(k, v))));

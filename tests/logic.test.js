@@ -226,12 +226,11 @@ test("Sammlung: Sicherung und Tagesstände", () => {
   assert.equal(variants({ variants: { holo: true, normal: false } })[0].name, "Holo");
 });
 
-const { shineOf, describeShine } = await import("../lib/foil.js");
+const { shineOf } = await import("../lib/foil.js");
 test("Glanz: Bereich und Muster je Ausführung", () => {
   const info = { category: "Pokémon", rarity: "Selten" }, look = (i, v) => Object.values(shineOf(i, v)).join("/");
   assert.deepEqual([look(info, { type: "normal" }), look(info, { type: "holo" }), look(info, { type: "reverse", foil: "Pokéball" }), look(info, { type: "reverse", foil: "Meisterball" }), look({ ...info, rarity: "Selten, besondere Illustration" }, { type: "holo" }), look({ category: "Trainer", rarity: "Hyperselten" }, { type: "holo", foil: "Gold" }), look(info, undefined)],
     ["/", "bild/", "rahmen/pokeball", "rahmen/meisterball", "ganz/", "ganz/gold", "/"]);
-  assert.match(describeShine(shineOf(info, { type: "holo", foil: "Neu" }), "Neu"), /Nur das Bild.*Muster: Neu/);
 });
 
 const { finishOf, wheelOf, glitter } = await import("../lib/shine.js"), { WHEEL, WHEEL_SIZE } = await import("../lib/wheel.js");
@@ -1110,4 +1109,26 @@ test("Kartenbilder der Energien: Katalog, zweite Quelle, sonst das eigene Foto",
   assert.equal(catalogPicture("energie-metall", null), "https://assets.tcgdex.net/de/swsh/swsh12.5/159/low.webp"); assert.equal(catalogPicture("energie-fee", null), null);
   assert.equal(catalogPicture("sve-002", { image: undefined }), "https://images.scrydex.com/pokemon/sve-2/small"); assert.equal(catalogPicture("sve-016", null, true), "https://images.scrydex.com/pokemon/sve-16/large");
   assert.equal(catalogPicture("neo1-107", { image: "https://x/neo1/107" }, true), "https://x/neo1/107/high.webp"); assert.equal(catalogPicture("SV7-098", null), null);
+});
+
+const { signsOf, stampName, subtypeName, foilName } = await import("../lib/variant-signs.js"), { stampInPicture, stampArea, unstamp, unnumber, repairOf } = await import("../lib/unstamp.js");
+test("Ausführungen: Jede sagt, woran man sie erkennt, auf Deutsch und Englisch gleich", () => {
+  const say = (info, ...v) => { const i = { category: "Pokémon", ...info, variants_detailed: v.map((x, n) => ({ variantId: `v${n}`, ...x })) }, list = variants(i); return list.map(o => ({ name: o.name, ...signsOf(o, list, i, shineOf(i, o).area) })); };
+  const neo = say({ id: "neo1-81", set: { id: "neo1" } }, { type: "Normal" }, { type: "Normal", stamp: ["1. Auflage"] });
+  assert.match(neo[0].text.join(), /Ohne Stempel.*Links unter dem Bild/); assert.match(neo[1].text.join(), /Mit Stempel.*links unter dem Bild/);
+  assert.ok(neo[0].spot && !neo[0].has && neo[1].has && !neo[0].missing && !neo[1].missing);
+  const japan = say({ id: "E1-001", set: { id: "E1" } }, { type: "Normal" }, { type: "Normal", stamp: ["1st edition"] }); assert.equal(japan[0].spot, null); assert.match(japan[1].missing, /Stempel/);
+  const old = [["schattenlos", "shadowless"], ["unbegrenzt", "unlimited"], ["Copyright 1999-2000", "1999-2000-copyright"]].map(l => l.map(subtype => say({ id: "base1-4", set: { id: "base1" } }, { type: "Holo", subtype }, { type: "Holo" })[0]));
+  for (const [de, en] of old) assert.deepEqual(de, en); assert.match(old[0][0].text.join(), /fehlt der Schatten/); assert.match(old[2][0].text.join(), /1999–2000/);
+  assert.deepEqual([foilName("Kosmos"), foilName("cosmos"), stampName("Mitarbeiter"), stampName("staff"), stampName("worlds-2024"), subtypeName("no-rarity")], ["Kosmos-Muster", "Kosmos-Muster", "Staff", "Staff", "Weltmeisterschaft 2024", "Ohne Seltenheitszeichen"]);
+  const ex = say({ id: "ex11-20", set: { id: "ex11" } }, { type: "Normal" }, { type: "Normal", stamp: ["Set-Logo"] })[1]; assert.equal(ex.name, "Reverse Holo · Set-Logo"); assert.match(ex.text.join(), /rund um das Bild.*Logo des Sets/);
+  for (const v of say({ id: "x-1", set: { id: "x" } }, { type: "Holo", foil: "Neu" }, { type: "Normal", stamp: ["irgendwer"] })) { assert.ok(v.text.length > 1); assert.ok(v.missing); }
+});
+test("Katalogbild: Stempel und Nummer verschwinden, der Rest bleibt", () => {
+  assert.deepEqual([repairOf("neo1-81", true), repairOf("neo1-81", false), repairOf("gym2-107", true), repairOf("energie-metall", false), repairOf("sv01-1", true)], ["stempel", "", "", "nummer", ""]);
+  for (const id of ["base1-4", "base1-98", "neo4-113", "gym1-132"]) { const [x, y] = stampInPicture(id); assert.ok(x > 10 && x < 460 && y > 20 && y < 660, id); }
+  const [, , w, h] = stampArea([22, 369], 600), data = new Uint8ClampedArray(w * h * 4), at = (x, y) => (y * w + x) * 4;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(Math.hypot(x - w / 2, y - 27 / 62 * w) < 10 ? [10, 10, 10, 255] : [200, 120 + (x * 7 + y * 3) % 5, 60, 255], at(x, y));
+  assert.ok(unstamp({ data, width: w, height: h })); assert.ok(Math.abs(data[at(w >> 1, Math.round(27 / 62 * w))] - 200) < 12); assert.equal(data[0], 200);
+  const W = 600, H = 825, d = new Uint8ClampedArray(W * H * 4).fill(200); for (const [x, y] of [[60, 785], [120, 790], [195, 812]]) d[(y * W + x) * 4] = 0; unnumber({ data: d, width: W }); assert.ok(d.every(v => v === 200));
 });

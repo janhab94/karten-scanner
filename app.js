@@ -1,4 +1,4 @@
-/* global APP_VERSION: aus version.js, showLook: aus index.html */
+/* global APP_VERSION, APP_NEWS: aus version.js, showLook: aus index.html */
 import { FILL, Focus, Framing, readFreely, sharpness } from "./lib/framing.js";
 import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
@@ -654,19 +654,27 @@ function beep(kind) {
 // MARK: Liste
 
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+{ // Neuigkeiten nach einem Update, beim allerersten Öffnen nicht
+  let seen, before; try { seen = localStorage.getItem("neuigkeiten"); before = localStorage.getItem("einstellungen"); } catch { /* privater Modus */ }
+  const done = () => { $("homeNews").hidden = true; try { localStorage.setItem("neuigkeiten", APP_VERSION.number); } catch { /* privater Modus */ } };
+  $("homeNews").querySelector("h2").textContent = `Neu in Version ${APP_VERSION.number}`; $("homeNews").querySelector("ul").replaceChildren(...APP_NEWS.map(textContent => element("li", { textContent })));
+  $("newsDone").onclick = done; if (seen !== APP_VERSION.number) { if (seen || before) $("homeNews").hidden = false; else done(); }
+}
 const label = id => { const c = matcher?.byID.get(id); return c ? matcher.plainEnergies.includes(c) ? { name: c.name, sub: "Nur wenn auf der Karte keine Nummer steht" } : { name: c.name, sub: `${c.set.name} · ${c.local}${c.set.official ? `/${c.set.official}` : ""}` } : { name: id, sub: "" }; };
 
 /** Das Protokoll teilt man in den Einstellungen unter „Erweitert“. */
 function shareState() { $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("share").disabled = !items.length; }
 let shownItems = 40, unseen = false;
 const rows = new WeakMap();
+/** Muss diese Karte noch angesehen werden? Sicher erkannte sind schon gezählt, nach ihnen fragt nur der Testmodus. */
+const isOpen = i => !i.verdict && (settings.test || !i.card);
 function render() {
   if (tab !== "scan") { unseen = true; return; }
   const counted = items.filter(i => i.card).length;
   $("count").replaceChildren(element("b", { textContent: counted.toLocaleString("de-DE") }), " ", element("span", { textContent: counted === 1 ? "Karte" : "Karten" })); $("count").classList.toggle("many", counted > 99); $("testBar").hidden = !settings.test;
   $("mode").hidden = !settings.test;
   for (const b of document.querySelectorAll("#mode button")) b.setAttribute("aria-pressed", (b.dataset.mode === "test") === settings.test);
-  const waiting = items.filter(i => !i.verdict), known = waiting.filter(i => i.card).length;
+  const waiting = items.filter(isOpen), known = waiting.filter(i => i.card).length;
   $("quick").hidden = !waiting.length; $("review").textContent = `Karten prüfen (${waiting.length})`; $("allRight").hidden = !known;
   shareState(); $("empty").hidden = items.length > 0;
   const show = (item, tag) => { // unveränderte Zeilen behalten, sonst entstünde bei jedem Scan die ganze Liste samt Bildern neu
@@ -681,7 +689,8 @@ function render() {
     if (item.verdict) {
       const words = { richtig: ["right", "✓ Richtig erkannt"], korrigiert: ["wrong", item.wrong ? `✗ War falsch: ${label(item.wrong).name}` : "Von Hand gewählt"], unbekannt: ["wrong", "✗ Karte nicht gefunden"] }[item.verdict];
       actions.append(element("span", { className: `verdict ${words[0]}`, textContent: words[1] }));
-    } else if (item.card) actions.append(element("button", { type: "button", className: "yes", textContent: "✓", ariaLabel: `${name}: richtig`, onclick: () => { item.verdict = "richtig"; teach(item); save(); render(); } }), element("button", { type: "button", className: "no", textContent: "✗", ariaLabel: `${name}: falsch`, onclick: () => choose(item) }));
+    } else if (item.card && !settings.test) actions.append(element("button", { type: "button", className: "change", textContent: "Ändern", ariaLabel: `${name} ändern`, onclick: () => choose(item) }));
+    else if (item.card) actions.append(element("button", { type: "button", className: "yes", textContent: "✓", ariaLabel: `${name}: richtig`, onclick: () => { item.verdict = "richtig"; teach(item); save(); render(); } }), element("button", { type: "button", className: "no", textContent: "✗", ariaLabel: `${name}: falsch`, onclick: () => choose(item) }));
     else actions.append(element("button", { type: "button", textContent: "Auswählen", ariaLabel: "Karte auswählen", onclick: () => choose(item) }));
     const node = element(tag, { className: "scan" }, item.image ? element("img", { src: item.image, alt: "" }) : element("div", { className: "noimg" }), text, actions); rows.set(item, { state, node });
     return node;
@@ -760,17 +769,17 @@ $("share").onclick = async () => {
 /** Zeigt eine Karte nach der anderen: erst die unerkannten, dann die übrigen in der Reihenfolge des Stapels. Wischen oder tippen. */
 let reviewing = null;
 function nextReview() {
-  const left = items.filter(i => !i.verdict && !reviewing.skipped.has(i.id)).reverse(), item = left.find(i => !i.card) ?? left[0], card = $("reviewCard"), button = (textContent, className, onclick) => element("button", { type: "button", textContent, className, onclick });
+  const left = items.filter(i => isOpen(i) && !reviewing.skipped.has(i.id)).reverse(), item = left.find(i => !i.card) ?? left[0], card = $("reviewCard"), button = (textContent, className, onclick) => element("button", { type: "button", textContent, className, onclick });
   card.style.transform = ""; reviewing.item = item;
   if (!item) {
-    const n = items.filter(i => !i.verdict).length;
+    const n = items.filter(isOpen).length;
     $("reviewCount").textContent = ""; $("reviewActions").replaceChildren(button("Fertig", "main", () => $("reviewDialog").close()));
     card.replaceChildren(element("h2", { textContent: n ? n === 1 ? "1 Karte noch offen" : `${n} Karten noch offen` : "Alles geprüft" }), element("p", { className: "sub", textContent: n ? settings.test ? "Du findest sie unter „Scannen“." : "Du findest sie auf der Startseite." : settings.test ? "Du kannst jetzt das Protokoll teilen, in den Einstellungen unter „Erweitert“." : "Deine Sammlung ist auf dem neuesten Stand." })); return;
   }
   $("reviewCount").textContent = left.length === 1 ? "Letzte Karte" : `Noch ${left.length} Karten`;
   const scan = item.image ? element("img", { src: item.image, alt: "Dein Scan" }) : element("div", { className: "nopicture", textContent: "Kein Bild gespeichert" });
   const original = id => { // Kartendaten kommen notfalls erst aus dem Netz
-    const box = element("div"), put = info => box.replaceChildren(info?.image ? collection.picture({ card: id }, info, false) : element("div", { className: "nopicture", textContent: label(id).name }));
+    const box = element("div"), put = info => box.replaceChildren(info?.image || id.startsWith("energie-") ? collection.picture({ card: id }, info, false) : element("div", { className: "nopicture", textContent: label(id).name }));
     put(collection.cards.info(id)); if (!collection.cards.info(id)) collection.cards.load(id).then(put).catch(() => {});
     return box;
   };

@@ -6,7 +6,7 @@ const areas = [
   [/^(style\.css|index\.html)$/, ["startseite", "sammlung", "scanner"]],
   [/^home-view\.js$/, ["startseite"]],
   [/^collection-view\.js$/, ["startseite", "sammlung", "doppelte", "preise", ...backup]],
-  [/^lib\/(collection|cards|pictures)\.js$/, ["startseite", "sammlung", "doppelte", "preise", ...backup]],
+  [/^lib\/(collection|cards|pictures|unstamp|variant-signs)\.js$/, ["startseite", "sammlung", "doppelte", "preise", ...backup]],
   [/^lib\/cloud\.js$/, backup],
   [/^lib\/(reports|testlog)\.js$/, ["testmodus"]],
   [/^app\.js$/, ["startseite", "sammlung", "scanner", "glanz", "ausschnitt", "testmodus", "lernen"]],
