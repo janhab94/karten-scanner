@@ -439,12 +439,12 @@ test("Kartenständer: rutscht dieselbe Karte noch einmal darüber, zählt sie, v
   assert.deepEqual(run(false, [.4, 0, 0, .5]), ["accepted", "same"]);
   assert.deepEqual(run(true, [.5, .34, .5]), ["accepted", "accepted"], "kleiner Ausschlag, danach wieder wie vorher: nachgerutscht"); // Unterschied bis 0,66
   assert.deepEqual(run(true, [.5, .34, .5], .5), ["accepted", "same"], "bleibt verändert: nur verrutscht");
-  const held = middle => { // Der Ausschnitt stellt sich nach: Dieselbe Karte sieht jetzt anders aus
+  const held = middle => { // Danach stellt sich der Ausschnitt nach: Dieselbe Karte sieht jetzt anders aus
     const e = new ScanEngine(fake, { stand: true }); let t = 0; const lie = v => { for (let i = 0; i < 12; i++) if (e.observe(t += .07, { ...picture(v), moving: false })) return e.finishedReading(evidence)?.type; return null; };
-    lie(1); e.hold(picture(.2).cells); for (const v of middle) e.observe(t += .07, { ...picture(v), moving: true }); return lie(.2);
+    lie(1); for (const v of middle) e.observe(t += .07, { ...picture(v), moving: true }); e.reframe(picture(1).cells, picture(.2).cells); e.observe(t += .07, { ...picture(.2), moving: true }); return lie(.2);
   };
-  assert.equal(held([.2]), "same", "Ausschnitt nachgestellt: keine neue Karte");
-  assert.equal(held([.2, .6, 1, .6]), "accepted", "direkt danach rutscht eine gleiche Karte nach");
+  assert.equal(held([.9]), "same", "Ausschnitt nachgestellt: keine neue Karte");
+  assert.equal(held([.6, .34, .6]), "accepted", "vorher ist eine gleiche Karte nachgerutscht"); assert.equal(held([.4, 0, .4]), "accepted");
 });
 
 test("Schutz: nach Preis, offene Ausführung vorsichtig, ohne Preis keine Empfehlung", () => {

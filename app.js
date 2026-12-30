@@ -420,7 +420,8 @@ function loop() {
   lastCells = cells;
   if (settings.stand && change > 2 && change < 255 && ["waiting", "settling", "reading"].includes(engine.phase)) { const idle = !glancing; glancing = performance.now() + 500; if (idle) requestAnimationFrame(glance); }
   if (flashing || performance.now() < quietUntil) return;
-  if (lying && (change < 3 || engine.phase !== "waiting")) { const { quad, from } = lying; lying = null; if (engine.phase === "waiting" && from.cut) { keepFramed(quad, from); if (!view) return; } }
+  // Erst wenn die nächste Karte zur Ruhe gekommen ist: Direkt nach dem Zählen rutscht oft schon die nächste herein.
+  if (lying && engine.phase === "settling" && change < 3) { const { quad, from } = lying; lying = null; if (from.cut) { keepFramed(quad, from); if (!view) return; } }
   // Liegt die gezählte Karte still, werden ihre Kanten nur noch gelegentlich gesucht. Den Wechsel erkennt allein der Bildvergleich.
   calmSince = change < 3 && ["waiting", "empty", "searching"].includes(engine.phase) ? calmSince || performance.now() : 0;
   const found = calmSince && engine.phase === "waiting" && contrast > 9 && performance.now() - foundAt < 700 ? lastFound : findCard(small, guide);
@@ -456,9 +457,9 @@ const framing = new Framing(), focus = new Focus(), focusContext = document.crea
 function focusing() {
   const { region: r } = view, w = Math.min(200, r.w); return focus.rising(performance.now() / 1000, sharpness(grab(focusContext, 200, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - w) / 2, w, h: w })));
 }
-/** Liegt die Karte im Kartenständer mehrfach neben dem Rahmen, etwa weil das Handy verrutscht ist, rückt der Ausschnitt von selbst nach. */
 /** Aussehen der liegenden Karte im jetzigen Ausschnitt, in der Form, die `engine` vergleicht */
 function cellsNow() { const { cells, contrast } = fingerprint(grab(smallContext, SMALL), corners(guideIn(SMALL))), mean = cells.reduce((a, b) => a + b, 0) / cells.length; return cells.map(v => (v - mean) / Math.max(8, contrast)); }
+/** Liegt die Karte im Kartenständer mehrfach neben dem Rahmen, etwa weil das Handy verrutscht ist, rückt der Ausschnitt von selbst nach. */
 function keepFramed(quad, { cut, scale }) {
   if (!settings.stand || !quad || !view || !$("aim").hidden) return;
   const { region: r, guide, k, vw, vh } = view, to = framing.add(quad.map(([x, y]) => [cut.x + x / scale, cut.y + y / scale]), { x: r.x + r.w / 2, y: r.y + r.h / 2, w: guide.w / k });
@@ -467,7 +468,7 @@ function keepFramed(quad, { cut, scale }) {
   settings.zoom = Math.min(5, Math.max(1, Math.round(guide.w * FILL / to.w / (k / settings.zoom) * 10) / 10));
   const clip = v => Math.min(0.6, Math.max(-0.6, v)); settings.shiftX = clip(to.x / vw - 0.5); settings.shiftY = clip(to.y / vh - 0.5);
   if (old[0] === settings.zoom && Math.abs(old[1] - settings.shiftX) < 0.01 && Math.abs(old[2] - settings.shiftY) < 0.01) return;
-  saveSettings(); layout(); engine.hold(view && cellsNow()); lastCells = null; trail = [];
+  const before = cellsNow(); saveSettings(); layout(); if (view) engine.reframe(before, cellsNow()); lastCells = null; trail = [];
   note("Ausschnitt", `von selbst nachgestellt: Zoom ${old[0]} → ${settings.zoom}, verschoben ${(settings.shiftX * 100).toFixed(1)}|${(settings.shiftY * 100).toFixed(1)} %`);
 }
 
