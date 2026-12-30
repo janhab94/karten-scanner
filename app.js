@@ -6,6 +6,8 @@ import { Learned, pack } from "./lib/learned.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
+import { DamageCheck } from "./damage-check.js";
+import { spots } from "./lib/damage.js";
 import { summary, TestLog } from "./lib/testlog.js";
 import { findByText, widthOf } from "./lib/locate.js";
 import { brightness, exposureFor, Light, meter } from "./lib/light.js";
@@ -92,7 +94,7 @@ const ask = message => new Promise((resolve, reject) => { const id = nextID++; w
 
 /** Bestimmt nach dem Scan im Hintergrund, ob die Karte Reverse Holo ist. Bleibt es unklar oder fehlt Internet, ist die Ausführung offen. */
 async function judge(item, lamp = null) {
-  const card = item.card;
+  const card = item.card; let picture = null;
   try {
     const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, place, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
     if (quad && cut) { // Umriss und Bild zeigen jetzt genau die erkannte Karte, nicht den Stapel darunter
@@ -101,6 +103,8 @@ async function judge(item, lamp = null) {
     }
     note("Lage", `${card}: ${quad ? "am Katalogbild nachgerückt" : "Kante war gut genug"}${fit ? `, Ähnlichkeit vorher ${fit[0].toFixed(2)}, nachher ${fit[1].toFixed(2)}` : ""}`);
     if (!crop) return;
+    picture = crop;
+    if (settings.finish) return;
     if (lamp) lamp.then(shot => shot && compareLamp(item, crop, place, shot)).catch(e => note("Lampe", `${card}: nicht gemessen (${e.message})`));
     const found = await collection.judge(item.entry, card, item.language, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
     if (!found) return;
@@ -109,6 +113,19 @@ async function judge(item, lamp = null) {
     if (item.card === card && item.booked === card) { const done = found.apply?.(); if (done) { item.entry = done.entry; item.finish = done.name; } }
     save(); render();
   } catch (e) { note("Ausführung", `${card}: nicht bestimmt (${e.message})`); /* ohne Internet bleibt sie offen */ }
+  finally { if (picture) seekDamage(item, picture); }
+}
+
+/** Schäden sucht ein eigener Hintergrundprozess, wenn gerade nichts gelesen wird. Er trägt nur einen Hinweis ein, nie einen Zustand. */
+const damageCheck = new DamageCheck(() => engine.phase === "reading" || isManual || flashing);
+function seekDamage(item, crop) {
+  const { card, language } = item, start = performance.now();
+  damageCheck.add({ crop, original: () => collection.originalOf(card, language), done: (damage, seen) => {
+    note("Schäden", `${card}: ${seen ? damage ? damage.places.map(p => `${p[0]}${p[1]}`).join(" ") : "nichts Auffälliges" : "nicht vergleichbar"}, ${Math.round(performance.now() - start)} ms`);
+    if (!damage || item.card !== card || item.booked !== card) return;
+    const entry = collection.harm(item.entry, card, damage); if (!entry) return;
+    item.entry = entry; item.damage = spots(damage.places); save(); render();
+  } });
 }
 
 let stuck = 0, broken = 0, revived = 0;
@@ -460,7 +477,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, tot
   const flash = ok && !late && wantsLamp(best.card);
   // Von selbst lernen: Name und Nummer sind sicher gelesen, also gehören auch die unklaren Aufnahmen davor zu dieser Karte.
   if (ok && !loose && best.nameSimilarity >= 0.9 && best.numberMatches) teach(items[0], true);
-  if (ok) { book(items[0]); if (!settings.finish && !late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
+  if (ok) { book(items[0]); if (!late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
   save(); render(); pictures.keep([items[0]]);
   setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   if (flash) setStatus(`${best.card.name}: liegen lassen, Glanz wird geprüft …`, "good", 6); else beep(ok ? (outcome.repeats ? "double" : "high") : "low");
@@ -592,11 +609,12 @@ function render() {
   $("quick").hidden = !waiting.length; $("review").textContent = `Schnell prüfen (${waiting.length})`; $("allRight").hidden = !known;
   $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("empty").hidden = items.length > 0; $("share").disabled = !items.length;
   const show = (item, tag) => { // unveränderte Zeilen behalten, sonst entstünde bei jedem Scan die ganze Liste samt Bildern neu
-    const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.card && label(item.card).name].join("|"), before = rows.get(item);
+    const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.damage, !!collection?.collection.get(item.entry), item.booked, item.card && label(item.card).name].join("|"), before = rows.get(item);
     if (before?.state === state) return before.node;
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language] && languages[item.language] + (item.guessed ? " (angenommen)" : "")].filter(Boolean).join(" · ") }));
     if (guard) text.append(element("div", { className: `guard ${guard.includes("Toploader") ? "strong" : ""}`, textContent: guard }));
+    if (item.damage && item.card === item.booked) text.append(collection.collection.get(item.entry) ? element("button", { type: "button", className: "harmed", textContent: `Mögliche Schäden: ${item.damage}`, onclick: () => collection.show1(item.entry) }) : element("div", { className: "why", textContent: `Mögliche Schäden: ${item.damage}` }));
     if (item.reason && !item.verdict) text.append(element("div", { className: "why", textContent: item.reason }));
     const actions = element("div", { className: "actions" });
     if (item.verdict) {
@@ -630,7 +648,7 @@ function teach(item, auto = false) {
 /** Trägt die richtige Karte von Hand ein. */
 function assign(item, id) {
   if (item.card && item.card !== id) item.wrong = item.card;
-  item.card = id; item.finish = null; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
+  item.card = id; item.finish = null; item.damage = null; item.verdict = item.wrong || item.reason ? "korrigiert" : "richtig";
   const { language, guessed } = matcher.tongue(null, matcher.byID.get(id)); [item.language, item.guessed] = item.tongues?.[id] ?? [language, guessed]; // was auf der Karte zu lesen war, sonst die Annahme
   teach(item); book(item); save(); render();
 }

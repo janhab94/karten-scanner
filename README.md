@@ -13,6 +13,7 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `lib/vision.js` | Kartenkanten finden, entzerren |
 | `lib/text.js`, `lib/matcher.js`, `lib/engine.js` | Text auswerten, Karte zuordnen, Massenscan |
 | `lib/condition.js`, `check-worker.js` | Zustand aus Fotos schätzen |
+| `lib/damage.js`, `data/damage.onnx`, `damage-check.js`, `damage-worker.js` | Mögliche Schäden am Kartenrand schon beim Scannen finden, siehe „Schäden beim Scannen“ |
 | `sw.js` | Offline-Speicher, mehrere Rechenkerne. Liest die Nummer aus `version.js`; bei neuen Modellen zusätzlich `BIG` erhöhen |
 | `version.js` | **Versionsnummer, bei jeder Änderung erhöhen.** Steht in den Einstellungen und im Protokoll |
 | `lib/looks.js`, `data/looks.bin` | Bildvergleich der ganzen Karte mit rund 29.000 Katalogbildern (je 96 Zahlen). `tools/build-looks.py` bereitet die Vorschaubilder von TCGdex auf, `tools/train-looks.py` lernt danach an 174.000 künstlichen Aufnahmen (dunkel, schief, unscharf, spiegelnd, ein Drittel abgeschnitten oder verdeckt), welche Zahlen Karten wirklich unterscheiden |
@@ -23,7 +24,7 @@ Erkennt Pokémon-Karten mit der Handykamera direkt im Browser. Kamerabilder und 
 | `lib/tongue.js`, `lib/tongue-data.js` | Sprache der Karte aus Name, Aufdrucken („KP“, „BASIS“), Sprachkürzel und typischen Buchstabenfolgen im Kartentext. Reicht das nicht, nimmt die App die Sprache der übrigen Sammlung an und zeigt „(angenommen)“. Ändert nie, welche Karte erkannt wird. An 1.878 Aufnahmen (Deutsch, Englisch, Japanisch), die nicht zum Einstellen dienten: 1.714 gelesen, 0 falsch, 164 angenommen, davon 26 falsch. Gelernt mit `tools/build-tongue.mjs` |
 | `lib/edgenet.js`, `data/edge.onnx`, `data/side.onnx` | Findet die genaue Kartenlage mit zwei kleinen neuronalen Netzen: erst grob an der ganzen Karte, dann jede Kante einzeln und vergrößert. Weil alle Karten 63 × 88 mm groß sind, prüft die App jedes Ergebnis an dieser Form. Nur dann gilt die Lage als sicher |
 | `lib/setsign.js`, `data/setsign.onnx`, `data/signs.json` | Liest das Set-Symbol, unterschieden werden 186 Sets. Läuft nur bei sicherer Kartenlage. Hilft vor allem bei Nachdrucken mit gleichem Bild und Text |
-| `tools/netze/` | Training der drei Netze: `lade.py` holt Kartenbilder, `lerne_*.py` trainiert, `onnx_*.py` speichert |
+| `tools/netze/` | Training der Netze: `lade.py` holt Kartenbilder, `lerne_*.py` trainiert, `onnx_*.py` speichert |
 | `lib/fusion.js` | Gemeinsames Urteil aus Bild, Name, Nummer, Gesamtzahl, Setkürzel, KP, Jahr, Sprache, Kartentext und Set-Symbol. Gewichte an 240 nachgestellten Karten im Kartenständer gelernt, geprüft an 2.000 weiteren (1.764 gezählt, 236 zur Prüfung, 0 falsch). Mit Kartentext, an 999 wieder anderen Karten: 930 gezählt, 69 zur Prüfung, 0 falsch. Mit Kartenlage und Set-Symbol, an 1.000 weiteren neuen Karten: 938 gezählt, 62 zur Prüfung, 0 falsch. Gezählt wird nur, wenn mehrere unabhängige Merkmale klar für dieselbe Karte sprechen |
 | `lib/pictures.js` | Kleine Bilder der Scans in der Datenbank des Browsers statt in localStorage. Dort ist nur für wenige Megabyte Platz, den braucht die Sammlung |
 | `tools/export-catalog.py` | Kartenkatalog neu erzeugen |
@@ -117,6 +118,17 @@ Ein weißer Kartenständer ist heller als die Karte, die Kamera nimmt sie dann z
 - Öffentliche Speicherorte und Schlüssel, die für alles gelten, lehnt die App ab. Der Schlüssel liegt im Speicher des Browsers und steht weder in der Sicherungsdatei noch im Protokoll.
 - Wurde nur auf GitHub etwas geändert, übernimmt die App diesen Stand. Wurde beides geändert, entscheidet der Nutzer; der andere Stand bleibt im Verlauf.
 - Der Verlauf ist nicht revisionssicher: Wer den Speicherort besitzt, kann ihn ändern oder löschen.
+
+## Schäden beim Scannen
+
+Nach dem Zählen legt ein eigener Hintergrundprozess das Kamerabild genau auf das Originalbild von TCGdex, gleicht Schatten und Farbstich aus und lässt ein kleines Netz (0,8 MB) nach Stellen suchen, die nicht zum Druck gehören. Er wartet, solange eine Karte gelesen wird.
+
+- Gemeldet werden **weiße Stellen und Schmutz am Rand und an den Ecken**, als Hinweis „Mögliche Schäden“ mit markiertem Bild. Den Zustand trägt nur der Nutzer ein, die App schlägt eine Stufe vor.
+- **Findet die App nichts, sagt sie nichts.** Das heißt nicht, dass die Karte fehlerfrei ist: Leichte Spuren übersieht sie oft, die Rückseite sieht sie nie.
+- **Nicht gemeldet** werden Knicke, Kratzer und alles im Inneren der Karte (Spiegelungen, Stempel und andere Schrift sehen dort ähnlich aus) sowie weiße Kanten auf silbernen und weißen Rändern. Dafür gibt es „Zustand prüfen“.
+- Ohne Internet oder ohne Originalbild gibt es keinen Hinweis.
+- Das Bild mit den Markierungen bleibt auf dem Gerät und wird gelöscht, wenn die Karte aus der Sammlung verschwindet.
+- Gemessen an echten Fotos: kein Hinweis auf 52 Fotos neuer Karten, die beim Einstellen nicht benutzt wurden. Von acht klar beschädigten alten Karten bekamen drei sicher einen passenden Hinweis. Nachgemalte Schäden fand die App je nach Art nur in 12 bis 36 % der Fälle: Die Grenzen sind bewusst streng, lieber fehlt ein Hinweis, als dass eine gute Karte schlecht dasteht.
 
 ## Zustand prüfen
 

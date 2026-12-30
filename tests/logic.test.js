@@ -988,3 +988,31 @@ test("Zeichenkette mit der Texterkennung vergleichen", async () => {
   assert.ok(seen("12/167") < -5); assert.ok(seen("112/16") < -5); // nur ein Teil der Nummer
   assert.equal(seen("X12/167"), -99);
 });
+test("Schäden beim Scannen: Fundstellen haben einen Ort, Einzelnes und Schwaches zählt nicht", async () => {
+  const { describe, places, spots, suggestion } = await import("../lib/damage.js"), map = new Float32Array(3 * 60 * 82), mark = (k, x0, y0, x1, y1, p) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) map[k * 4920 + y * 60 + x] = p; };
+  assert.deepEqual(places(map), { places: [], total: 0 });
+  mark(0, 55, 2, 58, 5, .95); mark(0, 20, 40, 40, 60, .3); mark(0, 30, 70, 31, 71, .95);
+  const seen = places(map); assert.deepEqual(seen.places.map(p => p.slice(0, 2)), [[0, "or"]]); assert.equal(spots(seen.places), "Ecke oben rechts"); assert.deepEqual(describe(seen.places), [["Weiße Stellen", "Ecke oben rechts"]]);
+  assert.deepEqual([suggestion(seen), suggestion({ total: 4 }), suggestion({ total: 40 })], ["GD", "EX", "LP"]); // nie „fehlerfrei“
+});
+
+test("Schäden beim Scannen: Schatten und Farbstich gleicht die App aus, eine weiße Stelle bleibt", async () => {
+  const { prepare, VIEW: [w, h] } = await import("../lib/damage.js"), original = new Uint8ClampedArray(4 * w * h).fill(120), photo = original.slice();
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = 4 * (y * w + x), s = .3 + .4 * x / w; for (let c = 0; c < 3; c++) photo[o + c] = (x > 300 && x < 312 && y > 300 && y < 312 ? 230 : 120) * s * (c === 2 ? .7 : 1); }
+  const { view } = prepare(photo, original), at = (x, y) => [...view.data.slice(4 * (y * w + x), 4 * (y * w + x) + 3)];
+  assert.ok(at(100, 300).every(v => Math.abs(v - 120) < 20), at(100, 300).join()); assert.ok(at(306, 306).every(v => v > 190), at(306, 306).join());
+});
+
+test("Mögliche Schäden gehören zu einem Exemplar und ändern den Zustand nie von selbst", async () => {
+  const { Collection } = await import("../lib/collection.js"), c = new Collection(), damage = { places: [[0, "ol", [0, 0, .1, .1]]], total: 5, at: 1, key: "k" };
+  const a = c.add({ card: "base1-4", language: "de", finish: "" }); c.add({ card: "base1-4", language: "de", finish: "" });
+  const e = c.harm(a.id, "base1-4", damage); assert.deepEqual([c.count, c.entries.length, e.count, e.condition], [2, 2, 1, ""]);
+  assert.equal(c.add({ card: "base1-4", language: "de", finish: "" }).damage, undefined);
+  const back = new Collection(Collection.parse(JSON.parse(JSON.stringify(c.export())))); assert.deepEqual(back.get(e.id).damage, damage);
+  assert.equal(Collection.parse({ ...c.export(), entries: [{ ...c.get(e.id), damage: { places: [[9, "x", []]], total: 1, at: 1 } }] })[0].damage, undefined);
+  c.unharm(e.id); assert.equal(c.entries.length, 1); assert.equal(c.count, 3);
+});
+test("Sicherung auf GitHub behält Hinweise auf Schäden und bleibt dabei gleich", () => {
+  const damage = { places: [[0, "ol", [0, 0, .1, .1]]], total: 5, at: 1, key: "k" }, e = { id: "a", card: "base1-4", language: "de", finish: "", variant: null, condition: "", count: 1, added: 1, damage }, text = write([e]), back = read(text);
+  assert.deepEqual(back[0].damage, damage); assert.equal(write(back), text);
+});

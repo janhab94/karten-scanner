@@ -1,8 +1,10 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
 import { Cards } from "./lib/cards.js";
+import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
 import { Collection, CONDITIONS, facts, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, together, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
+import { describe, suggestion } from "./lib/damage.js";
 import { describeShine, shineOf } from "./lib/foil.js";
 import { finishOf } from "./lib/shine.js";
 import { key } from "./lib/text.js";
@@ -84,6 +86,7 @@ export class CollectionView {
         if (this.visible) this.show(); return true;
       }
     });
+    if (this.readable) tidy(new Set(this.collection.entries.map(e => e.damage?.key).filter(Boolean)));
     $("cloudButton").onclick = $("cloudChip").onclick = () => this.showCloud();
     this.picking = null; const pick = on => { this.picking = on ? new Set() : null; this.render(); };
     $("choose").onclick = () => pick(!this.picking); $("chosenDone").onclick = () => pick(false);
@@ -184,6 +187,17 @@ export class CollectionView {
       return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? null };
     } };
   }
+
+  /** Lädt das Originalbild, möglichst in der Sprache der Karte. text: Schrift ist dieselbe */
+  async original(info, language, size = [600, 825]) {
+    const own = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`);
+    for (const url of new Set([own, info.image])) { const r = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) }).catch(() => null); if (r?.ok) return { picture: await pixels(await r.blob(), 0, size), text: url === own && !!language }; }
+    throw new Error("Originalbild fehlt");
+  }
+  /** Für die Schadenssuche nach dem Zählen. Null, wenn es zu der Karte kein Bild gibt. */
+  async originalOf(card, language) { const info = this.cards.info(card) ?? await this.cards.load(card); return info?.image ? this.original(info, language) : null; }
+  /** Mögliche Schäden beim Exemplar vermerken. @returns Kennung des Eintrags */
+  harm(id, card, damage) { const e = (this.trial ?? this.collection).harm(id, card, damage); if (!e) return null; if (!this.trial) this.save(); if (this.visible) this.render(); if (this.open === e.id) this.renderDetail(); return e.id; }
 
   // MARK: Übersicht
 
@@ -306,10 +320,7 @@ export class CollectionView {
     const variant = variants(info).find(v => v.id === entry.variant), shiny = variant ? variant.type !== "normal" : entry.finish !== "normal" && entry.finish !== "flach";
     let original = null;
     const reference = async () => { // möglichst in der Sprache der Karte, sonst ohne Vergleich der Schrift
-      if (original) return original;
-      const own = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${entry.language ?? "de"}`);
-      for (const url of new Set([own, info.image])) { const r = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) }); if (r.ok) return original = { picture: await pixels(await r.blob(), 0, [600, 825]), text: url === own && !!entry.language }; }
-      throw new Error("Originalbild fehlt");
+      return original ??= await this.original(info, entry.language);
     };
     const side = (name, front) => {
       const state = element("p", { className: "sub", role: "status" }), picture = element("div"), file = element("input", { type: "file", accept: "image/*", hidden: true }); file.setAttribute("capture", "environment");
@@ -408,6 +419,23 @@ export class CollectionView {
     $("wipe").showModal();
   }
 
+  /** Mögliche Schäden aus dem Scan mit markiertem Bild. Der Nutzer entscheidet. */
+  harmBox(entry) {
+    const { damage } = entry, grade = suggestion(damage), name = CONDITIONS.find(c => c[0] === grade)[1], figure = element("figure", { className: "harm", hidden: true });
+    if (damage.key) pictureOf(damage.key).then(blob => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob), img = element("img", { src: url, alt: "Deine Karte mit markierten Stellen", onload: () => URL.revokeObjectURL(url) });
+      const marks = damage.places.map(([, , [a, b, c, d]]) => { const m = element("i"); Object.assign(m.style, { left: `${a * 100}%`, top: `${b * 100}%`, width: `${(c - a) * 100}%`, height: `${(d - b) * 100}%` }); return m; });
+      figure.append(img, ...marks); figure.hidden = false;
+    });
+    const rows = describe(damage.places).map(([k, v]) => element("div", { className: "fact" }, element("dt", { textContent: k }), element("dd", { textContent: v })));
+    const done = values => { this.collection.change(entry.id, { ...values, damage: { ...damage, seen: true } }); this.save(); this.renderDetail(); };
+    const actions = damage.seen ? [] : [element("button", { type: "button", textContent: `Zustand „${name}“ eintragen`, onclick: () => done({ condition: grade }) })];
+    return [element("h3", { textContent: damage.seen ? "Schäden" : "Mögliche Schäden" }), element("div", { className: "box" }, figure, ...rows, ...actions,
+      element("button", { type: "button", textContent: "Stimmt nicht, Hinweis entfernen", onclick: () => { const e = this.collection.unharm(entry.id); if (e) this.open = e.id; this.save(); this.renderDetail(); } })),
+      element("p", { className: "hint", textContent: `${damage.seen ? "" : "Das hat die Kamera beim Scannen gesehen. Schau dir die Stellen an der Karte an. "}Feine Kratzer, Knicke und die Rückseite sieht sie nicht.` })];
+  }
+
   renderDetail() {
     const entry = this.collection.get(this.open);
     if (!entry) { $("detail").close(); return; }
@@ -417,7 +445,7 @@ export class CollectionView {
     const number = element("div", { className: "stepper" }, element("button", { type: "button", textContent: "−", ariaLabel: "Eine Karte weniger", onclick: () => {
       if (entry.count === 1 && !confirm(`${card.name} aus der Sammlung entfernen?`)) return;
       this.collection.setCount(entry.id, entry.count - 1); this.save(); this.renderDetail();
-    } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.more(entry.id); this.save(); this.renderDetail(); if (entry.check) alert("Die weitere Karte steht als eigener Eintrag in der Sammlung, weil der geprüfte Zustand nur für diese hier gilt."); } }));
+    } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.more(entry.id); this.save(); this.renderDetail(); if (entry.check || entry.damage) alert("Die weitere Karte steht als eigener Eintrag in der Sammlung, weil der geprüfte Zustand nur für diese hier gilt."); } }));
     const parts = [element("div", { className: "large" }, this.shiny(entry, info, options.find(v => v.id === entry.variant), true))];
     const title = element("div", { className: "title" }, element("h2", { textContent: card.name }),
       element("p", { className: "sub", textContent: [card.set.name, card.set.id !== "energie" && `${card.local}${card.set.official ? `/${card.set.official}` : ""}`].filter(Boolean).join(" · ") })); parts.push(title);
@@ -428,6 +456,8 @@ export class CollectionView {
     const copies = this.collection.entries.filter(e => e.card === entry.card), total = copies.reduce((n, e) => n + e.count, 0);
     if (copies.length > 1) parts.push(element("h3", { textContent: `Du hast diese Karte ${total}-mal` }), element("div", { className: "copies" }, ...copies.map(e => element("button", { type: "button", ariaPressed: e === entry, onclick: () => { this.open = e.id; this.renderDetail(); },
       textContent: `${e.count}× ${[this.spokenName(e), this.variantName(this.row(e)), e.condition].filter(Boolean).join(" · ")}` }))));
+
+    if (entry.damage) parts.push(...this.harmBox(entry));
 
     // Preis, Verlauf und Schutz in einem Kasten
     const past = Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1), value = [], below = [];
