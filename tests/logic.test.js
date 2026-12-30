@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { parse, number, key } from "../lib/text.js";
 import { Matcher } from "../lib/matcher.js";
 import { Learned } from "../lib/learned.js";
-import { Looks } from "../lib/looks.js";
+import { Looks, energyType } from "../lib/looks.js";
 import { createHash } from "node:crypto";
 import { Cloud, checksum, read, write } from "../lib/cloud.js";
 import { creases } from "../lib/creases.js";
@@ -804,4 +804,56 @@ test("Set-Symbol: ein unsicheres Netz gibt nie den Ausschlag", async () => {
   assert.equal(f([-1.5, -6]), 0); assert.ok(f([-0.05, -6]) > 2);
   // Das Netz nennt ein Set, das keine der ähnlichen Karten hat: Dann hat es sich geirrt oder kennt das richtige nicht, und es zählt nicht.
   m.signs = new Map([["xy1", 0], ["base1", 1]]); assert.equal(f([-8, -0.01]), 0);
+});
+
+test("Energieart steht im Katalog in mehreren Schreibweisen", () => {
+  const type = id => energyType(Object.values(matcher.byID.get(id).names));
+  assert.deepEqual(["sve-006", "sv01-258", "mee-014", "SVB-FIG", "CSMPiC-021"].map(type), [5, 5, 5, 5, 5]);
+  assert.deepEqual(["swsh4-164", "me03-087", "sv04-182", "ex13-97"].map(type), [-1, -1, -1, -1]); // Spezial-Energien, auch mit Art im Namen
+  assert.ok(matcher.isBasic(matcher.byID.get("sv01-258")) && !matcher.isBasic(matcher.byID.get("sm6-117")));
+});
+const energyStage = () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog), list = JSON.parse(readFileSync(new URL("../data/signs.json", import.meta.url)));
+  m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards); m.signs = new Map(list.map((id, i) => [id, i]));
+  return ({ pictures, type = null, sign = null, sure = -0.05, texts, times = 2 }) => {
+    const looks = new Float32Array(m.looks.count).fill(.2), types = Float32Array.from({ length: 27 }, (_, k) => type == null ? (k < 18 ? .5 : .11) : k < 18 ? (k % 9 === type ? .9 : .5) : k - 18 === type ? .9 : .01), a = new Accumulator();
+    for (const [id, v] of Object.entries(pictures)) looks[m.looks.row.get(id)] = v;
+    const signs = sign && Float32Array.from(list, id => id === sign ? sure : -6);
+    for (let i = 0; i < times; i++) a.add({ ...parse(texts), looks, types, signs });
+    const r = m.recognize(a.merged); return r.kind === "confident" && r.settled ? r.matches[0].card.id : "prüfen";
+  };
+};
+test("Spezial-Energie: Name und Bild zählen wie bei jeder anderen Karte", () => {
+  const see = energyStage(), name = L("Medizin-Energie", .08);
+  assert.equal(see({ pictures: { "sv04-182": .81, "SV3a-062": .79 }, texts: [name, L("182/162", .95)] }), "sv04-182"); // eine Ziffer der Gesamtzahl verlesen
+  assert.equal(see({ pictures: { "sv04-182": .3 }, texts: [name] }), "prüfen"); // Name ohne passendes Bild
+  const plasma = { "bw8-127": .82, "bw9-106": .84, "bw10-91": .84 }; // dreimal dieselbe Karte in drei Sets
+  assert.equal(see({ pictures: plasma, texts: [L("Plasma-Energie", .08)], times: 3 }), "prüfen");
+  assert.equal(see({ pictures: { "hgss4-90": .75 }, texts: [L("ENERGIE", .05)], times: 3 }), "hgss4-90"); // nur das Wort lesbar, Bild unverwechselbar
+});
+test("Basis-Energie: Das Set entscheidet nur die Nummer oder das klare Set-Symbol", () => {
+  const see = energyStage(), texts = [L("ENERGY", .05)], twins = { "col1-88": .94, "hgss1-115": .93, "xy1-132": .92 };
+  assert.equal(see({ pictures: twins, type: 0, texts }), "prüfen"); // Art sicher, Set nicht
+  assert.equal(see({ pictures: twins, type: 0, texts, sign: "hgss1" }), "hgss1-115");
+  assert.equal(see({ pictures: twins, type: 0, texts, sign: "hgss1", times: 1 }), "prüfen"); // eine Aufnahme genügt nicht
+  assert.equal(see({ pictures: twins, type: 0, texts, sign: "hgss1", sure: -.7 }), "prüfen"); // Set-Symbol unsicher
+  assert.equal(see({ pictures: twins, type: 0, texts, sign: "dp2" }), "prüfen"); // Set ohne diese Energie
+  assert.equal(see({ pictures: twins, type: 5, texts, sign: "hgss1" }), "prüfen"); // Symbol zeigt eine andere Art als das Bild
+  assert.notEqual(see({ pictures: twins, type: 0, texts: [...texts, L("88/95", .95)], sign: "hgss1" }), "hgss1-115"); // Nummer widerspricht dem Set-Symbol
+  const water = { "bw1-107": .7, "tk-xy-su-1": .67 }, foot = t => [...texts, L(t, .95)];
+  assert.equal(see({ pictures: water, type: 2, texts: foot("107/114"), times: 1 }), "bw1-107");
+  assert.equal(see({ pictures: { "sve-001": .75, "sve-009": .75 }, type: 0, texts: foot("SVE EN 001"), times: 1 }), "prüfen"); // 001 und 009 zeigen dasselbe, eine Ziffer trennt sie
+});
+test("Basis-Energie: Setkürzel mit verlesener Sprache und unmögliche Nummern", () => { // echte Fotos p29 und f41
+  const foot = (...lines) => { const e = parse([L("Basis--Energie", .1), ...lines]); return [e.codes, e.numbers.map(n => n.number), e.rough, e.energy]; };
+  assert.deepEqual(foot(L("SVEN 001", .9)), [["SVE"], ["1"], [], true]); // nicht „SV EN 001“
+  assert.deepEqual(foot(L("SVEN 01", .91)), [["SVE"], [], [], true]); // eine Ziffer fehlt: 001, 010 und 017 wären möglich
+  assert.deepEqual(foot({ text: "SVEu", x: .11, y: .93 }, { text: "001", x: .17, y: .94 }), [["SVE"], ["1"], [], true]);
+  assert.deepEqual(foot(L("SVE DE 005", .95)), [["SVE"], ["5"], [], true]); assert.deepEqual(foot(L("SVE 093", .95)), [["SVE"], [], ["093"], true]);
+  const m = new Matcher(catalog); m.looks = { row: new Map(), of: () => null, top: () => [{ card: m.cards[0], score: 0 }] };
+  const see = (type, ...feet) => { const a = new Accumulator(); for (const f of feet) a.add({ ...parse([L("Basis--Energie", .1), L(f, .95)]), looks: new Float32Array(1), types: Float32Array.from({ length: 27 }, (_, k) => k < 18 ? (k % 9 === type ? .85 : .5) : k - 18 === type ? .9 : .01) }); const r = m.recognize(a.merged); return r.kind === "confident" && r.settled ? r.matches[0].card.id : "prüfen"; };
+  assert.equal(see(2, "SVE 093", "SVE 043"), "sve-003");
+  assert.equal(see(2, "SVE 093"), "prüfen"); // eine Lesung genügt nicht
+  assert.equal(see(5, "SVE 093", "SVE 043"), "prüfen"); // zu dieser Art passt keine Nummer
+  assert.equal(see(2, "SVE 093", "SVE 091"), "prüfen"); // die Lesungen führen zu verschiedenen Karten (003 und 011)
 });
