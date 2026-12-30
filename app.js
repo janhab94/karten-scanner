@@ -7,6 +7,7 @@ import { Learned, pack } from "./lib/learned.js";
 import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
+import { HomeView } from "./home-view.js";
 import { DamageCheck } from "./damage-check.js";
 import { spots } from "./lib/damage.js";
 import { summary, TestLog } from "./lib/testlog.js";
@@ -64,7 +65,7 @@ async function loadImages() { const list = items; await pictures.fill(list); awa
 
 // MARK: Start
 
-let collection, tab = "scan", lastFound = null, foundAt = 0, calmSince = 0, matcher, engine, worker, threads = 1, isReady = false, nextID = 0;
+let collection, home, tab = "home", lastFound = null, foundAt = 0, calmSince = 0, matcher, engine, worker, threads = 1, isReady = false, nextID = 0;
 const waiting = new Map();
 
 function startWorker(count) {
@@ -148,7 +149,7 @@ async function revive(reason) {
 }
 
 async function prepare() {
-  render();
+  HomeView.early(); render();
   if ("serviceWorker" in navigator) {
     try {
       // Neue Fassung sofort zeigen, solange noch nicht gescannt wird.
@@ -176,13 +177,16 @@ async function prepare() {
     collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced, emptied, room });
     if (settings.test) collection.trial = trial;
     matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); };
+ home = new HomeView({ collection, open: () => items.filter(i => !i.card && i.verdict !== "unbekannt").length, review: () => $("review").onclick(), goTo });
+    collection.changed = () => { if (tab === "home") home.render(); }; $("reviewDialog").addEventListener("close", collection.changed); collection.ready?.then?.(collection.changed);
+    home.render();
     note("Start", () => `Version ${APP_VERSION.number}, ${settings.test ? "Testmodus" : "echte Scans"}, Kartenständer ${settings.stand ? "an" : "aus"}`);
     render();
     isReady = true;
     navigator.storage?.persist?.();
     loadImages().then(() => pictures.clean([...items, ...stored("ergebnisse", []), ...stored("testergebnisse", [])].map(i => i.id)));
     $("start").disabled = false; $("progress").hidden = true;
-    $("loadinfo").textContent = "Bereit. Safari fragt gleich, ob die Kamera benutzt werden darf.";
+    $("loadinfo").textContent = "Safari fragt gleich nach der Kamera. Tippe auf „Erlauben“.";
     setStatus("Bereit");
   } catch (error) {
     $("loadinfo").textContent = `Laden fehlgeschlagen: ${error.message}. Prüfe die Verbindung und lade die Seite neu.`;
@@ -422,14 +426,14 @@ function loop() {
     else if (change > MOVING && !wasMoving) note("Bewegung", state()); else if (performance.now() - loggedAt > 5000) note("Stand", `${names[engine.phase]}, ${state()}`);
     wasMoving = change > MOVING; if (testLog.lines.length !== loggedLines) { loggedAt = performance.now(); loggedLines = testLog.lines.length; }
   }
-  if (before === "reading" && engine.phase === "searching") { setStatus("Zu früh entfernt – nicht gezählt. Bitte noch einmal", "warn", 3); beep("low"); }
+  if (before === "reading" && engine.phase === "searching") { setStatus("Das war zu schnell. Leg sie noch mal hin", "warn", 3); beep("low"); }
   if (engine.phase !== "waiting") { outcomeStyle = ""; exact = null; }
   if (engine.phase !== "reading") started = 0;
   if (engine.phase !== "empty") draw(card && (exact ?? found?.quad), outcomeStyle); else draw(null);
   if (shouldRead) isManual || !isReady ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
   lastCard = card;
   if (performance.now() > statusUntil && !isManual) {
-    const text = { searching: "Karte in den Rahmen legen", settling: "Ruhig halten …", reading: "Lese …", waiting: engine.blind >= 2 ? "Ausschnitt passt nicht: neu ausrichten, sonst zählen gleiche Karten nur einmal" : "Nächste Karte auflegen", empty: "Karte in den Rahmen legen" }[engine.phase];
+    const text = { searching: "Karte in den Rahmen legen", settling: "Kurz stillhalten", reading: "Wird erkannt …", waiting: engine.blind >= 2 ? "Ausschnitt passt nicht: neu ausrichten, sonst zählen gleiche Karten nur einmal" : "Passt. Nächste Karte", empty: "Karte in den Rahmen legen" }[engine.phase];
     if ($("status").textContent !== text) setStatus(text);
   }
 }
@@ -483,7 +487,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, light: levels }, tot
   note("Ergebnis", () => `${{ accepted: "gezählt", same: "dieselbe Karte, nicht noch einmal gezählt", review: "zur Prüfung" }[outcome.type]}: ${outcome.matches[0] ? `${outcome.matches[0].card.id} ${outcome.matches[0].card.name}` : "–"}${outcome.reason ? ` [${outcome.reason}]` : ""}, ${outcome.attempts} Aufnahmen, ${Math.round(total)} ms`);
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
   if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
-    outcomeStyle = "warn"; setStatus("Kein Text lesbar. Näher ran, mehr Licht oder Zoom ändern", "warn", 4); beep("low"); return;
+    outcomeStyle = "warn"; setStatus("Schwer zu lesen. Etwas mehr Licht hilft", "warn", 4); beep("low"); return;
   }
   if (outcome.type !== "accepted" && lines.length >= 4 && !outcome.evidence.numbers.length && !outcome.matches.length) outcome.reason = cutOff;
   const best = outcome.matches[0], ok = outcome.type === "accepted";
@@ -587,7 +591,7 @@ function thumbnail(buffer) {
 /** Liest sofort, auch wenn die Seite von selbst keine Karte bemerkt. Bis zu vier Aufnahmen. */
 $("read").onclick = async () => {
   if (!view || isManual || !isReady) return;
-  isManual = true; setStatus("Lese …", "", 10);
+  isManual = true; setStatus("Wird erkannt …", "", 10);
   const start = performance.now(), all = new Accumulator();
   try {
     for (let attempt = 0; ; attempt++) {
@@ -595,7 +599,7 @@ $("read").onclick = async () => {
       all.add(evidenceOf(result));
       const evidence = all.merged, r = matcher.recognize(evidence);
       if (r.kind === "confident" && (r.settled || r.matches[0].nameSimilarity >= 0.9 || all.support(r.matches[0].card.number) > 1) || attempt >= 3) {
-        if (!engine.adopt(r.matches[0]?.card.id ?? "?", lastCard?.hash ?? [0, 0], lastCard?.cells) && r.kind === "confident") { setStatus(`${r.matches[0].card.name} ist schon gezählt`, "good", 2.5); break; }
+        if (!engine.adopt(r.matches[0]?.card.id ?? "?", lastCard?.hash ?? [0, 0], lastCard?.cells) && r.kind === "confident") { setStatus(`${r.matches[0].card.name} hast du gerade gescannt`, "good", 2.5); break; }
         conclude({ type: r.kind === "confident" ? "accepted" : "review", matches: r.matches, reason: r.reason, evidence, attempts: attempt + 1 }, result, performance.now() - start);
         break;
       }
@@ -660,7 +664,7 @@ $("older").onclick = () => { shownItems += 100; render(); };
 function relearn() {
   const list = matcher.learned.pictures(); matcher.looks.learn(list); ask({ type: "learn", list }).catch(() => {});
   const { pictures, pairs } = matcher.learned.counts;
-  $("learned").textContent = pictures || pairs ? `Gelernt: ${pairs} ${pairs === 1 ? "Verwechslung" : "Verwechslungen"}, ${pictures} ${pictures === 1 ? "eigenes Vergleichsbild" : "eigene Vergleichsbilder"}.` : "Noch nichts gelernt."; $("forget").hidden = !pictures && !pairs;
+  $("learned").textContent = pictures || pairs ? `Gemerkt: ${pairs} ${pairs === 1 ? "Verwechslung" : "Verwechslungen"}, ${pictures} ${pictures === 1 ? "eigenes Vergleichsbild" : "eigene Vergleichsbilder"}.` : "Noch keine gemerkt"; $("forget").hidden = !pictures && !pairs;
 }
 /** Einzeln bestätigte Karten und, von selbst (auto), sicher gelesene Karten ohne Katalogbild. Nichts aus dem Testmodus. */
 function teach(item, auto = false) {
@@ -939,7 +943,7 @@ function watchLight(small, guide, card, moving) {
   const change = light.update(performance.now() / 1000, value, Boolean(card) && ["settling", "reading", "waiting"].includes(engine.phase) || settings.stand && value.top < 70, moving);
   if (!change) return;
   setLight(light.on).then(ok => { if (!ok) { settings.light = "aus"; showLight(); } });
-  if (change === "an") setStatus("Zu dunkel, Licht geht an", "", 1.5); else if (change === "spiegelt") setStatus("Das Licht spiegelt und geht aus. Mehr Licht im Raum hilft", "warn", 4);
+  if (change === "an") setStatus("Etwas dunkel hier. Licht ist an", "", 1.5); else if (change === "spiegelt") setStatus("Karte spiegelt. Licht ist aus", "warn", 4);
 }
 
 /** Zweites Foto mit Lampe: nur im Kartenständer, wo Karte und Handy still liegen. Leuchtet die Lampe schon, ist das zweite Foto das ohne Licht. */
@@ -969,7 +973,7 @@ async function lampShot(double) {
     return { image, on, off, was };
   } finally {
     if (lit !== was) await setLight(was);
-    flashing = false; quietUntil = performance.now(); beep(double ? "double" : "high"); if (engine.phase === "waiting") setStatus("Nächste Karte auflegen");
+    flashing = false; quietUntil = performance.now(); beep(double ? "double" : "high"); if (engine.phase === "waiting") setStatus("Passt. Nächste Karte");
   }
 }
 /** Vorerst wird nur gemessen und mitgeschrieben. Grenzwerte gibt es erst, wenn echte Karten sie belegen. */
@@ -994,19 +998,20 @@ async function watchExposure(levels) {
 
 // MARK: Bereiche
 
-const views = { scan: "scanView", collection: "collectionView", settings: "settingsView" };
+const views = { home: "homeView", scan: "scanView", collection: "collectionView", settings: "settingsView" };
 function goTo(name) {
   if (tab === name) return;
-  if (!collection) { setStatus("Einen Moment, die Karten werden noch geladen", "", 3); return; }
+  if (!collection && name === "collection") return; // Karten laden noch
   const before = tab; tab = name;
   for (const o of document.querySelectorAll("#tabs button")) if (o.dataset.tab === name) o.setAttribute("aria-current", "page"); else o.removeAttribute("aria-current");
   for (const [key, id] of Object.entries(views)) $(id).hidden = key !== name;
-  scrollTo(0, 0);
+  scrollTo(0, 0); if (name !== "home") $("mini").hidden = true;
   if (before === "collection") collection.hide();
-  if (name === "scan") { if (unseen) { unseen = false; render(); } if (stream) restartCamera(); } else stream?.getTracks().forEach(t => t.stop()); // Kamera aus, spart Akku
-  if (name === "collection") { offerOld(); collection.show(); } else if (name === "settings") showSettings();
+  if (name === "scan") { if (unseen) { unseen = false; render(); } if (stream) restartCamera(); else if (!$("start").disabled && (items.length || collection.collection.count)) $("start").onclick(); } else stream?.getTracks().forEach(t => t.stop()); // Kamera aus, spart Akku
+  if (name === "home") home?.render(); else if (name === "collection") { offerOld(); collection.show(); } else if (name === "settings") showSettings();
 }
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => goTo(b.dataset.tab);
+$("scanNow").onclick = $("miniScan").onclick = () => goTo("scan"); $("miniWorth").onclick = () => goTo("collection");
 $("manage").onclick = () => { goTo("settings"); $("data").scrollIntoView(); };
 /** Scans aus früheren Fassungen, die es noch ohne Sammlung gab. */
 function offerOld() {

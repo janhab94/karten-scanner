@@ -77,7 +77,9 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 
 ## Bedienung
 
-Drei Bereiche unten: Scannen, Sammlung, Einstellungen. Oben im Bild stehen Zähler, Prüfliste und der Umschalter Sammlung/Test. Der Bildrand wird grün, wenn eine Karte erkannt ist, und orange bei einem Hinweis. Direkt unter dem Kamerabild steht die letzte Karte mit ✓ und ✗, darunter „Schnell prüfen“ und Licht, Ausrichten, Jetzt lesen. „Schnell prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
+Vier Bereiche: Start, Scannen, Sammlung, Einstellungen. Die Leiste liegt am unteren Rand und berücksichtigt den Home-Balken; quer sitzt sie links. Die Startseite (`home-view.js`) zeigt die fünf neuesten Karten als Fächer, den Gesamtwert mit der Veränderung zum letzten Tag davor, offene Prüfungen, Karten im Plus (Durchschnitt der letzten 7 Tage gegen 30 Tage, Regel `MOVE`) und die neuesten Karten. Testmodus, Lampenfoto, Anlernen und Fehlerberichte stehen in den Einstellungen unter „Erweitert“.
+
+Beim Scannen: Oben im Bild stehen Zähler, Prüfliste und der Umschalter Sammlung/Test. Der Bildrand wird grün, wenn eine Karte erkannt ist, und orange bei einem Hinweis. Direkt unter dem Kamerabild steht die letzte Karte mit ✓ und ✗, darunter „Schnell prüfen“ und Licht, Ausrichten, Jetzt lesen. „Schnell prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
 
 In der Sammlung lassen sich über „Auswählen“ mehrere Karten löschen. „Sammlung leeren“ steht in den Einstellungen und leert auch die Scan-Liste. Beides lässt sich kurz danach zurücknehmen, ein gesicherter Stand bleibt im Verlauf auf GitHub.
 

@@ -103,6 +103,7 @@ export class CollectionView {
   save() {
     if (!this.readable) return this.message("Die gespeicherte Sammlung ist nicht lesbar und wird nicht überschrieben. Bitte melden.", "warn", 8);
     const kept = this.kept = this.store(); this.cloud.touch(); this.renderCloud(); // auch bei vollem Gerät: Auf GitHub ist noch Platz
+    this.changed?.();
     if (kept) return true;
     this.message(this.cloud.connected ? "Speicher des Geräts voll. Neue Karten stehen nur auf GitHub, sobald oben „✓ Gesichert“ steht" : "Sammlung nicht gespeichert: Speicher voll. Sichere sie jetzt als Datei", "warn", 8);
   }
@@ -218,7 +219,7 @@ export class CollectionView {
         this.progress = `Preise werden geladen: ${n} von ${total}`;
         if (performance.now() - last > 700 && this.visible) { last = performance.now(); this.render(); }
       });
-    } finally { if (open) this.save(); this.updating = false; this.progress = null; if (this.visible) this.render(); if (this.open) this.renderDetail(); }
+    } finally { if (open) this.save(); this.updating = false; this.progress = null; if (this.visible) this.render(); else this.changed?.(); if (this.open) this.renderDetail(); }
   }
   hide() { this.visible = false; if (this.picking) { this.picking = null; this.render(); } if ($("detail").open) $("detail").close(); }
 
@@ -245,7 +246,13 @@ export class CollectionView {
   spokenName(e) { return this.languages[e.language] ? this.languages[e.language] + (e.guess ? " (angenommen)" : "") : "Sprache offen"; }
   variantName(r) { return r.entry.variant ? r.options.find(v => v.id === r.entry.variant)?.name ?? "Unbekannt" : r.entry.finish === "stempel" ? "1. Auflage" : r.open ? "Ausführung offen" : null; }
 
+  /** Kartenzahl, Gesamtwert und Tageswerte für die Startseite. */
+  overview(all) {
+    const count = this.collection.count, without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0);
+    return { count, text: without === count ? "–" : `${all.some(r => r.price.value != null && !r.price.exact) ? "ab " : ""}${euro(total)}`, days: worthByDay(this.collection.entries, id => this.cards.info(id), id => this.cards.known.get(id)?.history) };
+  }
   render() {
+    this.changed?.();
     const all = this.collection.entries.map(e => this.row(e)), needle = key($("find").value), set = $("bySet").value;
     const total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0), without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), vague = all.some(r => r.price.value != null && !r.price.exact);
     const dates = all.map(r => r.info?.pricing?.cardmarket?.updated?.slice(0, 10) ?? r.options.find(v => v.market)?.market.updated?.slice(0, 10)).filter(Boolean).sort();

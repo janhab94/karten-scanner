@@ -18,6 +18,7 @@ Lag der Fehler nur im Prüfprogramm und bleibt die App unverändert, genügt es,
 | Scanner | `scanner` | im Film des Kartenständers alle Karten stimmen und zwei gleiche hintereinander zweimal zählen |
 | | `glanz`, `testmodus`, `lernen` | Reverse und Normal stimmen, der Testmodus nichts in die Sammlung schreibt, Korrekturen gelernt und vergessen werden |
 | | `ausschnitt` | bei absichtlich schlecht eingestelltem Ausschnitt die App von selbst nachstellt und danach auch zwei gleiche Karten hintereinander zählt |
+| Startseite | `startseite` | Fächer, Wert, offene Karten und Knöpfe funktionieren, hell und dunkel, auf kleinem und großem Handy, Tablet und quer; nichts ragt über den Rand |
 | Sammlung | `sammlung`, `doppelte`, `preise` | Löschen, Rückgängig, Stückzahlen, Summen, Bildschirmbreite und der tägliche Preisabruf stimmen |
 | Sicherung | `sicherung1` bis `3` | Sichern, Zurückholen, zwei Geräte, Abbruch, beschädigte Dateien und voller Speicher ohne Kartenverlust gehen |
 

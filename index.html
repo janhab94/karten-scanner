@@ -25,23 +25,34 @@ showLook(); matchMedia("(prefers-color-scheme: light)").addEventListener("change
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<div id="scanView">
+<section id="homeView" aria-label="Start">
+  <div id="mini" hidden><button id="miniWorth" type="button"><small id="miniCount"></small><b id="miniTotal"></b></button><button id="miniScan" type="button" class="main"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg>Scannen</button></div>
+  <header><h1><img src="icon-192.png" alt="">Foliant</h1></header>
+  <div id="homeEmpty" hidden><div class="blank" aria-hidden="true"><i></i><i></i><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg></i></div><h2>Willkommen bei Foliant</h2><p>Deine Pokémon-Karten, ihr Wert und alles an einem Ort.</p></div>
+  <div id="homeFull" hidden><div id="fan"></div><button id="homeWorth" type="button"><small id="homeCount"></small><strong id="homeTotal"></strong><span id="homeChange" hidden></span></button></div>
+  <button id="scanNow" type="button" class="main"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg><span>Karten scannen</span></button>
+  <p id="homeSize" hidden>Einmaliger Download: 52 MB, am besten im WLAN.</p>
+  <button id="homeReview" type="button" hidden><i id="homeOpen"></i><span><b id="homeOpenText"></b><small id="homeOpenHint"></small></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
+  <div id="homeUp" hidden><header><div><h2>Im Plus</h2><small>Diese Woche gegenüber dem Monatsschnitt</small></div><button id="homeUpAll" type="button">Alle</button></header><ul id="gains"></ul></div>
+  <div id="homeNew" hidden><header><h2>Neu in der Sammlung</h2><button id="homeNewAll" type="button">Alle</button></header><ul id="fresh"></ul></div>
+</section>
+<div id="scanView" hidden>
 <section id="stage" aria-label="Kamera">
   <video id="video" playsinline muted autoplay></video>
   <canvas id="preview" aria-hidden="true"></canvas>
   <svg id="overlay" aria-hidden="true"><polygon id="outline"/><rect id="guide" rx="14"/></svg>
   <div id="top"><div><span id="count"><b>0</b> <span>Karten</span></span><button id="open" type="button" hidden></button></div>
     <div id="mode" role="group" aria-label="Wohin kommen die Scans?"><button type="button" data-mode="" aria-pressed="true">Sammlung</button><button type="button" data-mode="test" aria-pressed="false">Test</button></div></div>
-  <button id="update" type="button" hidden>Neue Version da – hier tippen</button>
+  <button id="update" type="button" hidden>Neue Version laden</button>
   <button id="training" type="button" hidden></button>
   <div id="status" role="status">Wird vorbereitet …</div>
   <div id="intro">
-    <h1><img src="icon-192.png" alt="">Foliant</h1>
-    <p>Leg eine Pokémon-Karte in den Rahmen. Sie wird von selbst erkannt.</p>
-    <ul><li>Einfarbiger Untergrund, der sich vom Kartenrand abhebt</li><li>Gutes Licht, keine Spiegelung</li><li>Hüllen sind in Ordnung, solange nichts spiegelt</li></ul>
+    <h1>Karten scannen</h1>
+    <p>So klappt es am besten:</p>
+    <ul><li>Einfarbiger Untergrund</li><li>Gutes Licht, das nicht spiegelt</li><li>Karte ganz in den Rahmen, Hülle ist okay</li></ul>
     <button id="start" class="main" disabled>Kamera starten</button>
     <progress id="progress" max="1" value="0"></progress>
-    <small id="loadinfo">Beim ersten Mal werden rund 52 MB geladen, am besten im WLAN. Alles bleibt auf deinem Gerät.</small>
+    <small id="loadinfo">Einmaliger Download: 52 MB, am besten im WLAN.</small>
   </div>
 </section>
 <div id="aim" hidden>
@@ -55,14 +66,14 @@ showLook(); matchMedia("(prefers-color-scheme: light)").addEventListener("change
   <div id="last" hidden></div>
   <div id="quick" hidden><button id="review" type="button" class="main"></button><button id="allRight" type="button">Alle richtig</button></div>
   <section id="testBar" hidden aria-label="Testmodus">
-    <strong>Test: Nichts kommt in deine Sammlung</strong>
-    <label>Wie viele Karten legst du ein?<input id="placed" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 20"></label>
+    <strong>Testmodus: Scannen ohne Speichern</strong>
+    <label>Anzahl Karten<input id="placed" type="number" inputmode="numeric" min="0" step="1" placeholder="z. B. 20"></label>
     <button id="testNew" type="button">Neuen Test beginnen</button>
   </section>
   <nav id="tools" hidden>
     <button id="torch" type="button" hidden aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2 5 14h6l-1 8 8-12h-6z"/></svg><span id="torchText">Licht: Auto</span></button><button id="aimOpen" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><circle cx="12" cy="12" r="3"/></svg><span>Ausrichten</span></button><button id="read" type="button"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h8"/></svg><span>Jetzt lesen</span></button>
   </nav>
-  <p id="empty">Noch nichts gescannt. Die letzte Karte steht dann hier.</p>
+  <p id="empty">Noch keine Karten gescannt</p>
   <header id="earlier"><h2>Davor gescannt</h2><button id="share" type="button" disabled>Protokoll teilen</button></header>
   <ol id="list"></ol>
   <button id="older" type="button" hidden></button>
@@ -71,7 +82,7 @@ showLook(); matchMedia("(prefers-color-scheme: light)").addEventListener("change
 
 <section id="collectionView" hidden aria-label="Sammlung">
   <header><h1>Sammlung</h1><button id="cloudChip" type="button"></button></header>
-  <p id="welcome" hidden>Erkannte Karten landen automatisch hier.</p>
+  <p id="welcome" hidden>Noch leer hier. Zeit für die erste Karte.</p>
   <div id="value">
     <dl id="totals"><div><dt>Gesamtwert</dt><dd id="total"></dd></div><div><dt>Karten gesamt</dt><dd id="amount"></dd></div></dl>
     <p id="step" class="step" hidden></p>
@@ -89,7 +100,7 @@ showLook(); matchMedia("(prefers-color-scheme: light)").addEventListener("change
   <button id="shiny" type="button" hidden>Alle offenen sind Holo oder Reverse Holo</button>
   <button id="spoken" type="button" hidden></button>
   <ul id="cards"></ul>
-  <p id="nothing" hidden>Keine Karte passt zu Suche und Filter.</p>
+  <p id="nothing" hidden>Nichts gefunden. Filter anpassen?</p>
   <button id="more" type="button" hidden>Mehr anzeigen</button>
   <button id="manage" type="button">Sammlung sichern oder laden</button>
 </section>
@@ -98,53 +109,55 @@ showLook(); matchMedia("(prefers-color-scheme: light)").addEventListener("change
   <h1>Einstellungen</h1>
   <h2>Scannen</h2>
   <div class="group">
-    <label class="row"><span>Kartenständer<small>An, wenn die Karten im Ständer übereinanderrutschen.</small></span><input id="stand" type="checkbox"></label>
+    <label class="row"><span>Kartenständer<small>Für ganze Stapel</small></span><input id="stand" type="checkbox"></label>
     <label class="row"><span>Töne</span><input id="sound" type="checkbox"></label>
     <label class="row"><span>Glanz</span><select id="finish"><option value="">Automatisch</option><option value="glanz">Alle Holo / Reverse</option><option value="normal">Alle ohne Glanz</option></select></label>
     <label class="row"><span>Kamera</span><select id="camera"><option value="">Nach dem Start</option></select></label>
-    <label class="row"><span>Testmodus<small>Scans kommen nicht in deine Sammlung.</small></span><input id="test" type="checkbox"></label>
-    <label class="row"><span>Zweites Foto mit Lampe<small>Versuch, nur im Kartenständer. Karte liegen lassen, bis der Ton kommt. Im Testmodus immer an.</small></span><input id="lamp" type="checkbox"></label>
   </div>
   <h2 id="lookTitle">Aussehen</h2>
   <div id="look" class="segments" role="group" aria-labelledby="lookTitle"><button type="button" data-look="dunkel">Dunkel</button><button type="button" data-look="hell">Hell</button><button type="button" data-look="auto">Automatisch</button></div>
-  <p class="under">Automatisch richtet sich nach deinem Handy.</p>
-  <h2>Schutz für Karten</h2>
+  <h2>Wertvolle Karten schützen</h2>
   <div class="group">
     <label class="row"><span>Hülle ab</span><span class="amount"><input id="sleeveFrom" type="number" inputmode="decimal" min="0" step="0.5"> €</span></label>
-    <label class="row"><span>Hülle + Toploader ab</span><span class="amount"><input id="topFrom" type="number" inputmode="decimal" min="0" step="1"> €</span></label>
+    <label class="row"><span>Toploader ab</span><span class="amount"><input id="topFrom" type="number" inputmode="decimal" min="0" step="1"> €</span></label>
   </div>
-  <p class="under">Es zählt der Cardmarket-Preis je Karte.</p>
+  <p class="under">Nach Cardmarket-Preis je Karte</p>
   <h2 id="data">Sammlung sichern</h2>
   <div class="group">
     <button id="cloudButton" type="button"></button>
     <button id="export" type="button">Als Datei sichern</button>
     <button id="import" type="button">Datei laden</button><input id="importFile" type="file" accept=".json,application/json" hidden>
   </div>
-  <h2>Lernen</h2>
-  <div class="group">
-    <p id="learned">Noch nichts gelernt.</p>
-    <button type="button" id="train">Glanz anlernen</button>
-    <button type="button" id="forget" hidden>Gelerntes vergessen</button>
-  </div>
-  <p class="under">Die App lernt von selbst aus sicher gelesenen Karten und wenn du eine Karte einzeln bestätigst oder berichtigst. Das bleibt auf diesem Gerät. Im Testmodus lernt sie nichts.</p>
-  <h2>Hilfe bei Fehlern</h2>
-  <div class="group">
-    <label class="row"><span>Fehlerberichte senden<small id="reportState" role="status"></small></span><input id="report" type="checkbox"></label>
-    <button type="button" id="reportNow" hidden>Jetzt senden</button>
-  </div>
-  <p class="under">Protokoll, Fehler, Test- und Anlernbilder und Bilder unklarer Karten gehen von selbst in deinen privaten Speicher auf GitHub. Dort kann Claude sie auswerten.</p>
   <h2>Löschen</h2>
   <div class="group">
     <button type="button" id="clear" class="danger">Scan-Liste leeren</button>
     <button type="button" id="wipeOpen" class="danger">Sammlung leeren</button>
   </div>
-  <p class="under">Beides fragt vorher noch einmal nach.</p>
+  <details id="advanced"><summary>Erweitert</summary>
+  <div class="group">
+    <label class="row"><span>Testmodus<small>Scannen ohne Speichern</small></span><input id="test" type="checkbox"></label>
+    <label class="row"><span>Glanzfoto mit Lampe<small>Zweites Foto im Kartenständer. Karte liegen lassen, bis der Ton kommt</small></span><input id="lamp" type="checkbox"></label>
+  </div>
+  <h2>Korrekturen merken</h2>
+  <div class="group">
+    <p id="learned">Noch keine gemerkt</p>
+    <button type="button" id="train">Glanz anlernen</button>
+    <button type="button" id="forget" hidden>Gemerktes löschen</button>
+  </div>
+  <p class="under">Bleibt auf diesem Gerät</p>
+  <h2>Hilfe bei Problemen</h2>
+  <div class="group">
+    <label class="row"><span>Fehlerberichte<small id="reportState" role="status"></small></span><input id="report" type="checkbox"></label>
+    <button type="button" id="reportNow" hidden>Jetzt senden</button>
+  </div>
+  <p class="under">Hilft, Foliant besser zu machen. Protokoll und Bilder unklarer Karten gehen dabei in deinen privaten Speicher auf GitHub.</p>
+  </details>
   <small id="version"></small>
 </section>
 
 <div id="chosen" role="status" hidden><strong id="chosenText"></strong><button id="chosenAll" type="button">Alle</button><button id="chosenDelete" type="button" class="danger">Löschen</button><button id="chosenDone" type="button">Fertig</button></div>
 
-<nav id="tabs" aria-label="Bereiche"><button type="button" data-tab="scan" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg>Scannen</button><button type="button" data-tab="collection"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="10" height="14" rx="1.5"/><path d="M9 6V4.500a1 1 0 0 1 1.200-1l9 1.800a1 1 0 0 1 .8 1.200l-2.200 11a1 1 0 0 1-1.200.8l-3-.6"/></svg>Sammlung</button><button type="button" data-tab="settings" id="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Einstellungen</button></nav>
+<nav id="tabs" aria-label="Bereiche"><button type="button" data-tab="home" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Start</button><button type="button" data-tab="scan"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg>Scannen</button><button type="button" data-tab="collection"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="10" height="14" rx="1.5"/><path d="M9 6V4.500a1 1 0 0 1 1.200-1l9 1.800a1 1 0 0 1 .8 1.200l-2.200 11a1 1 0 0 1-1.200.8l-3-.6"/></svg>Sammlung</button><button type="button" data-tab="settings" id="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Einstellungen</button></nav>
 
 <dialog id="wipe" aria-label="Sammlung leeren">
   <form method="dialog">
