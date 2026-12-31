@@ -10,7 +10,7 @@ const areas = [
   [/^lib\/cloud\.js$/, backup],
   [/^lib\/(reports|testlog)\.js$/, ["testmodus"]],
   [/^app\.js$/, ["startseite", "sammlung", "scanner", "glanz", "ausschnitt", "testmodus", "lernen"]],
-  [/^lib\/(engine|framing|light)\.js$/, ["scanner", "ausschnitt", "glanz", "testmodus"]],
+  [/^lib\/(engine|framing|light|pile)\.js$/, ["scanner", "ausschnitt", "glanz", "testmodus"]],
   [/^lib\/(foil|shine|wheel|stamp)\.js$/, ["glanz", "scanner"]],
   [/^(training|lib\/learned)\.js$/, ["lernen"]],
   [/^(damage-check|damage-worker|check-worker)\.js$|^lib\/(damage|creases|edgenet|condition)\.js$|^data\/(damage|edge|side)\.onnx$/, ["schaeden", "sammlung"]],

@@ -1132,3 +1132,11 @@ test("Katalogbild: Stempel und Nummer verschwinden, der Rest bleibt", () => {
   assert.ok(unstamp({ data, width: w, height: h })); assert.ok(Math.abs(data[at(w >> 1, Math.round(27 / 62 * w))] - 200) < 12); assert.equal(data[0], 200);
   const W = 600, H = 825, d = new Uint8ClampedArray(W * H * 4).fill(200); for (const [x, y] of [[60, 785], [120, 790], [195, 812]]) d[(y * W + x) * 4] = 0; unnumber({ data: d, width: W }); assert.ok(d.every(v => v === 200));
 });
+
+const { pileOf } = await import("../lib/pile.js");
+test("Stapelzähler: Pause, von Hand neu, unsichere zählen mit", () => {
+  const at = (...seconds) => seconds.map(s => ({ at: new Date(1.8e12 - s * 1000).toISOString(), card: s % 2 ? "x" : null }));
+  assert.deepEqual([pileOf([]), pileOf(at(0)), pileOf(at(0, 4, 8, 100)), pileOf(at(0, 4, 130, 134)), pileOf(at(0, 119, 238))], [0, 1, 4, 2, 3]);
+  assert.equal(pileOf(at(0, 4, 8), at(6)[0].at), 2); assert.equal(pileOf(at(0, 4), at(0)[0].at), 0);
+  assert.equal(pileOf(at(...Array.from({ length: 10000 }, (_, i) => i * 4))), 10000);
+});

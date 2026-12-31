@@ -14,6 +14,7 @@ import { summary, TestLog } from "./lib/testlog.js";
 import { findByText, widthOf } from "./lib/locate.js";
 import { brightness, exposureFor, Light, meter } from "./lib/light.js";
 import { Collection, PROTECTION } from "./lib/collection.js";
+import { pileOf } from "./lib/pile.js";
 import { FINISHES, Training } from "./training.js";
 import { Reports } from "./lib/reports.js";
 import { Pictures } from "./lib/pictures.js";
@@ -27,7 +28,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, look: "auto", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 const pictures = new Pictures();
@@ -95,7 +96,9 @@ function read(shot) {
 const ask = message => new Promise((resolve, reject) => { const id = nextID++; waiting.set(id, { resolve, reject }); worker.postMessage({ ...message, id }); });
 
 /** Bestimmt nach dem Scan im Hintergrund, ob die Karte Reverse Holo ist. Bleibt es unklar oder fehlt Internet, ist die Ausführung offen. */
+const judging = new WeakSet(); // Karten, deren Ausführung gerade geprüft wird. Preis und Schutz stehen erst danach fest.
 async function judge(item, lamp = null) {
+  judging.add(item);
   const card = item.card; let picture = null;
   try {
     const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, place, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
@@ -116,7 +119,7 @@ async function judge(item, lamp = null) {
     if (item.card === card && item.booked === card) { const done = found.apply?.(); if (done) { item.entry = done.entry; item.finish = done.name; } }
     save(); render();
   } catch (e) { note("Ausführung", `${card}: nicht bestimmt (${e.message})`); /* ohne Internet bleibt sie offen */ }
-  finally { if (picture) seekDamage(item, picture); }
+  finally { judging.delete(item); item === items[0] ? priced(item.card) : render(); if (picture) seekDamage(item, picture); }
 }
 
 /** Schäden sucht ein eigener Hintergrundprozess, wenn gerade nichts gelesen wird. Er trägt nur einen Hinweis ein, nie einen Zustand. */
@@ -320,7 +323,10 @@ function preview(now) {
   previewAt = now;
   if (!isCurrent()) { layout(); if (!view) return; }
   const { screen: r } = view, c = $("preview");
-  paint(c.getContext("2d", { alpha: false }), r, c.width, c.height);
+  const x = c.getContext("2d", { alpha: false }), f = c.width / r.w, left = Math.max(0, -r.x) * f, right = Math.max(0, r.x + r.w - view.vw) * f;
+  paint(x, r, c.width, c.height, true);
+  // Neben dem Kamerabild läuft dessen Rand abgedunkelt weiter, statt schwarz abzubrechen
+  if (left || right) { x.fillStyle = "#0d101566"; x.fillRect(0, 0, left, c.height); x.fillRect(c.width - right, 0, right, c.height); }
 }
 requestAnimationFrame(preview);
 /** Bewegt sich im Kartenständer etwas, schaut die App eine halbe Sekunde lang bei jedem Bild hin. Sonst verpasst sie, wie eine gleiche Karte über die letzte rutscht. */
@@ -446,7 +452,7 @@ function loop() {
   if (shouldRead) isManual || !isReady ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
   lastCard = card;
   if (performance.now() > statusUntil && !isManual) {
-    const text = { searching: "Karte in den Rahmen legen", settling: "Kurz stillhalten", reading: "Wird erkannt …", waiting: engine.blind >= 2 ? "Ausschnitt passt nicht: neu ausrichten, sonst zählen gleiche Karten nur einmal" : "Passt. Nächste Karte", empty: "Karte in den Rahmen legen" }[engine.phase];
+    const text = { searching: "Karte in den Rahmen legen", settling: settings.stand ? "Karte in den Rahmen legen" : "Kurz stillhalten", reading: "Wird erkannt …", waiting: engine.blind >= 2 ? "Ausschnitt passt nicht: neu ausrichten, sonst zählen gleiche Karten nur einmal" : "Passt. Nächste Karte", empty: "Karte in den Rahmen legen" }[engine.phase];
     if ($("status").textContent !== text) setStatus(text);
   }
 }
@@ -670,12 +676,12 @@ const rows = new WeakMap();
 const isOpen = i => !i.verdict && (settings.test || !i.card);
 function render() {
   if (tab !== "scan") { unseen = true; return; }
-  const counted = items.filter(i => i.card).length;
-  $("count").replaceChildren(element("b", { textContent: counted.toLocaleString("de-DE") }), " ", element("span", { textContent: counted === 1 ? "Karte" : "Karten" })); $("count").classList.toggle("many", counted > 99); $("testBar").hidden = !settings.test;
+  const pile = pileOf(items, settings.pileFrom); $("count").firstElementChild.textContent = pile.toLocaleString("de-DE"); $("count").classList.toggle("many", pile > 999); $("count").ariaLabel = `${pile} im Stapel. Tippen, um neu zu zählen`;
+  $("testBar").hidden = !settings.test;
   $("mode").hidden = !settings.test;
   for (const b of document.querySelectorAll("#mode button")) b.setAttribute("aria-pressed", (b.dataset.mode === "test") === settings.test);
   const waiting = items.filter(isOpen), known = waiting.filter(i => i.card).length;
-  $("quick").hidden = !waiting.length; $("review").textContent = `Karten prüfen (${waiting.length})`; $("allRight").hidden = !known;
+  $("quick").hidden = !settings.test || !waiting.length; $("reviewTop").hidden = settings.test || !waiting.length; $("reviewTop").textContent = `${waiting.length.toLocaleString("de-DE")} prüfen`; $("review").textContent = `Karten prüfen (${waiting.length})`; $("allRight").hidden = !known;
   shareState(); $("empty").hidden = items.length > 0;
   const show = (item, tag) => { // unveränderte Zeilen behalten, sonst entstünde bei jedem Scan die ganze Liste samt Bildern neu
     const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.damage, !!collection?.collection.get(item.entry), item.booked, label(item.card ?? item.candidates[0]).name].join("|"), before = rows.get(item);
@@ -800,7 +806,15 @@ function judgeReview(right) {
   const item = reviewing?.item; if (!item?.card) return;
   if (right) { item.verdict = "richtig"; teach(item); save(); render(); nextReview(); } else { $("reviewCard").style.transform = ""; choose(item); }
 }
-$("review").onclick = () => { reviewing = { skipped: new Set() }; $("reviewDialog").showModal(); nextReview(); };
+$("review").onclick = $("reviewTop").onclick = () => { reviewing = { skipped: new Set() }; $("reviewDialog").showModal(); nextReview(); };
+{ // Der nächste Stapel kommt ohne Pause: Zahl antippen. Noch einmal tippen nimmt es zurück.
+  let before = "";
+  $("count").onclick = () => {
+    if (pileOf(items, settings.pileFrom)) { before = settings.pileFrom; settings.pileFrom = new Date().toISOString(); setStatus("Neuer Stapel. Noch mal tippen nimmt es zurück", "", 4); }
+    else if (settings.pileFrom) { settings.pileFrom = before; before = ""; setStatus("Es wird weitergezählt", "", 2); }
+    saveSettings(); render();
+  };
+}
 $("reviewClose").onclick = () => $("reviewDialog").close();
 $("reviewDialog").addEventListener("close", e => { if (e.target === $("reviewDialog")) reviewing = null; });
 $("pick").addEventListener("close", () => { if (reviewing) nextReview(); });
@@ -941,11 +955,11 @@ $("stage").addEventListener("pointerdown", e => {
   $("stage").onpointermove = m => { moveTo(midX - (m.clientX - e.clientX) / k, midY - (m.clientY - e.clientY) / k); };
   $("stage").onpointerup = $("stage").onpointercancel = () => { $("stage").onpointermove = $("stage").onpointerup = $("stage").onpointercancel = null; saveSettings(); };
 });
-const shield = item => item?.card && item.entry ? PROTECTION[collection?.guard(item.entry, item.card)] ?? null : null;
+const shield = item => item?.card && item.entry && !judging.has(item) ? PROTECTION[collection?.guard(item.entry, item.card)] ?? null : null;
 /** Der Preis kommt oft erst nach dem Scan. Liegt die Karte noch da, steht die Empfehlung auch über dem Kamerabild. */
 function priced(card) {
   render(); const item = items[0];
-  if (item?.card === card && engine.phase === "waiting" && !isManual && shield(item)) setStatus(`${label(card).name} → ${shield(item)}`, "good", 4);
+  if (item?.card === card && engine.phase === "waiting" && !isManual && !flashing && shield(item)) setStatus(`${label(card).name} → ${shield(item)}`, "good", 4);
 }
 for (const [id, name] of [["sleeveFrom", "sleeve"], ["topFrom", "toploader"]]) $(id).onchange = () => {
   const v = $(id).valueAsNumber; if (v >= 0) settings[name] = v; settings.toploader = Math.max(settings.sleeve, settings.toploader);
@@ -1016,7 +1030,7 @@ async function lampShot(double) {
     return { image, on, off, was };
   } finally {
     if (lit !== was) await setLight(was);
-    flashing = false; quietUntil = performance.now(); beep(double ? "double" : "high"); if (engine.phase === "waiting") setStatus("Passt. Nächste Karte");
+    flashing = false; quietUntil = performance.now(); beep(double ? "double" : "high"); if (engine.phase === "waiting") setStatus("Passt. Nächste Karte"); if (items[0]) priced(items[0].card);
   }
 }
 /** Vorerst wird nur gemessen und mitgeschrieben. Grenzwerte gibt es erst, wenn echte Karten sie belegen. */
