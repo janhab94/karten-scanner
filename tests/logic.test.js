@@ -434,7 +434,7 @@ test("GitHub: Zwei Geräte zusammenlegen verliert und verdoppelt nichts", async 
 
 test("Kartenständer: rutscht dieselbe Karte noch einmal darüber, zählt sie, verrutscht sie nur, nicht", () => {
   const card = { id: "base5-20", local: "20" }, fake = { recognize: () => ({ kind: "confident", settled: true, margin: 1, matches: [{ card, nameSimilarity: 1 }] }) };
-  const evidence = { numbers: [], names: [], codes: [], languageHints: [] }, picture = v => ({ x: .5, y: .5, area: 1, hash: [0, 0], cells: Array.from({ length: 40 }, (_, i) => (i % 2 ? 1 : -1) * v) });
+  const evidence = { numbers: [{ number: "20", total: "82" }], names: [], codes: [], languageHints: [] }, picture = v => ({ x: .5, y: .5, area: 1, hash: [0, 0], cells: Array.from({ length: 40 }, (_, i) => (i % 2 ? 1 : -1) * v) });
   const run = (stand, middle, end = 1) => {
     const e = new ScanEngine(fake, { stand }); let t = 0; const lie = (v = 1) => { for (let i = 0; i < 12; i++) if (e.observe(t += .07, { ...picture(v), moving: false })) return e.finishedReading(evidence)?.type; return null; };
     const first = lie(); for (const v of middle) e.observe(t += .07, { ...picture(v), moving: true }); return [first, lie(end)];
@@ -505,6 +505,24 @@ test("Kartenständer: zwei gleiche Karten, die erste zu schnell weitergeschoben:
   assert.deepEqual(run(bisasam, [.4, 0, .4]), ["accepted", "accepted", "accepted nachgeholt"]);
   assert.deepEqual(run(bisasam, [.5, .6, .8]), ["accepted", "accepted"], "nur verrutscht");
   assert.deepEqual(run(glurak, [.4, 0], [-.1, bisasam]), ["accepted", "accepted", "accepted nachgeholt"], "die zweite von zwei gleichen wird zu früh weitergeschoben");
+});
+
+test("Kartenständer: nächste Karte hängt auf halber Höhe, die vorige zählt nicht doppelt", () => {
+  const card = matcher.byID.get("sv03-048"), other = matcher.byID.get("sv03-059"), fake = { recognize: e => ({ kind: "confident", settled: true, margin: 1, matches: [{ card: e.names[0] === "Schligdri" ? other : card, nameSimilarity: 1 }] }) };
+  const read = (name, n) => ({ numbers: n ? [{ number: n, total: "197" }] : [], names: [name], codes: [], languageHints: [] }), picture = v => ({ x: .5, y: .5, area: 1, hash: [0, 0], cells: Array.from({ length: 72 }, (_, i) => (i % 2 ? 1 : -1) * v) });
+  const run = (...steps) => {
+    const e = new ScanEngine(fake, { stand: true, fastAccept: true }), out = []; let t = 0;
+    for (const [v, evidence, frames] of steps) {
+      for (const m of [.1, -.3, v]) e.observe(t += .07, { ...picture(m), moving: true });
+      for (let i = 0, n = 0; i < 40 && n < frames; i++) if (e.observe(t += .07, { ...picture(v), moving: false })) { n++; const r = e.finishedReading(evidence); if (r) { out.push(r.type + r.matches[0].card.id.slice(-3)); break; } }
+      for (let m; (m = e.takeMissed());) out.push(`${m.outcome.type}${m.outcome.matches[0].card.id.slice(-3)} nachgeholt`);
+    }
+    return out;
+  };
+  const first = [1, read("Bamelin", "48"), 1];
+  assert.deepEqual(run(first, [.9, read("Bamelin"), 9]), ["accepted048", "review048"], "bleibt sie liegen, wird nachgefragt");
+  assert.deepEqual(run(first, [.9, read("Bamelin", "48"), 1]), ["accepted048", "accepted048"], "echtes zweites Exemplar");
+  const out = run(first, [.9, read("Bamelin"), 2], [-1, read("Schligdri", "59"), 1]); assert.deepEqual(out.filter(x => x.startsWith("accepted")), ["accepted048", "accepted059"], out.join());
 });
 
 test("Ausrichtung: Ohne bestätigte Karte bleibt alles, wie es ist", async () => {
