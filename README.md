@@ -115,7 +115,7 @@ Ist keine Nummer lesbar, liest `closer` in `lib/ocr.js` eine untere Ecke doppelt
 
 Ein weißer Kartenständer ist heller als die Karte, die Kamera nimmt sie dann zu dunkel auf. `meter` misst Karte und Umgebung getrennt (beides steht im Protokoll). Gibt das Handy die Belichtungskorrektur frei, richtet `exposureFor` sie nach der Karte. Nachträgliches Aufhellen vor dem Lesen hat an 38 echten Fotos nichts gebracht und ist deshalb nicht eingebaut.
 
-**Zweites Foto mit Lampe (Versuch):** Im Kartenständer nimmt die App jede Karte ohne und mit Lampe auf. `glitter` in `lib/shine.js` zieht beide Bilder voneinander ab: Der Druck fällt weg, feines Glitzern bleibt. Bisher wird nur gemessen und mitgeschrieben, Grenzwerte folgen aus echten Karten.
+**Zweites Foto mit Lampe (Versuch, seit 9.6 abgeschaltet):** Der Schalter liegt in den Einstellungen unter „Erweitert“. Im Kartenständer nimmt die App jede Karte ohne und mit Lampe auf. `glitter` in `lib/shine.js` zieht beide Bilder voneinander ab: Der Druck fällt weg, feines Glitzern bleibt. Bisher wird nur gemessen und mitgeschrieben, Grenzwerte folgen aus echten Karten.
 
 ## Sicherung auf GitHub
 
@@ -157,6 +157,13 @@ Nach dem Zählen legt ein eigener Hintergrundprozess das Kamerabild genau auf da
 - **Nachdrucke aus den Jubiläumssets 2021 und 2026** tragen teils die alte Nummer. Das Copyright-Jahr trennt sie vom Original. Ist es bei einer betroffenen englischen oder französischen Karte nicht lesbar, kommt sie zur Prüfung.
 - **Quer bedruckte Karten** (TURBO, LEGENDE, V-UNION) erkennt die App nur am Bild.
 - Nicht im Katalog: Karten aus dem Handyspiel Pokémon Pocket sowie einige rein indonesische und thailändische Sets.
+
+## Scan-Zeit, Prüfcode, Preise und Töne
+
+- **Scan-Zeit:** Jedes Exemplar behält Datum und Uhrzeit seines Scans (`scans` in der Sammlung, z. B. `ms1c0abc-7S48`). Von Karten vor 9.6 ist nur der letzte Scan bekannt, von Hand erhöhte Stückzahlen haben keinen Zeitpunkt.
+- **Prüfcode:** Vier Zeichen, berechnet aus Karte und Zeitpunkt. Er zeigt, ob beides noch zusammengehört, und verhindert, dass derselbe Scan nach dem Zusammenführen zweier Geräte doppelt zählt. Gegen absichtliches Ändern schützt er nicht, denn die Rechnung ist öffentlich.
+- **Preis-Ausreißer:** Weicht der Preistrend um mehr als das Fünffache in dieselbe Richtung von den Durchschnitten aus 7 und 30 Tagen ab, zählt der nähere Durchschnitt (`plausible` in `lib/collection.js`). Die Karte nennt dann beide Werte.
+- **Töne:** `lib/tones.js` erzeugt für jede Schutzstufe einen eigenen Ton. Er kommt nach dem Ton für den Scan, sobald Ausführung und Preis feststehen.
 
 ## Veröffentlichen
 

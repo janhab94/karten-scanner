@@ -212,3 +212,14 @@ figure { margin: 0; } figure svg { display: block; width: 100%; height: 84px; } 
 #reviewCard .picks button { padding: 8px 4px; font-size: calc(var(--u) * .882); } #reviewCard .picks :is(img, .nopicture) { width: auto; height: clamp(150px, 24svh, 250px); font-size: calc(var(--u) * .765); }
 #reviewActions button:only-child { grid-column: 1 / -1; } #filterBox { margin: 4px 0 8px; }
 @media (max-width: 374px) { #last strong { font-size: calc(var(--u) * 1.06); } }
+
+#tones { flex-direction: column; align-items: stretch; gap: 8px; } #tones [role=group] { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } #tones button { width: 100%; min-height: 44px; background: var(--field); border-radius: 12px; }
+
+/* Wann gescannt, Ausführung richtigstellen, Sicherung steht */
+.scan time { font-variant-numeric: tabular-nums; }
+.scanned dt { font-variant-numeric: tabular-nums; } .scanned dd { color: var(--dim); font-variant-numeric: tabular-nums; } .scanned.odd dd { color: var(--warn); }
+#kinds { display: grid; gap: 8px; margin-bottom: 4px; } #kinds[hidden], #pickOther[hidden] { display: none; } #kinds button { display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; } #kinds small { color: var(--dim); white-space: nowrap; } #kinds [aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--accent-text); }
+#pickOther { margin: 14px 0 6px; font-size: calc(var(--u) * 0.882); color: var(--dim); }
+.trouble { display: flex; align-items: center; gap: 13px; width: 100%; min-height: 60px; padding: 10px 15px; border-radius: 20px; text-align: left; } .trouble[hidden] { display: none; } .trouble span { flex: 1; min-width: 0; } .trouble b, .trouble small { display: block; } .trouble b { color: var(--warn); } .trouble small { color: var(--dim); }
+.trouble .icon { color: var(--dim); flex: none; }
+#reviewDialog #undo { bottom: calc(env(safe-area-inset-bottom) + 92px); }

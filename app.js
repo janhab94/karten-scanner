@@ -1,4 +1,5 @@
 /* global APP_VERSION, APP_NEWS: aus version.js, showLook: aus index.html */
+import { play } from "./lib/tones.js";
 import { FILL, Focus, Framing, readFreely, sharpness } from "./lib/framing.js";
 import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
@@ -28,7 +29,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, light: "auto", test: false, report: false, lamp: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, light: "auto", test: false, report: false, lampPhoto: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 const pictures = new Pictures();
@@ -112,14 +113,14 @@ async function judge(item, lamp = null) {
     picture = crop;
     if (settings.finish) return;
     if (lamp) lamp.then(shot => shot && compareLamp(item, crop, place, shot)).catch(e => note("Lampe", `${card}: nicht gemessen (${e.message})`));
-    const found = await collection.judge(item.entry, card, item.language, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
+    const found = await collection.judge(item, card, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
     if (!found) return;
     item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
     if (found.only && item.card === card) item.finish = found.only;
     if (item.card === card && item.booked === card) { const done = found.apply?.(); if (done) { item.entry = done.entry; item.finish = done.name; } }
     save(); render();
   } catch (e) { note("Ausführung", `${card}: nicht bestimmt (${e.message})`); /* ohne Internet bleibt sie offen */ }
-  finally { judging.delete(item); item === items[0] ? priced(item.card) : render(); if (picture) seekDamage(item, picture); }
+  finally { judging.delete(item); priced(item.card); if (picture) seekDamage(item, picture); }
 }
 
 /** Schäden sucht ein eigener Hintergrundprozess, wenn gerade nichts gelesen wird. Er trägt nur einen Hinweis ein, nie einen Zustand. */
@@ -129,7 +130,7 @@ function seekDamage(item, crop) {
   damageCheck.add({ crop, original: () => collection.originalOf(card, language), done: (damage, seen) => {
     note("Schäden", `${card}: ${seen ? damage ? damage.places.map(p => `${p[0]}${p[1]}`).join(" ") : "nichts Auffälliges" : "nicht vergleichbar"}, ${Math.round(performance.now() - start)} ms`);
     if (!damage || item.card !== card || item.booked !== card) return;
-    const entry = collection.harm(item.entry, card, damage); if (!entry) return;
+    const entry = collection.harm(item.entry, card, damage, Date.parse(item.at)); if (!entry) return;
     item.entry = entry; item.damage = spots(damage.places); save(); render();
   } });
 }
@@ -179,7 +180,8 @@ async function prepare() {
     engine = new ScanEngine(matcher, { stand: settings.stand });
     collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium, holo: settings.holoSleeve }), priced, emptied, room });
     if (settings.test) collection.trial = trial;
-    matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); };
+    matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); showTrouble(); };
+    $("homeTrouble").onclick = $("scanTrouble").onclick = () => collection.showCloud(); showTrouble();
  home = new HomeView({ collection, open: () => items.filter(i => !i.card && i.verdict !== "unbekannt").length, review: () => $("review").onclick(), goTo });
     collection.changed = () => { if (tab === "home") home.render(); }; $("reviewDialog").addEventListener("close", collection.changed); collection.ready?.then?.(collection.changed);
     home.render();
@@ -534,8 +536,9 @@ function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels 
   // Beim Anlernen zählt das Bild. Auch eine unsicher gelesene Karte wird gespeichert, statt sie noch einmal zu verlangen.
   if (training.active) { setTimeout(learn, 0, best?.card, ok); return; }
   outcomeStyle = ok ? "good" : "warn";
+  const at = Math.max(Date.now(), (Date.parse(items[0]?.at) || 0) + 1); // jeder Scan hat seinen eigenen Zeitpunkt, auch zwei im selben Augenblick
   items.unshift({
-    id: `${Date.now()}-${items.length}`, at: new Date().toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, guessed: !!best?.guessed, candidates: outcome.matches.map(m => m.card.id), tongues: Object.fromEntries(outcome.matches.map(m => [m.card.id, [m.language, m.guessed]])),
+    id: `${at}-${items.length}`, at: new Date(at).toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, guessed: !!best?.guessed, candidates: outcome.matches.map(m => m.card.id), tongues: Object.fromEntries(outcome.matches.map(m => [m.card.id, [m.language, m.guessed]])),
     reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, size: Math.round(size / (view.guide.w / view.k) * 100), attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].slice(0, ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null, net: outcome.evidence.energy && outcome.evidence.types.length >= 3 * ENERGY.length ? [...outcome.evidence.types].slice(-ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), mark: pack(outcome.evidence.mark), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit, levels: levels ? [levels.card, levels.around] : null, ev,
@@ -544,7 +547,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels 
   const flash = ok && !late && wantsLamp(best.card);
   // Von selbst lernen: Name und Nummer sind sicher gelesen, also gehören auch die unklaren Aufnahmen davor zu dieser Karte.
   if (ok && !loose && best.nameSimilarity >= 0.9 && best.numberMatches) teach(items[0], true);
-  if (ok) { book(items[0]); if (!late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
+  if (ok) { unheard.add(items[0]); book(items[0]); if (!late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
   save(); render(); pictures.keep([items[0]]);
   setStatus(ok ? price(items[0]) ? headline(items[0]) : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   if (flash) setStatus(`${best.card.name}: liegen lassen, Glanz wird geprüft …`, "good", 6); else beep(ok ? (outcome.repeats ? "double" : "high") : "low");
@@ -604,11 +607,26 @@ async function shareTraining(pack, again) {
 $("trainShare").onclick = () => shareTraining(training.pack, false);
 $("trainAgain").onclick = () => shareTraining(training.last, true);
 
+/** Steht die Sicherung still, sagt es die App dort, wo gescannt wird, und nicht erst in der Sammlung. */
+function showTrouble() {
+  const text = collection?.backupTrouble() ?? null;
+  for (const id of ["homeTrouble", "scanTrouble"]) { $(id).hidden = !text; $(id).querySelector("span").replaceChildren(...(text ? [element("b", { textContent: text[0] }), element("small", { textContent: text[1] })] : [])); }
+}
 /** Hält die Sammlung passend zur Scan-Liste: genau ein Exemplar je Scan, auch nach einer Korrektur. */
 function book(item) {
   if (item.booked === item.card) return;
-  if (item.booked) collection.remove(item.entry, item.booked);
-  item.booked = item.card; item.entry = item.card ? collection.add(item.card, item.language, settings.finish, item.guessed) : null;
+  const at = Date.parse(item.at); if (item.booked) collection.remove(item.entry, item.booked, at);
+  item.booked = item.card; item.entry = item.card ? collection.add(item.card, item.language, settings.finish, item.guessed, at) : null;
+}
+/** Eine Entscheidung von Hand, die sich zehn Sekunden lang zurücknehmen lässt: Scan, Sammlung und Gelerntes stehen dann wieder wie vorher. */
+function byHand(item, text, change) {
+  const { card = null, finish = null, damage = null, verdict = null, wrong = null, language = null, guessed = false, booked = null, entry = null } = item, at = Date.parse(item.at), copy = booked ? collection.copyOf(entry, booked, at) : null, learned = [...matcher.learned.list];
+  change();
+  collection.offerUndo(text, () => {
+    if (item.booked) collection.remove(item.entry, item.booked, at);
+    Object.assign(item, { card, finish, damage, verdict, wrong, language, guessed, booked: copy ? booked : null, entry: copy ? collection.returnCopy(copy) : null });
+    matcher.learned.reset(learned); relearn(); save(); render(); if (reviewing) nextReview();
+  }, $("reviewDialog").open ? $("reviewDialog") : document.body);
 }
 
 /** Merkt sich das Kamerabild der letzten Fehlschläge mit eingezeichnetem Rahmen. Nur im Arbeitsspeicher, geteilt wird es erst auf Knopfdruck. */
@@ -648,9 +666,15 @@ $("read").onclick = async () => {
   isManual = false;
 };
 
+const TONES = { high: [[1175, 0]], double: [[1175, 0], [1568, .12]], low: [[330, 0]] }; // [Tonhöhe, Beginn]
+let quietFrom = 0; // Ende des letzten Tons: Der Wertton wartet darauf, die Meldung zum Scan kommt immer sofort
+function valueTone(level, always = false) {
+  if (!settings.sound && !always || !audio) return;
+  const at = Math.max(audio.currentTime, Math.min(quietFrom, audio.currentTime + 1.5)); quietFrom = at + play(audio, level, at) + 0.12;
+}
 function beep(kind) {
   if (!settings.sound || !audio) return;
-  const tones = { high: [[1175, 0]], double: [[1175, 0], [1568, .12]], low: [[330, 0]] }[kind], now = audio.currentTime;
+  const tones = TONES[kind], now = audio.currentTime; quietFrom = Math.max(quietFrom, now + tones.at(-1)[1] + 0.3);
   for (const [frequency, delay] of tones) {
     const o = audio.createOscillator(), g = audio.createGain();
     o.frequency.value = frequency; o.connect(g).connect(audio.destination);
@@ -672,6 +696,7 @@ const label = id => { const c = matcher?.byID.get(id); return c ? matcher.plainE
 
 /** Das Protokoll teilt man in den Einstellungen unter „Erweitert“. */
 function shareState() { $("share").textContent = settings.test && sheets.length || proofs.some(p => items.some(i => i.id === p.id)) ? "Protokoll + Bilder teilen" : "Protokoll teilen"; $("share").disabled = !items.length; }
+const moment = at => `${new Date(at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })} Uhr`;
 let shownItems = 40, unseen = false;
 const rows = new WeakMap();
 /** Muss diese Karte noch angesehen werden? Sicher erkannte sind schon gezählt, nach ihnen fragt nur der Testmodus. */
@@ -690,13 +715,14 @@ function render() {
     if (before?.state === state) return before.node;
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language] && languages[item.language] + (item.guessed ? " (angenommen)" : "")].filter(Boolean).join(" · ") }));
+    if (item.at) text.append(element("time", { className: "sub", dateTime: item.at, textContent: moment(item.at) }));
     if (guard || worth) text.append(element("div", { className: `guard ${/Toploader|Premium/.test(guard) ? "strong" : ""}` }, ...(worth ? [element("b", { textContent: worth })] : []), ...(guard ? [element("span", { textContent: guard })] : [])));
     if (item.damage && item.card === item.booked) text.append(collection.collection.get(item.entry) ? element("button", { type: "button", className: "harmed", textContent: `Mögliche Schäden: ${item.damage}`, onclick: () => collection.show1(item.entry) }) : element("div", { className: "why", textContent: `Mögliche Schäden: ${item.damage}` }));
     if (item.reason && !item.verdict) text.append(element("div", { className: "why", textContent: item.reason }));
     const actions = element("div", { className: "actions" });
     if (item.verdict) {
       const words = { richtig: ["right", "✓ Richtig erkannt"], korrigiert: ["wrong", item.wrong ? `✗ War falsch: ${label(item.wrong).name}` : "Von Hand gewählt"], unbekannt: ["wrong", "✗ Karte nicht gefunden"] }[item.verdict];
-      actions.append(element("span", { className: `verdict ${words[0]}`, textContent: words[1] }));
+      actions.append(element("span", { className: `verdict ${words[0]}`, textContent: words[1] })); if (!settings.test) actions.append(element("button", { type: "button", className: "change", textContent: "Ändern", ariaLabel: `${name} ändern`, onclick: () => choose(item) }));
     } else if (item.card && !settings.test) actions.append(element("button", { type: "button", className: "change", textContent: "Ändern", ariaLabel: `${name} ändern`, onclick: () => choose(item) }));
     else if (item.card) actions.append(element("button", { type: "button", className: "yes", textContent: "✓", ariaLabel: `${name}: richtig`, onclick: () => { item.verdict = "richtig"; teach(item); save(); render(); } }), element("button", { type: "button", className: "no", textContent: "✗", ariaLabel: `${name}: falsch`, onclick: () => choose(item) }));
     else actions.append(element("button", { type: "button", textContent: "Auswählen", ariaLabel: "Karte auswählen", onclick: () => choose(item) }));
@@ -735,17 +761,23 @@ function choose(item) {
   const show = cards => $("options").replaceChildren(...cards.map(c => {
     const { name, sub } = label(c.id);
     return element("li", {}, element("button", { type: "button", onclick: () => {
-      assign(item, c.id); $("pick").close("done");
+      byHand(item, `${name} eingetragen`, () => assign(item, c.id)); $("pick").close("done");
     } }, name, element("small", { textContent: sub })));
   }));
   const suggestions = [...new Set([...matcher.numberedEnergies((item.lines ?? []).map(l => l[0])), ...item.candidates.map(id => matcher.byID.get(id))])].filter(c => c && c.id !== item.card);
+  const kinds = !settings.test && item.card && item.entry ? collection.kinds(item.entry, item.card, Date.parse(item.at)) : []; // falsche Ausführung: gleich hier richtigstellen
+  $("kinds").hidden = $("pickOther").hidden = kinds.length < 2; $("pickTitle").textContent = kinds.length > 1 ? label(item.card).name : "Welche Karte ist es?";
+  $("kinds").replaceChildren(...kinds.map(k => element("button", { type: "button", ariaPressed: k.now, onclick: () => {
+    const entry = collection.setKind(item.entry, item.card, Date.parse(item.at), k.id); if (entry) { item.entry = entry; item.finish = k.name; save(); render(); }
+    $("pick").close("done");
+  } }, k.name, element("small", { textContent: k.price }))));
   $("search").value = ""; show(suggestions);
   $("search").oninput = () => show($("search").value.trim() ? matcher.search($("search").value) : suggestions);
   $("search").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
   $("pick").returnValue = "";
   $("pick").onclose = () => {
     if ($("pick").returnValue !== "none") return;
-    item.wrong = item.card; item.card = null; item.verdict = "unbekannt"; teach(item); book(item); save(); render();
+    byHand(item, item.card ? `${label(item.card).name} entfernt` : "Als nicht gefunden markiert", () => { item.wrong = item.card; item.card = null; item.verdict = "unbekannt"; teach(item); book(item); save(); render(); });
   };
   $("pick").showModal();
 }
@@ -800,7 +832,7 @@ function nextReview() {
   } else {
     const ids = item.candidates.filter(id => matcher.byID.has(id)).slice(0, 4);
     card.replaceChildren(element("div", { className: "ask" }, element("figure", { className: "one" }, scan), element("div", {}, element("h2", { textContent: "Welche Karte ist es?" }), element("p", { className: "why", textContent: item.reason ?? "" }))),
-      element("div", { className: "picks" }, ...ids.map(id => element("button", { type: "button", onclick: () => { assign(item, id); nextReview(); } }, original(id), label(id).name, element("small", { className: "sub", textContent: ` ${matcher.byID.get(id).local}` })))));
+      element("div", { className: "picks" }, ...ids.map(id => element("button", { type: "button", onclick: () => { byHand(item, `${label(id).name} eingetragen`, () => assign(item, id)); nextReview(); } }, original(id), label(id).name, element("small", { className: "sub", textContent: ` ${matcher.byID.get(id).local}` })))));
     $("reviewActions").replaceChildren(skip, button("Andere suchen", "", () => choose(item)));
   }
 }
@@ -818,7 +850,7 @@ $("review").onclick = $("reviewTop").onclick = () => { reviewing = { skipped: ne
   };
 }
 $("reviewClose").onclick = () => $("reviewDialog").close();
-$("reviewDialog").addEventListener("close", e => { if (e.target === $("reviewDialog")) reviewing = null; });
+$("reviewDialog").addEventListener("close", e => { if (e.target === $("reviewDialog")) { reviewing = null; if ($("reviewDialog").contains($("undo"))) document.body.append($("undo")); } });
 $("pick").addEventListener("close", () => { if (reviewing) nextReview(); });
 $("reviewCard").onpointerdown = e => {
   if (!reviewing?.item?.card || e.target.closest("button")) return;
@@ -908,7 +940,7 @@ $("reportNow").onclick = () => reports.send(true);
 
 const markLook = () => { for (const b of document.querySelectorAll("#look button")) b.setAttribute("aria-pressed", b.dataset.look === settings.look); };
 for (const b of document.querySelectorAll("#look button")) b.onclick = () => { settings.look = b.dataset.look; saveSettings(); showLook(); markLook(); };
-const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; showLimits(); $("finish").value = settings.finish; $("lamp").checked = settings.lamp; markLook(); showReports(); };
+const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; showLimits(); $("finish").value = settings.finish; $("lamp").checked = settings.lampPhoto; markLook(); showReports(); };
 // MARK: Ausschnitt einrichten
 
 $("aimOpen").onclick = () => {
@@ -957,13 +989,19 @@ $("stage").addEventListener("pointerdown", e => {
   $("stage").onpointermove = m => { moveTo(midX - (m.clientX - e.clientX) / k, midY - (m.clientY - e.clientY) / k); };
   $("stage").onpointerup = $("stage").onpointercancel = () => { $("stage").onpointermove = $("stage").onpointerup = $("stage").onpointercancel = null; saveSettings(); };
 });
-const shield = item => item?.card && item.entry && !judging.has(item) ? collection?.guard(item.entry, item.card) ?? null : null;
+const shield = item => item?.card && item.entry && !judging.has(item) ? collection?.guard(item.entry, item.card, Date.parse(item.at)) ?? null : null;
 /** Preis der gescannten Karte in Worten. Er wartet wie der Schutz, bis die Ausführung geprüft ist. */
-const price = item => item?.card && item.entry && !judging.has(item) ? collection?.worth(item.entry, item.card) ?? null : null;
+const price = item => item?.card && item.entry && !judging.has(item) ? collection?.worth(item.entry, item.card, Date.parse(item.at)) ?? null : null;
 const headline = item => [[label(item.card).name, price(item)].filter(Boolean).join(" · "), shield(item)].filter(Boolean).join(" → ");
+const unheard = new WeakSet(); // frisch gescannte Karten, deren Wertton noch aussteht
 /** Der Preis kommt oft erst nach dem Scan. Liegt die Karte noch da, steht die Empfehlung auch über dem Kamerabild. */
 function priced(card) {
   render(); const item = items[0];
+  for (const i of items.slice(0, 6)) if (unheard.has(i) && !judging.has(i)) {
+    const level = i.card && i.entry ? collection?.guardLevel(i.entry, i.card, Date.parse(i.at)) : null; if (!level) continue;
+    unheard.delete(i); valueTone(level); note("Wertton", `${i.card}: ${level}`);
+    if (i !== item && ["toploader", "premium"].includes(level)) setStatus(`Davor: ${headline(i)}`, "good", 5); // die nächste Karte liegt schon da
+  }
   if (item?.card === card && engine.phase === "waiting" && !isManual && !flashing && price(item)) setStatus(headline(item), "good", 4);
 }
 const limitFields = { sleeve: "sleeveFrom", toploader: "topFrom", premium: "premiumFrom" };
@@ -973,12 +1011,13 @@ function showLimits() {
 }
 const setLimits = limits => { Object.assign(settings, limits); saveSettings(); showLimits(); render(); };
 for (const [name, id] of Object.entries(limitFields)) $(id).onchange = () => setLimits(withLimit({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium }, name, $(id).valueAsNumber));
+for (const b of document.querySelectorAll("#tones button")) b.onclick = () => { audio ??= new (window.AudioContext ?? window.webkitAudioContext)(); audio.resume?.(); quietFrom = 0; valueTone(b.dataset.tone, true); };
 $("limitsReset").onclick = () => setLimits({ ...LIMITS, holoSleeve: true });
 $("holoSleeve").onchange = () => setLimits({ holoSleeve: $("holoSleeve").checked });
 $("stand").onchange = () => { settings.stand = $("stand").checked; if (engine) engine.options.stand = settings.stand; saveSettings(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };
-$("lamp").onchange = () => { settings.lamp = $("lamp").checked; saveSettings(); };
+$("lamp").onchange = () => { settings.lampPhoto = $("lamp").checked; saveSettings(); };
 $("camera").onchange = () => { settings.camera = $("camera").value; settings.ownLens = true; saveSettings(); openCamera().catch(e => (note("Fehler", `Kamera: ${e.message}`), setStatus("Die Kamera startet nicht", "warn", 4))); };
 $("clear").onclick = () => { if (items.length && confirm(`${items.length} ${settings.test ? "Test-Scans samt Verlauf" : "Scans aus der Liste"} löschen? Deine Sammlung bleibt erhalten.`)) { settings.test ? newTest() : (items = [], save(), render()); } };
 // MARK: Licht
@@ -1014,7 +1053,7 @@ function watchLight(small, guide, card, moving) {
 }
 
 /** Zweites Foto mit Lampe: nur im Kartenständer, wo Karte und Handy still liegen. Leuchtet die Lampe schon, ist das zweite Foto das ohne Licht. */
-const wantsLamp = card => (settings.lamp || settings.test) && settings.stand && !settings.finish && !training.active && !$("torch").hidden && !card.energy;
+const wantsLamp = card => settings.lampPhoto && settings.stand && !settings.finish && !training.active && !$("torch").hidden && !card.energy;
 let flashing = false;
 const tinyContext = canvas().getContext("2d", { willReadFrequently: true });
 /** Wartet, bis sich die Belichtung eingependelt hat. @returns Millisekunden */
@@ -1033,7 +1072,7 @@ async function steady(least, most) {
 async function lampShot(double) {
   const { cut } = lastShot, was = lit; flashing = true;
   try {
-    if (!await setLight(!was)) { settings.lamp = false; saveSettings(); note("Lampe", "lässt sich nicht schalten"); return null; }
+    if (!await setLight(!was)) { settings.lampPhoto = false; saveSettings(); note("Lampe", "lässt sich nicht schalten"); return null; }
     const on = await steady(500, 1500); if (!view) return null;
     const image = grab(largeContext, Math.min(1800, cut.w), cut);
     await setLight(was); const off = await steady(250, 1200);

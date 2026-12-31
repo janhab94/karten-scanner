@@ -13,8 +13,8 @@ Die Basis läuft immer: `version`, `programm`, `privat`, `start`, `regeln` (zusa
 | Geändert | Dazu geprüft |
 |---|---|
 | Aussehen | `startseite`, `sammlung`, `scanner` |
-| Sammlung, Preise | `startseite`, `sammlung`, `doppelte`, `preise`, `sicherung1` bis `3` |
-| Scan-Ablauf | `scanner`, `ausschnitt`, `glanz`, `testmodus` |
+| Sammlung, Preise | `startseite`, `sammlung`, `handgriffe`, `doppelte`, `preise`, `sicherung1` bis `3` |
+| Scan-Ablauf | `scanner`, `stapel`, `ausschnitt`, `glanz`, `testmodus` |
 | Erkennung | `katalog`, `aufnahmen1`, `aufnahmen2`, `scanner`, `lernen` |
 | Schäden | `schaeden`, `sammlung` |
 
@@ -34,6 +34,9 @@ Fällt ein Schritt durch oder fehlt Prüfmaterial, wird **nicht veröffentlicht*
 | | `aufnahmen1`, `aufnahmen2` | 4.000 frühere Testkarten: **0 falsch**, höchstens 1 % weniger gezählt als beim besten Stand |
 | | `neueKarten` | 100 noch nie benutzte Karten: **0 falsch**, mindestens 84 gezählt |
 | Scanner | `scanner` | im Film des Kartenständers alle Karten stimmen und zwei gleiche hintereinander zweimal zählen |
+| Schwieriger Stapel | `stapel` | eine hängen gebliebene Karte einmal zählt, zwei gleiche zweimal und schnell gelegte Karten nicht verloren gehen |
+| App verlassen | `rueckkehr` | Kamera und Texterkennung nach einer Unterbrechung von selbst weiterlaufen oder ein Knopf zum Neustart da ist |
+| Handgriffe | `handgriffe` | Scan-Zeit, Ausführung ändern und Rückgängig genau das richtige Exemplar treffen |
 | | `glanz`, `testmodus`, `lernen` | Reverse und Normal stimmen, der Testmodus nichts in die Sammlung schreibt, Korrekturen gelernt und vergessen werden |
 | | `ausschnitt` | bei absichtlich schlecht eingestelltem Ausschnitt die App von selbst nachstellt und danach auch zwei gleiche Karten hintereinander zählt |
 | Startseite | `startseite` | Fächer, Wert, offene Karten und Knöpfe funktionieren, hell und dunkel, auf kleinem und großem Handy, Tablet und quer; nichts ragt über den Rand |

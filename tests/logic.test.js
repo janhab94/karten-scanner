@@ -189,7 +189,7 @@ test("spätes Ergebnis der vorigen Karte wird verworfen", () => {
 });
 
 // MARK: Sammlung
-const { Collection, addDay, facts, moveOf, worthByDay, guardText, LIMITS, shinyOf, priceOf, protection, settledVariant, valueOf, variants, withLimit } = await import("../lib/collection.js");
+const { Collection, addDay, fitsWords, plausible, readScan, stampScan, facts, moveOf, worthByDay, guardText, LIMITS, shinyOf, priceOf, protection, settledVariant, valueOf, variants, withLimit } = await import("../lib/collection.js");
 const M = (idProduct, trend, holo = 0) => ({ cardmarket: { updated: "2026-12-26T14:33:54.121Z", idProduct, trend, "trend-holo": holo, low: .02 } });
 const common = { variants_detailed: [{ type: "Normal", variantId: "n", pricing: M(1, .04, .11) }, { type: "Reverse", variantId: "r", pricing: M(1, .04, .11) }] };
 const elfun = { variants_detailed: [{ type: "Reverse", variantId: "r", pricing: M(1, .06, .07) }, { type: "Holo", variantId: "h", pricing: M(1, .06, .07) }, { type: "Reverse", foil: "Pokéball", variantId: "p", pricing: M(2, .68, .31) }] };
@@ -471,10 +471,34 @@ test("Licht: geht im Dunkeln an, bei Spiegelung und Stillstand aus, blinkt nicht
   const data = new Uint8ClampedArray(40 * 40 * 4).fill(60); for (let i = 0; i < 40 * 40 * .1; i++) data.fill(200, i * 4, i * 4 + 3); assert.equal(brightness({ data, width: 40 }, { x: 0, y: 0, w: 40, h: 40 }).top, 200);
 });
 
+test("Scans: Zeitpunkt und Prüfcode je Exemplar, Korrekturen treffen genau dieses", () => {
+  const T = Date.UTC(2026, 11, 31, 13, 5), c = new Collection(), id = "sv01-013", add = n => c.add({ card: id, language: "de", at: T + n * 1000 }).id;
+  const [a, b, d] = [1, 2, 3].map(add); assert.equal(a, d); let e = c.get(a); assert.deepEqual(e.scans.map(s => readScan(id, s).at), [1, 2, 3].map(n => T + n * 1000));
+  assert.ok(e.scans.every(s => readScan(id, s).valid)); assert.ok(!readScan("sv01-014", e.scans[0]).valid, "andere Karte"); assert.ok(!readScan(id, stampScan(id, T).replace(/^./, "n")).valid, "anderer Zeitpunkt");
+  const mid = c.setVariant(b, id, T + 2000, "reverse"); assert.deepEqual([mid.count, readScan(id, mid.scans[0]).at, c.get(a).count], [1, T + 2000, 2]);
+  assert.equal(c.holding(a, id, T + 2000), mid, "trotz alter Kennung das richtige Exemplar"); c.remove(a, id, T + 2000); assert.deepEqual([c.count, c.entries.some(e => e.variant === "reverse")], [2, false]);
+  c.setCount(a, 1); assert.equal(c.get(a).scans.length, 1); c.more(a); assert.deepEqual([c.get(a).count, c.get(a).scans.length], [2, 1], "von Hand dazu: ohne Zeitpunkt");
+  const back = read(write(c.entries)); assert.deepEqual(back, c.entries.map(e => ({ ...e }))); // übersteht Sichern und Laden
+  const [old] = Collection.parse({ app: "karten-scanner", format: 1, entries: [{ id: "x", card: id, count: 2, added: T }] }); assert.deepEqual(old.scans, [stampScan(id, T)], "ältere Einträge: der letzte Scan ist bekannt");
+});
+test("Scans: Zwei Geräte zusammenlegen zählt denselben Scan nur einmal", () => {
+  const T = 1798700000000, id = "sv01-013", one = (key, at, more = {}) => ({ id: key, card: id, language: "de", finish: "", variant: "n", condition: "", count: 1, added: at, scans: [stampScan(id, at)], ...more });
+  assert.deepEqual(merge([one("a", T)], [one("b", T)]).map(e => e.count), [1]); assert.deepEqual(merge([one("a", T)], [one("b", T + 1)]).map(e => [e.count, e.scans.length]), [[2, 2]]);
+  const base = [one("a", T)], mine = [one("a", T + 5, { count: 2, scans: [stampScan(id, T), stampScan(id, T + 5)] })], other = [one("a", T + 9, { count: 2, scans: [stampScan(id, T), stampScan(id, T + 9)] })];
+  assert.deepEqual(merge(mine, other, base).map(e => [e.count, e.scans]), [[3, [T, T + 5, T + 9].map(t => stampScan(id, t))]]);
+  assert.deepEqual(merge([], other, base).map(e => [e.count, e.scans]), [[1, [stampScan(id, T + 9)]]], "hier gelöscht, dort dazu");
+});
+test("Preis: Ausreißer im Trend zählen nicht, normale Schwankungen bleiben", () => {
+  assert.deepEqual([[.02, .52, 1.97], [.02, 39.26, 110.06], [24.83, 23.85, 21.37], [3, 2, 9], [40, 2, 3], [.02, .3, .4], [5, null, 1], [null, 2, 2]].map(v => plausible(...v)), [.52, 39.26, 24.83, 3, 3, .02, 5, null]);
+});
+test("Sammlungssuche: mehrere Wörter dürfen an verschiedenen Stellen passen", () => {
+  const f = ["knogga", "dschungel", "4264", "normal"]; const fit = (...w) => fitsWords(w, f, "42");
+  assert.deepEqual([fit("knogga", "dschungel"), fit("knogga", "42"), fit("knogga", "2"), fit("knogga", "fossil"), fit("4264"), fit("42"), fit("knogga", "4264")], [true, true, false, false, true, true, true]);
+});
 test("Sammlung: Löschen lässt sich zurücknehmen", () => {
   const c = new Collection(), e = c.add({ card: "base5-20", language: "de" }); c.setCount(e.id, 3);
   const copy = structuredClone(e); c.setCount(e.id, 2); c.putBack(copy, 1); assert.equal(c.count, 3); c.setCount(e.id, 0); assert.equal(c.entries.length, 0);
-  c.add({ card: "base5-20", language: "de" }); c.putBack(copy, 3); assert.deepEqual([c.entries.length, c.count], [1, 4], "wird mit neu gescannter Karte zusammengelegt");
+  c.add({ card: "base5-20", language: "de", at: Date.now() + 9 }); c.putBack(copy, 3); assert.deepEqual([c.entries.length, c.count], [1, 4], "wird mit neu gescannter Karte zusammengelegt");
 });
 
 test("Stapel: Text der oberen Karte zählt, auch wenn die Nummer der Karte darunter hervorschaut", () => {

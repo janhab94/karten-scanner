@@ -39,6 +39,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
   <button id="scanNow" type="button" class="main"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg><span>Karten scannen</span></button>
   <p id="homeSize" hidden>Einmaliger Download: 52 MB, am besten im WLAN.</p>
   <div id="homeNews" hidden><h2></h2><ul></ul><button id="newsDone" type="button">Alles klar</button></div>
+  <button id="homeTrouble" class="trouble" type="button" hidden><span></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   <button id="homeReview" type="button" hidden><i id="homeOpen"></i><span><b id="homeOpenText"></b><small id="homeOpenHint"></small></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   <div id="homeUp" hidden><header><div><h2>Im Plus</h2><small>Diese Woche gegenüber dem Monatsschnitt</small></div><button id="homeUpAll" type="button">Alle</button></header><ul id="gains"></ul></div>
   <div id="homeNew" hidden><header><h2>Neu in der Sammlung</h2><button id="homeNewAll" type="button">Alle</button></header><ul id="fresh"></ul></div>
@@ -70,6 +71,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
 </div>
 <main>
   <button id="again" type="button" class="main" hidden>Kamera neu starten</button>
+  <button id="scanTrouble" class="trouble" type="button" hidden><span></span><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
   <div id="last" hidden></div>
   <div id="quick" hidden><button id="review" type="button" class="main"></button><button id="allRight" type="button">Alle richtig</button></div>
   <section id="testBar" hidden aria-label="Testmodus">
@@ -132,6 +134,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
     <label class="row"><span>Sleeve + Toploader ab</span><span class="amount"><input id="topFrom" type="number" inputmode="decimal" min="0" step="1"> €</span></label>
     <label class="row"><span>Premium-Schutz ab<small>Zum Beispiel ein Magnethalter</small></span><span class="amount"><input id="premiumFrom" type="number" inputmode="decimal" min="0" step="1"> €</span></label>
     <label class="row"><span>Holo immer ins Sleeve<small>Auch Reverse Holo, egal wie günstig</small></span><input id="holoSleeve" type="checkbox"></label>
+    <div class="row" id="tones"><span>Töne anhören<small>So klingt es beim Scannen</small></span><span role="group" aria-label="Töne anhören"><button type="button" data-tone="ohne">Kein Schutz</button><button type="button" data-tone="huelle">Sleeve</button><button type="button" data-tone="toploader">Toploader</button><button type="button" data-tone="premium">Premium</button></span></div>
     <button id="limitsReset" type="button" hidden>Auf Standard zurücksetzen</button>
   </div>
   <p class="under" id="noGuard"></p>
@@ -149,7 +152,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
   <details id="advanced"><summary>Erweitert</summary>
   <div class="group">
     <label class="row"><span>Testmodus<small>Scannen ohne Speichern</small></span><input id="test" type="checkbox"></label>
-    <label class="row"><span>Glanzfoto mit Lampe<small>Zweites Foto im Kartenständer. Karte liegen lassen, bis der Ton kommt</small></span><input id="lamp" type="checkbox"></label>
+    <label class="row"><span>Glanzfoto mit Lampe<small>Nur zum Auswerten. Jede Karte dauert damit rund 2 Sekunden länger</small></span><input id="lamp" type="checkbox"></label>
   </div>
   <h2>Korrekturen merken</h2>
   <div class="group">
@@ -220,7 +223,9 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
 </dialog>
 <dialog id="pick">
   <form method="dialog">
-    <h2>Welche Karte ist es?</h2>
+    <h2 id="pickTitle">Welche Karte ist es?</h2>
+    <div id="kinds" role="group" aria-label="Ausführung" hidden></div>
+    <h3 id="pickOther" hidden>Oder ist es eine andere Karte?</h3>
     <input id="search" type="search" placeholder="Name und Nummer, z. B. Glurak 4" autocomplete="off" enterkeyhint="search">
     <ul id="options"></ul>
     <button value="none">Nicht dabei</button>

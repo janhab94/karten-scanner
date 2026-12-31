@@ -2,7 +2,7 @@
 import { Cards, isGerman, pictureSources } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
-import { Collection, CONDITIONS, facts, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, shinyOf, together, valueOf, variants, worthByDay } from "./lib/collection.js";
+import { Collection, CONDITIONS, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, shinyOf, stampScan, together, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describe, suggestion } from "./lib/damage.js";
 import { shineOf, windowOf } from "./lib/foil.js";
@@ -140,37 +140,49 @@ export class CollectionView {
 
   // MARK: Vom Scanner
 
-  add(card, language, finish, guess = false) {
-    const known = this.matcher.looks?.displayed(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, guess, finish, photo: known ? null : this.photoOf(card) });
+  add(card, language, finish, guess = false, at = Date.now()) {
+    const known = this.matcher.looks?.displayed(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, guess, finish, at, photo: known ? null : this.photoOf(card) });
     this.cards.info(card) && into.settle(card, this.cards.info(card));
     if (real) this.save();
     if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && into.settle(card, info) && real) this.save(); if (this.visible) this.render(); if (info) this.priced(card); }).catch(() => {});
     return entry.id;
   }
-  remove(id, card) { if (this.trial) { this.trial.remove(id, card); return; } if (this.collection.remove(id, card)) this.save(); }
+  remove(id, card, at = null) { if (this.trial) { this.trial.remove(id, card, at); return; } if (this.collection.remove(id, card, at)) this.save(); }
+  /** Genau dieses Exemplar, wie es jetzt eingetragen ist, um es später zurückzuholen */
+  copyOf(id, card, at) { const e = (this.trial ?? this.collection).holding(id, card, at); return e?.card === card ? { ...structuredClone(e), count: 1, scans: [stampScan(card, at)] } : null; }
+  returnCopy(copy) { const into = this.trial ?? this.collection; into.putBack(copy, 1); if (!this.trial) this.save(); return into.holding(copy.id, copy.card, readScan(copy.card, copy.scans[0]).at)?.id ?? copy.id; }
+  /** Ausführungen, die es von einer gescannten Karte gibt, mit Preis je Stück */
+  kinds(id, card, at) {
+    const e = this.#scanned(id, card, at), info = this.cards.info(card); if (!e || !info) return [];
+    return variants(info).filter(v => !v.special || v.id === e.variant).map(v => { const value = priceOf(info, v.id)?.trend; return { id: v.id, name: v.name, now: v.id === e.variant, price: value == null ? "kein Preis" : euro(value) }; });
+  }
+  setKind(id, card, at, variant) { const e = (this.trial ?? this.collection).setVariant(id, card, at, variant); if (e && !this.trial) this.save(); return e?.id ?? null; }
 
   /** Preis je Stück für einen Scan in Worten: „ab“ bei offener Ausführung, null, solange die Kartendaten fehlen */
-  worth(id, card) {
-    const e = this.#scanned(id, card), info = e && this.cards.info(e.card); if (!info) return null;
+  worth(id, card, at) {
+    const e = this.#scanned(id, card, at), info = e && this.cards.info(e.card); if (!info) return null;
     const { value, exact } = valueOf(info, e); return value == null ? "kein Preis" : `${exact ? "" : "ab "}${euro(value)}`;
   }
   /** Gesamtwert dieser Scans in Worten oder "", solange noch kein Preis da ist */
   pileWorth(items) {
-    const byID = new Map(this.collection.entries.map(e => [e.id, e])); let sum = 0, any = false, vague = false;
-    for (const i of items) { const e = byID.get(i.entry), info = e && e.card === i.card && this.cards.info(e.card); if (!info) continue; const { value, exact } = valueOf(info, e); if (value != null) { sum += value; any = true; vague ||= !exact; } }
+    const byID = new Map(this.collection.entries.flatMap(e => [[e.id, e], ...(e.scans ?? []).map(s => [`${e.card}|${s}`, e])])); let sum = 0, any = false, vague = false;
+    for (const i of items) { const e = byID.get(`${i.card}|${stampScan(i.card, Date.parse(i.at))}`) ?? byID.get(i.entry), info = e && e.card === i.card && this.cards.info(e.card); if (!info) continue; const { value, exact } = valueOf(info, e); if (value != null) { sum += value; any = true; vague ||= !exact; } }
     return any ? `${vague ? "ab " : ""}${euro(sum)}` : "";
   }
   /** Eintrag zu einem Scan. Die Testkarten sind nach einem Neustart weg, die Liste nicht. */
-  #scanned(id, card) { const from = this.trial ?? this.collection; return from.get(id) ?? from.entries.find(e => e.card === card) ?? (this.trial ? { card, count: 1 } : null); }
+  #scanned(id, card, at) { const from = this.trial ?? this.collection; return from.holding(id, card, at) ?? from.entries.find(e => e.card === card) ?? (this.trial ? { card, count: 1 } : null); }
   /** Empfohlener Schutz für einen Scan in Worten oder null, solange kein Preis da ist */
-  guard(id, card) {
-    const e = this.#scanned(id, card); if (!e) return null; const info = this.cards.info(e.card); return guardText(protection(valueOf(info, e), this.limits(), shinyOf(info, e)));
+  guard(id, card, at) {
+    const e = this.#scanned(id, card, at); if (!e) return null; const info = this.cards.info(e.card); return guardText(protection(valueOf(info, e), this.limits(), shinyOf(info, e)));
   }
+
+  /** Wertstufe dazu: "ohne", "huelle", "toploader", "premium" oder null */
+  guardLevel(id, card, at) { const e = this.#scanned(id, card, at), info = e && this.cards.info(e.card); return info ? protection(valueOf(info, e), this.limits(), shinyOf(info, e)).level : null; }
 
   /** Vergleicht die Aufnahme mit dem Originalbild und trägt die Ausführung ein, wenn sie klar ist.
    *  @param compare führt die Messung im Hintergrund aus @returns { entry, name, note } oder null */
-  async judge(id, card, language, compare, stamp = null) {
-    const into = this.trial ?? this.collection, real = !this.trial;
+  async judge({ entry: id, language, at: when }, card, compare, stamp = null) {
+    const into = this.trial ?? this.collection, real = !this.trial, at = Date.parse(when);
     const info = this.cards.info(card) ?? await this.cards.load(card);
     if (!info) return null;
     const usual = variants(info).filter(v => !v.special), types = new Set(usual.map(v => v.type));
@@ -180,7 +192,7 @@ export class CollectionView {
       const kind = usual[0].name.split(" · ")[0], said = { stempel: "1. Auflage", ohne: "ohne Stempel" }[stamp.finish] ?? "Auflage offen", only = `${kind}, ${said}`, note = `Stempel ${stamp.whole.toFixed(2)}, Schriftbogen ${stamp.arc.toFixed(2)} → ${said}`;
       if (!stamp.finish) return { note, only };
       return { note, only, apply: () => {
-        const e = into.judge(id, card, stamp.finish, info); if (!e) return null;
+        const e = into.judge(id, card, stamp.finish, info, false, at); if (!e) return null;
         if (real) this.save(); if (this.visible) this.render();
         return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? only };
       } };
@@ -198,7 +210,7 @@ export class CollectionView {
     const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)} → ${finish || "offen"}`;
     if (!finish) return { note };
     return { note, finish, apply: () => {
-      const e = into.judge(id, card, finish, info, result?.wheel >= WHEEL_SURE);
+      const e = into.judge(id, card, finish, info, result?.wheel >= WHEEL_SURE, at);
       if (!e) return null;
       if (real) this.save(); if (this.visible) this.render();
       return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? null };
@@ -214,7 +226,7 @@ export class CollectionView {
   /** Für die Schadenssuche nach dem Zählen. Null, wenn es zu der Karte kein Bild gibt. */
   async originalOf(card, language) { const info = this.cards.info(card) ?? await this.cards.load(card); return info?.image ? this.original(info, language) : null; }
   /** Mögliche Schäden beim Exemplar vermerken. @returns Kennung des Eintrags */
-  harm(id, card, damage) { const e = (this.trial ?? this.collection).harm(id, card, damage); if (!e) return null; if (!this.trial) this.save(); if (this.visible) this.render(); if (this.open === e.id) this.renderDetail(); return e.id; }
+  harm(id, card, damage, at) { const e = (this.trial ?? this.collection).harm(id, card, damage, at); if (!e) return null; if (!this.trial) this.save(); if (this.visible) this.render(); if (this.open === e.id) this.renderDetail(); return e.id; }
 
   // MARK: Übersicht
 
@@ -276,7 +288,7 @@ export class CollectionView {
   }
   render() {
     this.changed?.();
-    const all = this.collection.entries.map(e => this.row(e)), needle = key($("find").value), set = $("bySet").value;
+    const all = this.collection.entries.map(e => this.row(e)), words = $("find").value.trim().split(/\s+/).map(key).filter(Boolean), needle = words.length > 0, set = $("bySet").value;
     const total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0), without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), vague = all.some(r => r.price.value != null && !r.price.exact);
     const dates = all.map(r => r.info?.pricing?.cardmarket?.updated?.slice(0, 10) ?? r.options.find(v => v.market)?.market.updated?.slice(0, 10)).filter(Boolean).sort();
     const different = new Set(all.map(r => sameKind(r.entry))).size, count = this.collection.count;
@@ -297,7 +309,7 @@ export class CollectionView {
     for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "sprache", "premium"].includes(f); }
     const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
-      && (!needle || [...Object.values(r.card.names), r.card.name, r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => keyOf(t).includes(needle))));
+      && fitsWords(words, [...Object.values(r.card.names), r.card.name, r.card.set.name, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].map(keyOf), r.card.local));
     const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => byName.compare(a.card.name, b.card.name), nummer: (a, b) => byName.compare(a.card.set.name, b.card.set.name) || byNumber.compare(a.card.local, b.card.local) }[$("sort").value];
     rows.sort(order);
     const assumed = this.filter === "sprache" ? rows.filter(r => r.entry.guess) : [], tongues = [...new Set(assumed.map(r => this.languages[r.entry.language]))];
@@ -494,7 +506,7 @@ export class CollectionView {
     // Preis, Verlauf und Schutz in einem Kasten
     const past = Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1), value = [], below = [];
     const trend = (name, text, days = []) => value.push(element("div", { className: "trend" }, element("div", {}, element("p", { className: "sub", textContent: name }), element("p", { className: "worth", textContent: text })), this.step(days)));
-    if (price?.trend != null) { trend("Preistrend Cardmarket", euro(price.trend), past); below.push(`Stand ${day(price.updated)}.`); }
+    if (price?.trend != null) { trend(price.listed == null ? "Preistrend Cardmarket" : "Durchschnitt bei Cardmarket", euro(price.trend), past); below.push(price.listed == null ? `Stand ${day(price.updated)}.` : `Stand ${day(price.updated)}. Der Preistrend steht gerade auf ${euro(price.listed)} und passt nicht zu den letzten Verkäufen. Deshalb zählt der Durchschnitt.`); }
     else if (r.price.value != null) { trend("Preistrend Cardmarket", r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value)); value.push(element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." })); }
     else value.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten. Das Bild ist ein Beispiel, der Hintergrund kann je nach Druckjahr etwas anders aussehen." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
     if (r.move?.way) value.push(element("p", { className: `move-note ${r.move.way > 0 ? "up" : "down"}`, textContent: `${r.move.way > 0 ? "▲ Gestiegen" : "▼ Gefallen"}: 7 Tage ${euro(r.move.to)}, 30 Tage ${euro(r.move.from)} (${percent(r.move.percent)})` }));
@@ -526,6 +538,11 @@ export class CollectionView {
       const other = $("other"); other.replaceChildren(...options.filter(v => v.id !== entry.variant).map(v => element("button", { type: "button", textContent: v.name, onclick: () => { const e = this.collection.split(entry.id, { variant: v.id }); if (e) { this.open = e.id; this.save(); this.renderDetail(); $("detail").scrollTop = 0; } } }))); other.hidden = false;
     } }), element("div", { id: "other", hidden: true }));
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", { className: "box" }, ...mine));
+    { // Wann welches Exemplar gescannt wurde, das neueste zuerst
+      const scans = (entry.scans ?? []).map(s => readScan(entry.card, s)).reverse(), rest = entry.count - scans.length, when = at => `${new Date(at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })} Uhr`;
+      const rows = scans.map(s => line(when(s.at), s.valid ? `Code ${s.code}` : `Code ${s.code} passt nicht`, s.valid ? "scanned" : "scanned odd")); if (rest) rows.push(element("p", { className: "sub", textContent: scans.length ? `${rest} weitere${rest === 1 ? "s" : ""} ohne Zeitpunkt` : "Zeitpunkt nicht bekannt" }));
+      parts.push(element("h3", { textContent: "Gescannt" }), element("div", { className: "box" }, ...rows.splice(0, 4), ...(rows.length ? [element("details", {}, element("summary", { textContent: "Alle anzeigen" }), ...rows)] : [])), element("p", { className: "hint", textContent: "Der Prüfcode gehört zu Karte und Zeitpunkt. Damit zählt derselbe Scan nie zweimal." }));
+    }
     parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `${copies.length > 1 ? "Diese" : "Alle"} ${entry.count} löschen`]] : [[1, copies.length > 1 ? "Dieses Exemplar löschen" : "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
     if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.guess ? null : entry.language, true)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
 
@@ -539,7 +556,7 @@ export class CollectionView {
     if (moves.length) parts.push(element("h3", { textContent: "Fähigkeiten und Attacken" }), element("div", { className: "box" }, ...moves.map(m => element("div", { className: "move" }, element("div", {}, element("strong", { textContent: m.name ?? "" }), m.damage != null ? element("b", { textContent: m.damage }) : null), m.kind ? element("small", { textContent: m.kind }) : null, m.effect ? element("p", { textContent: m.effect }) : null))));
     if (info?.effect) parts.push(element("h3", { textContent: "Kartentext" }), element("p", { className: "box text", textContent: info.effect }));
     if (info?.description) parts.push(element("h3", { textContent: "Beschreibung" }), element("p", { className: "box text", textContent: info.description }));
-    parts.push(element("p", { className: "hint", textContent: `Hinzugefügt am ${new Date(entry.added).toLocaleDateString("de-DE")}. Kartendaten und Preise: TCGdex.` }));
+    parts.push(element("p", { className: "hint", textContent: `Kartendaten und Preise: TCGdex.` }));
 
     // Bild nicht neu laden, wenn sich nur Angaben ändern.
     const body = $("detailBody"), before = body.querySelector(".large"), image = `${entry.card}|${info?.image}|${entry.variant}`;
@@ -573,6 +590,12 @@ export class CollectionView {
 
   // MARK: Sicherung auf GitHub
 
+  /** Meldung für Start und Scanner, wenn neue Karten nicht gesichert werden, sonst null: [Überschrift, Erklärung] */
+  backupTrouble(now = Date.now()) {
+    const c = this.cloud; if (!c.connected) return null;
+    if (c.state === "streit") return ["Sicherung wartet auf dich", "Es gibt zwei Stände. Tippe, um zu wählen."]; if (c.state === "fehler") return ["Sicherung steht still", "Neue Karten sind nur auf diesem Handy. Tippe für die Lösung."];
+    return c.at && ["offline", "wartet"].includes(c.state) && now - c.at > 24 * 3600e3 ? ["Seit über einem Tag nicht gesichert", "Sobald du Internet hast, holt Foliant es nach."] : null;
+  }
   cloudText() {
     const c = this.cloud, when = c.at ? new Date(c.at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : null, last = when ? ` Zuletzt gesichert: ${when}.` : "";
     return { aus: this.collection.count ? `Nicht verbunden. ${this.collection.count === 1 ? "1 Karte ist" : `${this.collection.count.toLocaleString("de-DE")} Karten sind`} nur auf diesem Gerät gespeichert.` : "Noch nicht verbunden.", bereit: `Verbunden.${last}`, wartet: `Neue Änderungen werden gleich gesichert.${last}`, laeuft: "Wird gesichert …", gut: this.collection.count ? `Alles gesichert: ${this.collection.count === 1 ? "1 Karte" : `${this.collection.count.toLocaleString("de-DE")} Karten`}, ${when}.` : "Verbunden, aber die Sammlung auf diesem Gerät ist leer. Es gibt noch nichts zu sichern.", offline: `${c.error}${last}`, fehler: `${c.error}${last}`, streit: "Auf GitHub liegt ein anderer Stand. Bitte entscheide, welcher gilt." }[c.state];
