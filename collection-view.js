@@ -279,7 +279,7 @@ export class CollectionView {
     const all = this.collection.entries.map(e => this.row(e)), needle = key($("find").value), set = $("bySet").value;
     const total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0), without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), vague = all.some(r => r.price.value != null && !r.price.exact);
     const dates = all.map(r => r.info?.pricing?.cardmarket?.updated?.slice(0, 10) ?? r.options.find(v => v.market)?.market.updated?.slice(0, 10)).filter(Boolean).sort();
-    const different = new Set(all.map(r => r.entry.card)).size, count = this.collection.count;
+    const different = new Set(all.map(r => sameKind(r.entry))).size, count = this.collection.count;
     $("summary").textContent = all.length ? [`${different} verschiedene`, dates.length && `Preise vom ${dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} bis ${day(dates.at(-1))}`}`].filter(Boolean).join(" · ") : ""; $("welcome").hidden = all.length > 0; $("value").hidden = !all.length;
     $("amount").textContent = count.toLocaleString("de-DE");
     $("total").textContent = all.length && without === count ? "–" : `${vague ? "ab " : ""}${euro(total)}`;
