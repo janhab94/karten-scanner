@@ -546,7 +546,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels 
   if (ok && !loose && best.nameSimilarity >= 0.9 && best.numberMatches) teach(items[0], true);
   if (ok) { book(items[0]); if (!late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
   save(); render(); pictures.keep([items[0]]);
-  setStatus(ok ? shield(items[0]) ? `${best.card.name} → ${shield(items[0])}` : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
+  setStatus(ok ? price(items[0]) ? headline(items[0]) : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   if (flash) setStatus(`${best.card.name}: liegen lassen, Glanz wird geprüft …`, "good", 6); else beep(ok ? (outcome.repeats ? "double" : "high") : "low");
 }
 
@@ -678,7 +678,7 @@ const rows = new WeakMap();
 const isOpen = i => !i.verdict && (settings.test || !i.card);
 function render() {
   if (tab !== "scan") { unseen = true; return; }
-  const pile = pileOf(items, settings.pileFrom); $("count").firstElementChild.textContent = pile.toLocaleString("de-DE"); $("count").classList.toggle("many", pile > 999); $("count").ariaLabel = `${pile} im Stapel. Tippen, um neu zu zählen`;
+  const pile = pileOf(items, settings.pileFrom); $("count").firstElementChild.textContent = pile.toLocaleString("de-DE"); $("count").classList.toggle("many", pile > 999); const pileWorth = settings.test || !pile ? "" : collection?.pileWorth(items.slice(0, pile).filter(i => !judging.has(i))) ?? ""; $("count").lastElementChild.textContent = pileWorth; $("count").ariaLabel = `${pile} im Stapel${pileWorth && `, Wert ${pileWorth}`}. Tippen, um neu zu zählen`;
   $("testBar").hidden = !settings.test;
   $("mode").hidden = !settings.test;
   for (const b of document.querySelectorAll("#mode button")) b.setAttribute("aria-pressed", (b.dataset.mode === "test") === settings.test);
@@ -686,11 +686,11 @@ function render() {
   $("quick").hidden = !settings.test || !waiting.length; $("reviewTop").hidden = settings.test || !waiting.length; $("reviewTop").textContent = `${waiting.length.toLocaleString("de-DE")} prüfen`; $("review").textContent = `Karten prüfen (${waiting.length})`; $("allRight").hidden = !known;
   shareState(); $("empty").hidden = items.length > 0;
   const show = (item, tag) => { // unveränderte Zeilen behalten, sonst entstünde bei jedem Scan die ganze Liste samt Bildern neu
-    const guard = shield(item), state = [tag, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.damage, !!collection?.collection.get(item.entry), item.booked, label(item.card ?? item.candidates[0]).name].join("|"), before = rows.get(item);
+    const guard = shield(item), worth = price(item), state = [tag, worth, item.card, item.finish, item.language, item.guessed, item.verdict, item.wrong, item.reason, guard, item.image?.length, item.image?.slice(-40), item.damage, !!collection?.collection.get(item.entry), item.booked, label(item.card ?? item.candidates[0]).name].join("|"), before = rows.get(item);
     if (before?.state === state) return before.node;
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language] && languages[item.language] + (item.guessed ? " (angenommen)" : "")].filter(Boolean).join(" · ") }));
-    if (guard) text.append(element("div", { className: `guard ${/Toploader|Premium/.test(guard) ? "strong" : ""}`, textContent: guard }));
+    if (guard || worth) text.append(element("div", { className: `guard ${/Toploader|Premium/.test(guard) ? "strong" : ""}` }, ...(worth ? [element("b", { textContent: worth })] : []), ...(guard ? [element("span", { textContent: guard })] : [])));
     if (item.damage && item.card === item.booked) text.append(collection.collection.get(item.entry) ? element("button", { type: "button", className: "harmed", textContent: `Mögliche Schäden: ${item.damage}`, onclick: () => collection.show1(item.entry) }) : element("div", { className: "why", textContent: `Mögliche Schäden: ${item.damage}` }));
     if (item.reason && !item.verdict) text.append(element("div", { className: "why", textContent: item.reason }));
     const actions = element("div", { className: "actions" });
@@ -958,10 +958,13 @@ $("stage").addEventListener("pointerdown", e => {
   $("stage").onpointerup = $("stage").onpointercancel = () => { $("stage").onpointermove = $("stage").onpointerup = $("stage").onpointercancel = null; saveSettings(); };
 });
 const shield = item => item?.card && item.entry && !judging.has(item) ? collection?.guard(item.entry, item.card) ?? null : null;
+/** Preis der gescannten Karte in Worten. Er wartet wie der Schutz, bis die Ausführung geprüft ist. */
+const price = item => item?.card && item.entry && !judging.has(item) ? collection?.worth(item.entry, item.card) ?? null : null;
+const headline = item => [[label(item.card).name, price(item)].filter(Boolean).join(" · "), shield(item)].filter(Boolean).join(" → ");
 /** Der Preis kommt oft erst nach dem Scan. Liegt die Karte noch da, steht die Empfehlung auch über dem Kamerabild. */
 function priced(card) {
   render(); const item = items[0];
-  if (item?.card === card && engine.phase === "waiting" && !isManual && !flashing && shield(item)) setStatus(`${label(card).name} → ${shield(item)}`, "good", 4);
+  if (item?.card === card && engine.phase === "waiting" && !isManual && !flashing && price(item)) setStatus(headline(item), "good", 4);
 }
 const limitFields = { sleeve: "sleeveFrom", toploader: "topFrom", premium: "premiumFrom" };
 function showLimits() {

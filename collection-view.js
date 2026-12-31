@@ -1,11 +1,11 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
-import { Cards, catalogPicture } from "./lib/cards.js";
+import { Cards, isGerman, pictureSources } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
 import { Collection, CONDITIONS, facts, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, shinyOf, together, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describe, suggestion } from "./lib/damage.js";
-import { shineOf } from "./lib/foil.js";
+import { shineOf, windowOf } from "./lib/foil.js";
 import { finishOf, WHEEL_SURE } from "./lib/shine.js";
 import { key } from "./lib/text.js";
 import { repair, repairOf } from "./lib/unstamp.js";
@@ -13,7 +13,8 @@ import { logoReverse, signsOf } from "./lib/variant-signs.js";
 
 const $ = id => document.getElementById(id);
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c != null)); return e; };
-const euro = v => v == null ? "–" : v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
+const gone = new Set(); // Bildadressen, die es nicht gibt. Sonst würde jede bei jedem Anzeigen neu gefragt
+export const euro = v => v == null ? "–" : v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 const percent = v => `${v < 0 ? "−" : "+"}${Math.abs(v).toLocaleString("de-DE", { maximumFractionDigits: 0 })}\u00a0%`;
 const keys = new Map(), keyOf = t => { let k = keys.get(t); if (k == null) keys.set(t, k = key(t)); return k; }; // sonst rechnet jeder Buchstabe der Suche alle Namen neu um
 const byName = new Intl.Collator("de"), byNumber = new Intl.Collator("de", { numeric: true });
@@ -148,10 +149,22 @@ export class CollectionView {
   }
   remove(id, card) { if (this.trial) { this.trial.remove(id, card); return; } if (this.collection.remove(id, card)) this.save(); }
 
+  /** Preis je Stück für einen Scan in Worten: „ab“ bei offener Ausführung, null, solange die Kartendaten fehlen */
+  worth(id, card) {
+    const e = this.#scanned(id, card), info = e && this.cards.info(e.card); if (!info) return null;
+    const { value, exact } = valueOf(info, e); return value == null ? "kein Preis" : `${exact ? "" : "ab "}${euro(value)}`;
+  }
+  /** Gesamtwert dieser Scans in Worten oder "", solange noch kein Preis da ist */
+  pileWorth(items) {
+    const byID = new Map(this.collection.entries.map(e => [e.id, e])); let sum = 0, any = false, vague = false;
+    for (const i of items) { const e = byID.get(i.entry), info = e && e.card === i.card && this.cards.info(e.card); if (!info) continue; const { value, exact } = valueOf(info, e); if (value != null) { sum += value; any = true; vague ||= !exact; } }
+    return any ? `${vague ? "ab " : ""}${euro(sum)}` : "";
+  }
+  /** Eintrag zu einem Scan. Die Testkarten sind nach einem Neustart weg, die Liste nicht. */
+  #scanned(id, card) { const from = this.trial ?? this.collection; return from.get(id) ?? from.entries.find(e => e.card === card) ?? (this.trial ? { card, count: 1 } : null); }
   /** Empfohlener Schutz für einen Scan in Worten oder null, solange kein Preis da ist */
   guard(id, card) {
-    const from = this.trial ?? this.collection, e = from.get(id) ?? from.entries.find(e => e.card === card) ?? (this.trial ? { card, count: 1 } : null); // die Testkarten sind nach einem Neustart weg, die Liste nicht
-    if (!e) return null; const info = this.cards.info(e.card); return guardText(protection(valueOf(info, e), this.limits(), shinyOf(info, e)));
+    const e = this.#scanned(id, card); if (!e) return null; const info = this.cards.info(e.card); return guardText(protection(valueOf(info, e), this.limits(), shinyOf(info, e)));
   }
 
   /** Vergleicht die Aufnahme mit dem Originalbild und trägt die Ausführung ein, wenn sie klar ist.
@@ -234,19 +247,23 @@ export class CollectionView {
   /** Bild mit nachgestelltem Glanz der Ausführung. */
   shiny(entry, info, variant, large = false) {
     const box = element("div", { className: "foil" }, this.picture(entry, info, large, variant)), { area, pattern } = shineOf(info, variant);
-    if (area) box.append(element("i", { className: `shine ${area} ${pattern}` }));
+    if (area) { const [l, t, r, b] = windowOf(info); box.append(element("i", { className: `shine ${area} ${pattern}`, style: `--l:${l}%;--t:${t}%;--r:${r}%;--b:${b}%` })); }
     if (logoReverse(info, variant)) box.append(element("img", { className: "logo", alt: "", crossOrigin: "anonymous", loading: "lazy", src: `https://assets.tcgdex.net/en/ex/${info.set.id}/logo.webp`, onerror: e => e.target.remove() }));
     return box;
   }
   picture(entry, info, large = false, variant = variants(info).find(v => v.id === entry.variant)) {
     const own = entry.photo ?? this.photoOf(entry.card), name = this.card(entry.card).name;
     const fallback = () => own ? element("img", { src: own, alt: name }) : element("div", { className: "nopicture", textContent: name });
-    const url = catalogPicture(entry.card, info, large); if (!url) return fallback();
+    const all = pictureSources(entry.card, info, large, entry.language), urls = all.filter(u => !gone.has(u)); if (!urls.length) return fallback();
     const img = element("img", { crossOrigin: "anonymous", loading: large ? "eager" : "lazy", alt: name });
-    img.onerror = () => img.replaceWith(fallback());
-    const bare = variant ? !variant.first : entry.finish === "ohne", kind = repairOf(entry.card, bare); // das Katalogbild trägt den Stempel, dieses Exemplar nicht
-    if (kind) { img.style.visibility = "hidden"; img.onload = () => { img.onload = null; const fixed = repair(img, entry.card, kind); if (fixed) img.src = fixed; img.style.visibility = ""; }; }
-    img.src = url;
+    const bare = variant ? !variant.first : entry.finish === "ohne";
+    const load = () => {
+      const url = urls.shift(), german = isGerman(url), kind = repairOf(entry.card, bare, german); // das Katalogbild trägt den Stempel, dieses Exemplar nicht
+      img.style.visibility = kind ? "hidden" : ""; img.onload = kind ? () => { img.onload = null; const fixed = repair(img, entry.card, kind, german); if (fixed) img.src = fixed; img.style.visibility = ""; } : null;
+      img.onerror = () => { if (navigator.onLine) gone.add(url); if (urls.length) load(); else img.replaceWith(fallback()); };
+      img.src = url;
+    };
+    load();
     return img;
   }
   spokenName(e) { return this.languages[e.language] ? this.languages[e.language] + (e.guess ? " (angenommen)" : "") : "Sprache offen"; }
@@ -512,8 +529,9 @@ export class CollectionView {
     parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `${copies.length > 1 ? "Diese" : "Alle"} ${entry.count} löschen`]] : [[1, copies.length > 1 ? "Dieses Exemplar löschen" : "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
     if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.guess ? null : entry.language, true)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
 
-    if (options.length) parts.push(element("h3", { textContent: options.length > 1 ? "Daran erkennst du die Ausführung" : "Ausführung" }), element("div", { className: "box looks" }, ...options.map(v => { const picture = this.shiny(entry, info, v), sign = signsOf(v, options, info, shineOf(info, v).area); if (sign.spot && info.image) picture.append(element("i", { className: `spot ${sign.has ? "" : "none"}`, style: `left:${sign.spot[0] * 100}%;top:${sign.spot[1] * 100}%` })); return element("figure", {}, picture, element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("ul", {}, ...sign.text.map(t => element("li", { textContent: t }))), sign.missing ? element("small", { textContent: sign.missing }) : null)); })),
-      element("p", { className: "hint", textContent: `Die Datenbank hat je Karte nur ein Foto. ${options.some(v => v.type !== "normal") ? "Der Glanz ist nachgestellt und sieht in echt je nach Licht anders aus. " : ""}${options.some(v => v.first) && repairOf(entry.card, true) ? "Der gestrichelte Kreis zeigt, wo der Stempel fehlt." : ""}`.trim() }));
+    const german = isGerman(pictureSources(entry.card, info, false, entry.language).find(u => !gone.has(u)) ?? "");
+    if (options.length) parts.push(element("h3", { textContent: options.length > 1 ? "Daran erkennst du die Ausführung" : "Ausführung" }), element("div", { className: "box looks" }, ...options.map(v => { const picture = this.shiny(entry, info, v), sign = signsOf(v, options, info, shineOf(info, v).area, german); if (sign.spot && info.image) picture.append(element("i", { className: `spot ${sign.has ? "" : "none"}`, style: `left:${sign.spot[0] * 100}%;top:${sign.spot[1] * 100}%` })); return element("figure", {}, picture, element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("ul", {}, ...sign.text.map(t => element("li", { textContent: t }))), sign.missing ? element("small", { textContent: sign.missing }) : null)); })),
+      element("p", { className: "hint", textContent: `Die Datenbank hat je Karte nur ein Foto. ${options.some(v => v.type !== "normal") ? "Der Glanz ist nachgestellt und sieht in echt je nach Licht anders aus. " : ""}${options.some(v => v.first) && repairOf(entry.card, true, german) ? "Der gestrichelte Kreis zeigt, wo der Stempel fehlt." : ""}`.trim() }));
 
     const list = facts(info, set);
     if (list.length) parts.push(element("h3", { textContent: "Karteninfos" }), element("dl", { className: "box" }, ...list.map(([k, v]) => line(k, v))));

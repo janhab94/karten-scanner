@@ -226,7 +226,11 @@ test("Sammlung: Sicherung und Tagesstände", () => {
   assert.equal(variants({ variants: { holo: true, normal: false } })[0].name, "Holo");
 });
 
-const { shineOf } = await import("../lib/foil.js");
+const { shineOf, windowOf } = await import("../lib/foil.js");
+test("Der Glanz sitzt auf dem Bild: Trainerkarten haben es tiefer", () => {
+  const top = (id, category) => windowOf({ set: { id }, category })[1];
+  assert.deepEqual([top("sv02", "Trainer"), top("sv02", "Pokémon"), top("base1", "Trainer"), top("base1", "Pokemon"), top("ex6", "Pokemon"), top("SV7", "Pokemon"), windowOf(null)[1]], [14.3, 9.7, 22.7, 11.4, 9.3, 9.7, 9.7]);
+});
 test("Glanz: Bereich und Muster je Ausführung", () => {
   const info = { category: "Pokémon", rarity: "Selten" }, look = (i, v) => Object.values(shineOf(i, v)).join("/");
   assert.deepEqual([look(info, { type: "normal" }), look(info, { type: "holo" }), look(info, { type: "reverse", foil: "Pokéball" }), look(info, { type: "reverse", foil: "Meisterball" }), look({ ...info, rarity: "Selten, besondere Illustration" }, { type: "holo" }), look({ category: "Trainer", rarity: "Hyperselten" }, { type: "holo", foil: "Gold" }), look(info, undefined)],
@@ -1112,10 +1116,15 @@ test("Energie ohne Nummer wird nicht angelernt, gelesene Nummern stehen beim Aus
   assert.deepEqual(matcher.numberedEnergies(["©2022 Pokémon"]), []);
 });
 test("Kartenbilder der Energien: Katalog, zweite Quelle, sonst das eigene Foto", async () => {
-  const src = readFileSync(new URL("../lib/cards.js", import.meta.url), "utf8"), catalogPicture = new Function(`${src.slice(src.indexOf("const PLAIN"), src.indexOf("export class")).replace("export ", "")}; return catalogPicture;`)();
+  const src = readFileSync(new URL("../lib/cards.js", import.meta.url), "utf8"), [catalogPicture, pictureSources, isGerman] = new Function(`${src.slice(src.indexOf("const PLAIN"), src.indexOf("export class")).replaceAll("export ", "")}; return [catalogPicture, pictureSources, isGerman];`)();
   assert.equal(catalogPicture("energie-metall", null), "https://assets.tcgdex.net/de/swsh/swsh12.5/159/low.webp"); assert.equal(catalogPicture("energie-fee", null), null);
   assert.equal(catalogPicture("sve-002", { image: undefined }), "https://images.scrydex.com/pokemon/sve-2/small"); assert.equal(catalogPicture("sve-016", null, true), "https://images.scrydex.com/pokemon/sve-16/large");
   assert.equal(catalogPicture("neo1-107", { image: "https://x/neo1/107" }, true), "https://x/neo1/107/high.webp"); assert.equal(catalogPicture("SV7-098", null), null);
+  const at = (l, p) => `https://assets.tcgdex.net/${l}/${p}`, fossil = { image: at("en", "base/base3/54") }, of = (...a) => pictureSources(...a).map(u => u.slice(26));
+  assert.deepEqual(of("base3-54", fossil, false, "de"), ["de/base/base3/54/low.webp", "en/base/base3/54/low.webp"]); assert.deepEqual(of("base3-54", fossil, false, "en"), ["en/base/base3/54/low.webp"]);
+  assert.deepEqual(of("base1-58", { image: at("en", "base/base1/58") }, false, "de"), ["en/base/base1/58/low.webp"], "vom Grundset gibt es kein deutsches Bild");
+  assert.deepEqual(of("sv04-022", { image: at("de", "sv/sv04/022") }, false, "de"), ["de/sv/sv04/022/low.webp", "en/sv/sv04/022/low.webp"]); assert.deepEqual(pictureSources("SV7-098", null), []);
+  assert.ok(isGerman(at("de", "base/base3/54/low.webp")) && !isGerman(at("en", "base/base3/54/low.webp")) && !isGerman(at("de", "sv/sv04/022/low.webp")));
 });
 
 const { signsOf, stampName, subtypeName, foilName } = await import("../lib/variant-signs.js"), { stampInPicture, stampArea, unstamp, unnumber, repairOf } = await import("../lib/unstamp.js");
@@ -1133,6 +1142,7 @@ test("Ausführungen: Jede sagt, woran man sie erkennt, auf Deutsch und Englisch 
 });
 test("Katalogbild: Stempel und Nummer verschwinden, der Rest bleibt", () => {
   assert.deepEqual([repairOf("neo1-81", true), repairOf("neo1-81", false), repairOf("gym2-107", true), repairOf("energie-metall", false), repairOf("sv01-1", true)], ["stempel", "", "", "nummer", ""]);
+  assert.deepEqual([repairOf("base2-39", true, true), repairOf("base2-20", true, true), repairOf("base2-20", true)], ["stempel", "", "stempel"]); // das deutsche Bild von Blitza trägt keinen, das englische schon
   for (const id of ["base1-4", "base1-98", "neo4-113", "gym1-132"]) { const [x, y] = stampInPicture(id); assert.ok(x > 10 && x < 460 && y > 20 && y < 660, id); }
   const [, , w, h] = stampArea([22, 369], 600), data = new Uint8ClampedArray(w * h * 4), at = (x, y) => (y * w + x) * 4;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) data.set(Math.hypot(x - w / 2, y - 27 / 62 * w) < 10 ? [10, 10, 10, 255] : [200, 120 + (x * 7 + y * 3) % 5, 60, 255], at(x, y));
