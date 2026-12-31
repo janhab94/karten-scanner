@@ -4,5 +4,5 @@ self.APP_VERSION = { number: "9.4", date: "31.12.2026" };
 self.APP_NEWS = [
   "Beim Scannen siehst du jetzt, wie viele Karten im Stapel durch sind. Nach zwei Minuten Pause beginnt die Zahl von vorn, oder du tippst sie an.",
   "Das Kamerabild sitzt tiefer, der unscharfe Rand oben ist weg.",
-  "Die Empfehlung für Hülle und Toploader steht erst da, wenn die Ausführung geprüft ist.",
+  "Beim Schutz gibt es vier Stufen: Kein Schutz, Sleeve, Sleeve + Toploader und Premium-Schutz. Holo und Reverse Holo bekommen immer ein Sleeve. Die Grenzen änderst du in den Einstellungen.",
 ];

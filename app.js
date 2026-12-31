@@ -13,7 +13,7 @@ import { spots } from "./lib/damage.js";
 import { summary, TestLog } from "./lib/testlog.js";
 import { findByText, widthOf } from "./lib/locate.js";
 import { brightness, exposureFor, Light, meter } from "./lib/light.js";
-import { Collection, PROTECTION } from "./lib/collection.js";
+import { Collection, LIMITS, withLimit } from "./lib/collection.js";
 import { pileOf } from "./lib/pile.js";
 import { FINISHES, Training } from "./training.js";
 import { Reports } from "./lib/reports.js";
@@ -28,7 +28,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, sleeve: 1, toploader: 10, light: "auto", test: false, report: false, lamp: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, light: "auto", test: false, report: false, lamp: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 const pictures = new Pictures();
@@ -177,7 +177,7 @@ async function prepare() {
     matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
     relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
-    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader }), priced, emptied, room });
+    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium, holo: settings.holoSleeve }), priced, emptied, room });
     if (settings.test) collection.trial = trial;
     matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); };
  home = new HomeView({ collection, open: () => items.filter(i => !i.card && i.verdict !== "unbekannt").length, review: () => $("review").onclick(), goTo });
@@ -688,7 +688,7 @@ function render() {
     if (before?.state === state) return before.node;
     const { name, sub } = item.card ? label(item.card) : { name: "Nicht sicher erkannt", sub: item.candidates[0] ? `Vielleicht ${label(item.candidates[0]).name}` : "Kein Vorschlag" };
     const text = element("div", {}, element("strong", { textContent: name }), element("span", { className: "sub", textContent: [sub, item.card && item.finish, item.card && languages[item.language] && languages[item.language] + (item.guessed ? " (angenommen)" : "")].filter(Boolean).join(" · ") }));
-    if (guard) text.append(element("div", { className: `guard ${guard.includes("Toploader") ? "strong" : ""}`, textContent: guard }));
+    if (guard) text.append(element("div", { className: `guard ${/Toploader|Premium/.test(guard) ? "strong" : ""}`, textContent: guard }));
     if (item.damage && item.card === item.booked) text.append(collection.collection.get(item.entry) ? element("button", { type: "button", className: "harmed", textContent: `Mögliche Schäden: ${item.damage}`, onclick: () => collection.show1(item.entry) }) : element("div", { className: "why", textContent: `Mögliche Schäden: ${item.damage}` }));
     if (item.reason && !item.verdict) text.append(element("div", { className: "why", textContent: item.reason }));
     const actions = element("div", { className: "actions" });
@@ -906,7 +906,7 @@ $("reportNow").onclick = () => reports.send(true);
 
 const markLook = () => { for (const b of document.querySelectorAll("#look button")) b.setAttribute("aria-pressed", b.dataset.look === settings.look); };
 for (const b of document.querySelectorAll("#look button")) b.onclick = () => { settings.look = b.dataset.look; saveSettings(); showLook(); markLook(); };
-const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; $("finish").value = settings.finish; $("lamp").checked = settings.lamp; markLook(); showReports(); };
+const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; showLimits(); $("finish").value = settings.finish; $("lamp").checked = settings.lamp; markLook(); showReports(); };
 // MARK: Ausschnitt einrichten
 
 $("aimOpen").onclick = () => {
@@ -955,16 +955,21 @@ $("stage").addEventListener("pointerdown", e => {
   $("stage").onpointermove = m => { moveTo(midX - (m.clientX - e.clientX) / k, midY - (m.clientY - e.clientY) / k); };
   $("stage").onpointerup = $("stage").onpointercancel = () => { $("stage").onpointermove = $("stage").onpointerup = $("stage").onpointercancel = null; saveSettings(); };
 });
-const shield = item => item?.card && item.entry && !judging.has(item) ? PROTECTION[collection?.guard(item.entry, item.card)] ?? null : null;
+const shield = item => item?.card && item.entry && !judging.has(item) ? collection?.guard(item.entry, item.card) ?? null : null;
 /** Der Preis kommt oft erst nach dem Scan. Liegt die Karte noch da, steht die Empfehlung auch über dem Kamerabild. */
 function priced(card) {
   render(); const item = items[0];
   if (item?.card === card && engine.phase === "waiting" && !isManual && !flashing && shield(item)) setStatus(`${label(card).name} → ${shield(item)}`, "good", 4);
 }
-for (const [id, name] of [["sleeveFrom", "sleeve"], ["topFrom", "toploader"]]) $(id).onchange = () => {
-  const v = $(id).valueAsNumber; if (v >= 0) settings[name] = v; settings.toploader = Math.max(settings.sleeve, settings.toploader);
-  $("sleeveFrom").value = settings.sleeve; $("topFrom").value = settings.toploader; saveSettings(); render();
-};
+const limitFields = { sleeve: "sleeveFrom", toploader: "topFrom", premium: "premiumFrom" };
+function showLimits() {
+  for (const [name, id] of Object.entries(limitFields)) $(id).value = settings[name];
+  $("noGuard").textContent = `Unter ${settings.sleeve.toLocaleString("de-DE")} €: kein Schutz. Es zählt der Cardmarket-Preis je Karte.`; $("holoSleeve").checked = settings.holoSleeve; $("limitsReset").hidden = settings.holoSleeve && Object.entries(LIMITS).every(([name, v]) => settings[name] === v);
+}
+const setLimits = limits => { Object.assign(settings, limits); saveSettings(); showLimits(); render(); };
+for (const [name, id] of Object.entries(limitFields)) $(id).onchange = () => setLimits(withLimit({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium }, name, $(id).valueAsNumber));
+$("limitsReset").onclick = () => setLimits({ ...LIMITS, holoSleeve: true });
+$("holoSleeve").onchange = () => setLimits({ holoSleeve: $("holoSleeve").checked });
 $("stand").onchange = () => { settings.stand = $("stand").checked; if (engine) engine.options.stand = settings.stand; saveSettings(); };
 $("sound").onchange = () => { settings.sound = $("sound").checked; saveSettings(); };
 $("finish").onchange = () => { settings.finish = $("finish").value; saveSettings(); };

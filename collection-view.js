@@ -2,7 +2,7 @@
 import { Cards, catalogPicture } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
-import { Collection, CONDITIONS, facts, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, together, valueOf, variants, worthByDay } from "./lib/collection.js";
+import { Collection, CONDITIONS, facts, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, sameKind, settledVariant, shinyOf, together, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describe, suggestion } from "./lib/damage.js";
 import { shineOf } from "./lib/foil.js";
@@ -148,10 +148,10 @@ export class CollectionView {
   }
   remove(id, card) { if (this.trial) { this.trial.remove(id, card); return; } if (this.collection.remove(id, card)) this.save(); }
 
-  /** Empfohlener Schutz für einen Scan: Name aus PROTECTION oder null, solange kein Preis da ist */
+  /** Empfohlener Schutz für einen Scan in Worten oder null, solange kein Preis da ist */
   guard(id, card) {
     const from = this.trial ?? this.collection, e = from.get(id) ?? from.entries.find(e => e.card === card) ?? (this.trial ? { card, count: 1 } : null); // die Testkarten sind nach einem Neustart weg, die Liste nicht
-    return e ? protection(valueOf(this.cards.info(e.card), e), this.limits()) : null;
+    if (!e) return null; const info = this.cards.info(e.card); return guardText(protection(valueOf(info, e), this.limits(), shinyOf(info, e)));
   }
 
   /** Vergleicht die Aufnahme mit dem Originalbild und trägt die Ausführung ein, wenn sie klar ist.
@@ -229,7 +229,7 @@ export class CollectionView {
   card(id) { return this.matcher.byID.get(id) ?? { id, name: id, local: "", set: { name: "", official: 0, id: "" }, names: {} }; }
   row(entry) {
     const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry);
-    return { entry, card, info, price, move: moveOf(info, entry), guard: protection(price, this.limits()), options: variants(info), open: !entry.variant && variants(info).length > 1 };
+    return { entry, card, info, price, move: moveOf(info, entry), guard: protection(price, this.limits(), shinyOf(info, entry)), options: variants(info), open: !entry.variant && variants(info).length > 1 };
   }
   /** Bild mit nachgestelltem Glanz der Ausführung. */
   shiny(entry, info, variant, large = false) {
@@ -276,8 +276,8 @@ export class CollectionView {
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${inSet.get(s.id)})`, s.id, false, s.id === set)));
     const copies = new Map(); for (const e of this.collection.entries) copies.set(sameKind(e), (copies.get(sameKind(e)) ?? 0) + e.count);
-    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "sprache" ? r.entry.guess || !r.entry.language : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", sprache: "Sprache prüfen", toploader: "Toploader", huelle: "Hülle" };
-    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "sprache"].includes(f); }
+    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "sprache" ? r.entry.guess || !r.entry.language : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard.level === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", sprache: "Sprache prüfen", premium: "Premium-Schutz", toploader: "Toploader", huelle: "Sleeve" };
+    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "sprache", "premium"].includes(f); }
     const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && (!needle || [...Object.values(r.card.names), r.card.name, r.card.set.name, r.card.local, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].some(t => keyOf(t).includes(needle))));
@@ -483,7 +483,7 @@ export class CollectionView {
     if (r.move?.way) value.push(element("p", { className: `move-note ${r.move.way > 0 ? "up" : "down"}`, textContent: `${r.move.way > 0 ? "▲ Gestiegen" : "▼ Gefallen"}: 7 Tage ${euro(r.move.to)}, 30 Tage ${euro(r.move.from)} (${percent(r.move.percent)})` }));
     if (price) value.push(this.chart(past, "Preis"));
     if (price?.trend != null && entry.count > 1) value.push(line(`${entry.count} Stück zusammen`, euro(price.trend * entry.count)));
-    if (r.guard) { value.push(line("Schutz", PROTECTION[r.guard], r.guard === "toploader" ? "strong" : "")); if (r.open) below.push("Der Schutz richtet sich vorsichtshalber nach dem höchsten möglichen Preis."); }
+    if (r.guard.level) { value.push(line("Schutz", guardText(r.guard), ["toploader", "premium"].includes(r.guard.level) ? "strong" : "")); if (r.guard.more) below.push(`Je nach Ausführung wäre es „${PROTECTION[r.guard.more]}“. Wähle die Ausführung, dann steht der Schutz fest.`); }
     if (price) {
       const rows = [["Günstigstes Angebot", price.low], ["Durchschnitt 30 Tage", price.avg30], ["Durchschnitt 7 Tage", price.avg7], ["Durchschnitt 1 Tag", price.avg1]].filter(([, v]) => v != null).map(([k, v]) => line(k, euro(v)));
       if (price.us != null) rows.push(line("US-Markt (TCGplayer)", price.us.toLocaleString("de-DE", { style: "currency", currency: "USD" })));

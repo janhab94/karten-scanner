@@ -102,7 +102,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
     <div id="findRow"><input id="find" type="search" placeholder="Name, Nummer oder Set" aria-label="Sammlung durchsuchen" autocomplete="off"><button id="filterOpen" type="button" aria-expanded="false" aria-controls="filterBox">Filter</button></div>
   </div>
   <div id="filterBox" hidden>
-    <div id="filters"><button type="button" data-filter="alle">Alle</button><button type="button" data-filter="steigt" hidden>▲ Gestiegen</button><button type="button" data-filter="faellt" hidden>▼ Gefallen</button><button type="button" data-filter="doppelt">Doppelte</button><button type="button" data-filter="offen">Ausführung offen</button><button type="button" data-filter="sprache" hidden>Sprache prüfen</button><button type="button" data-filter="toploader">Toploader</button><button type="button" data-filter="huelle">Hülle</button></div>
+    <div id="filters"><button type="button" data-filter="alle">Alle</button><button type="button" data-filter="steigt" hidden>▲ Gestiegen</button><button type="button" data-filter="faellt" hidden>▼ Gefallen</button><button type="button" data-filter="doppelt">Doppelte</button><button type="button" data-filter="offen">Ausführung offen</button><button type="button" data-filter="sprache" hidden>Sprache prüfen</button><button type="button" data-filter="premium" hidden>Premium-Schutz</button><button type="button" data-filter="toploader">Toploader</button><button type="button" data-filter="huelle">Sleeve</button></div>
     <div id="selects"><select id="bySet" aria-label="Set"></select><select id="sort" aria-label="Sortierung"><option value="neu">Neueste</option><option value="wert">Wert</option><option value="name">Name</option><option value="nummer">Set, Nummer</option></select></div>
   </div>
   <div id="line" hidden><span id="sorted"></span><button id="choose" type="button">Auswählen</button></div>
@@ -128,10 +128,13 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
   <div id="look" class="segments" role="group" aria-labelledby="lookTitle"><button type="button" data-look="dunkel">Dunkel</button><button type="button" data-look="hell">Hell</button><button type="button" data-look="auto">Automatisch</button></div>
   <h2>Wertvolle Karten schützen</h2>
   <div class="group">
-    <label class="row"><span>Hülle ab</span><span class="amount"><input id="sleeveFrom" type="number" inputmode="decimal" min="0" step="0.5"> €</span></label>
-    <label class="row"><span>Toploader ab</span><span class="amount"><input id="topFrom" type="number" inputmode="decimal" min="0" step="1"> €</span></label>
+    <label class="row"><span>Sleeve ab</span><span class="amount"><input id="sleeveFrom" type="number" inputmode="decimal" min="0" step="0.5"> €</span></label>
+    <label class="row"><span>Sleeve + Toploader ab</span><span class="amount"><input id="topFrom" type="number" inputmode="decimal" min="0" step="1"> €</span></label>
+    <label class="row"><span>Premium-Schutz ab<small>Zum Beispiel ein Magnethalter</small></span><span class="amount"><input id="premiumFrom" type="number" inputmode="decimal" min="0" step="1"> €</span></label>
+    <label class="row"><span>Holo immer ins Sleeve<small>Auch Reverse Holo, egal wie günstig</small></span><input id="holoSleeve" type="checkbox"></label>
+    <button id="limitsReset" type="button" hidden>Auf Standard zurücksetzen</button>
   </div>
-  <p class="under">Nach Cardmarket-Preis je Karte</p>
+  <p class="under" id="noGuard"></p>
   <h2 id="data">Sammlung sichern</h2>
   <div class="group">
     <button id="export" type="button">Als Datei sichern</button>

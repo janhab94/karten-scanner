@@ -189,7 +189,7 @@ test("spätes Ergebnis der vorigen Karte wird verworfen", () => {
 });
 
 // MARK: Sammlung
-const { Collection, addDay, facts, moveOf, worthByDay, priceOf, protection, settledVariant, valueOf, variants } = await import("../lib/collection.js");
+const { Collection, addDay, facts, moveOf, worthByDay, guardText, LIMITS, shinyOf, priceOf, protection, settledVariant, valueOf, variants, withLimit } = await import("../lib/collection.js");
 const M = (idProduct, trend, holo = 0) => ({ cardmarket: { updated: "2026-12-26T14:33:54.121Z", idProduct, trend, "trend-holo": holo, low: .02 } });
 const common = { variants_detailed: [{ type: "Normal", variantId: "n", pricing: M(1, .04, .11) }, { type: "Reverse", variantId: "r", pricing: M(1, .04, .11) }] };
 const elfun = { variants_detailed: [{ type: "Reverse", variantId: "r", pricing: M(1, .06, .07) }, { type: "Holo", variantId: "h", pricing: M(1, .06, .07) }, { type: "Reverse", foil: "Pokéball", variantId: "p", pricing: M(2, .68, .31) }] };
@@ -446,9 +446,14 @@ test("Kartenständer: rutscht dieselbe Karte noch einmal darüber, zählt sie, v
   assert.equal(held([.6, .34, .6]), "accepted", "vorher ist eine gleiche Karte nachgerutscht"); assert.equal(held([.4, 0, .4]), "accepted");
 });
 
-test("Schutz: nach Preis, offene Ausführung vorsichtig, ohne Preis keine Empfehlung", () => {
-  const p = (value, top = null, limits) => protection({ value, top }, limits);
-  assert.deepEqual([p(.99), p(1), p(9.99), p(10), p(.5, 12), p(null), p(3, null, { sleeve: 5, toploader: 20 })], ["ohne", "huelle", "huelle", "toploader", "toploader", null, "ohne"]);
+test("Schutz: nach Preis, offene Ausführung mit Hinweis, ohne Preis keine Empfehlung", () => {
+  const p = (value, top = null, limits) => protection({ value, top }, limits).level;
+  assert.deepEqual([p(.99), p(1), p(9.99), p(10), p(.5, 12), p(null), p(3, null, { sleeve: 5, toploader: 20, premium: 50 }), p(99.99), p(100), p(50, null, { sleeve: 5, toploader: 20, premium: 50 })], ["ohne", "huelle", "huelle", "toploader", "ohne", null, "ohne", "toploader", "premium", "premium"]);
+  assert.deepEqual([[7.74, 121], [7.74, 8], [12, null], [null, null]].map(([value, top]) => guardText(protection({ value, top }))), ["Sleeve, evtl. mehr", "Sleeve", "Sleeve + Toploader", null]);
+  const holo = { ...LIMITS, holo: true }, say = (value, shiny, top = null, limits = holo) => guardText(protection({ value, top }, limits, shiny));
+  assert.deepEqual([say(.1, true), say(.1, false), say(null, true), say(null, false), say(.1, null), say(3, null), say(12, true), say(.1, null, 12), say(.1, true, null, LIMITS)], ["Sleeve", "Kein Schutz", "Sleeve", null, "Kein Schutz, evtl. mehr", "Sleeve", "Sleeve + Toploader", "Kein Schutz, evtl. mehr", "Kein Schutz"]);
+  const both = { variants: { normal: true, reverse: true } }; assert.deepEqual(["normal", "reverse"].map(variant => shinyOf(both, { variant })).concat(shinyOf(both, {}), shinyOf(both, { finish: "flach" }), shinyOf(both, { finish: "glanz" }), shinyOf({ variants: { holo: true } }, {}), shinyOf(null, {})), [false, true, null, false, true, true, null]);
+  assert.deepEqual([withLimit({}, "toploader", 200), withLimit({}, "premium", .5), withLimit({ sleeve: 2 }, "sleeve", NaN)].map(l => Object.values(l)), [[1, 200, 200], [.5, .5, .5], [2, 10, 100]]);
 });
 
 test("Licht: geht im Dunkeln an, bei Spiegelung und Stillstand aus, blinkt nicht", async () => {

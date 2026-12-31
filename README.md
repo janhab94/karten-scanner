@@ -62,7 +62,7 @@ Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/col
 
 ## Schutz
 
-Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglich“, „Hülle“ (ab 1 €) oder „Hülle + Toploader“ (ab 10 €). Die Grenzen sind einstellbar. Der Preis berücksichtigt den Zustand der Karte nicht.
+Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Kein Schutz“, „Sleeve“ (ab 1 €), „Sleeve + Toploader“ (ab 10 €) oder „Premium-Schutz“ (ab 100 €). Holo und Reverse Holo bekommen unabhängig vom Preis mindestens ein Sleeve (abschaltbar). Die Grenzen sind einstellbar. Ist die Ausführung noch offen, gilt der niedrigste mögliche Preis mit dem Zusatz „evtl. mehr“. Der Preis berücksichtigt den Zustand der Karte nicht.
 
 ## Kartenständer
 
@@ -81,7 +81,7 @@ Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Ohne Hülle möglic
 
 Vier Bereiche: Start, Scannen, Sammlung, Einstellungen. Die Leiste liegt am unteren Rand und berücksichtigt den Home-Balken; quer sitzt sie links. Die Startseite (`home-view.js`) zeigt die fünf neuesten Karten als Fächer, den Gesamtwert mit der Veränderung zum letzten Tag davor, offene Prüfungen, Karten im Plus (Durchschnitt der letzten 7 Tage gegen 30 Tage, Regel `MOVE`) und die neuesten Karten. Testmodus, Lampenfoto, Anlernen und Fehlerberichte stehen in den Einstellungen unter „Erweitert“.
 
-Beim Scannen: Über dem Bild steht, wie viele Karten im jetzigen Stapel durch sind (`lib/pile.js`): alle Scans seit der letzten Pause von über zwei Minuten, auch unsichere. Antippen beginnt einen neuen Stapel. Rechts daneben öffnet „n prüfen“ die unsicheren Karten; im Testmodus steht dort der Umschalter Sammlung/Test. Die Empfehlung für Hülle und Toploader erscheint erst, wenn die Ausführung geprüft ist. Der Bildrand wird grün, wenn eine Karte erkannt ist, und orange bei einem Hinweis. Direkt unter dem Kamerabild steht die letzte Karte mit ✓ und ✗, darunter „Karten prüfen“ und Licht, Ausrichten, Jetzt scannen. „Karten prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
+Beim Scannen: Über dem Bild steht, wie viele Karten im jetzigen Stapel durch sind (`lib/pile.js`): alle Scans seit der letzten Pause von über zwei Minuten, auch unsichere. Antippen beginnt einen neuen Stapel. Rechts daneben öffnet „n prüfen“ die unsicheren Karten; im Testmodus steht dort der Umschalter Sammlung/Test. Die Schutzempfehlung erscheint erst, wenn die Ausführung geprüft ist. Der Bildrand wird grün, wenn eine Karte erkannt ist, und orange bei einem Hinweis. Direkt unter dem Kamerabild steht die letzte Karte mit ✓ und ✗, darunter „Karten prüfen“ und Licht, Ausrichten, Jetzt scannen. „Karten prüfen“ zeigt Scan und Originalbild nebeneinander (rechts wischen = richtig, links = falsch), nicht erkannte Karten zuerst mit Vorschlägen.
 
 Set, Sortierung und Filter liegen in der Sammlung hinter „Filter“. Über „Auswählen“ lassen sich mehrere Karten löschen. „Sammlung leeren“ steht in den Einstellungen und leert auch die Scan-Liste. Beides lässt sich kurz danach zurücknehmen, ein gesicherter Stand bleibt im Verlauf auf GitHub.
 
