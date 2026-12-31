@@ -27,7 +27,7 @@ const replay = (list, out, before) => async () => {
   if (!m) return r.text.slice(-200); console.log("     ", m[0]); return m[1] !== m[2] ? "nicht alle Karten gelesen" : +m[4] ? m[4] + " falsch" : before && +m[3] < before * .99 ? `nur ${m[3]} statt ${before} gezählt` : "";
 };
 const steps = {
-  version: async () => { const old = version(git("show", "origin/main:version.js")), n = v => v.split(".").reduce((s, x) => s * 1000 + +x, 0); return n(mine) > n(old) ? "" : `Version ${mine} ist nicht neuer als ${old}`; },
+  version: async () => { const old = version(git("show", "origin/main:version.js")), n = v => [0, 1, 2].reduce((s, i) => s * 1000 + +(v.split(".")[i] ?? 0), 0); /* 9.3 zählt wie 9.3.0 */ return n(mine) > n(old) ? "" : `Version ${mine} ist nicht neuer als ${old}`; },
   programm: async () => { for (const f of git("ls-files", "--cached", "--others", "--exclude-standard").split("\n").filter(f => /^(lib\/|tools\/|[^/]+$).*\.m?js$/.test(f) && existsSync(app + "/" + f))) { const r = await run("node", ["--check", f]); if (r.code) return f + ": " + r.text.slice(0, 200); } return ""; },
   start: async () => { const r = await run("node", ["tools/pruefen-offline.mjs"]); return /in Ordnung/.test(r.text) ? "" : r.text.slice(-400); },
   privat: async () => { // Das Repository ist öffentlich: keine Schlüssel, keine Adressen, keine Fotos, keine Sammlung.
