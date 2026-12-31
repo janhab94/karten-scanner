@@ -40,7 +40,7 @@ export class HomeView {
     $("homeCount").textContent = $("miniCount").textContent = cards; $("homeTotal").textContent = $("miniTotal").textContent = text;
     $("homeChange").hidden = !change; if (change) $("homeChange").replaceChildren(element("b", { className: change.amount > 0 ? "up" : "down", textContent: `${change.amount > 0 ? "▲" : "▼"} ${euro(Math.abs(change.amount))}` }), ` ${change.since}`);
     if (!count) { $("mini").hidden = true; }
-    const latest = [...new Map(together([...all].sort((a, b) => b.entry.added - a.entry.added)).map(g => [g.rows[0].entry.card, g.rows[0]])).values()], gains = together(all.filter(r => r.move?.way === 1)).map(g => g.rows[0]).sort((a, b) => b.move.amount - a.move.amount);
+    const latest = together([...all].sort((a, b) => b.entry.added - a.entry.added)).map(g => g.rows[0]), gains = together(all.filter(r => r.move?.way === 1)).map(g => g.rows[0]).sort((a, b) => b.move.amount - a.move.amount);
     // Nur neu aufbauen, wenn sich etwas geändert hat, sonst flackern die Bilder.
     const state = JSON.stringify([latest.slice(0, 10).map(r => [r.entry.id, r.entry.variant, r.info?.image, r.price.value]), gains.slice(0, 3).map(r => [r.entry.id, r.price.value, r.move.amount]), gains.length]);
     if (state === this.#shown) return; this.#shown = state;
@@ -50,6 +50,6 @@ export class HomeView {
     $("gains").replaceChildren(...gains.slice(0, 3).map(r => element("li", {}, button(r, c.picture(r.entry, r.info), element("span", {}, element("b", { textContent: r.card.name }), element("small", { textContent: `${r.card.set.name} · ${r.card.local}` })),
       element("span", { className: "gain" }, element("b", { textContent: euro(r.price.value ?? r.move.to) }), element("small", { className: "up", textContent: `▲ ${euro(r.move.amount)}` }))))));
     $("homeNew").hidden = latest.length < 6;
-    $("fresh").replaceChildren(...(latest.length < 6 ? [] : latest.slice(0, 10)).map(r => element("li", {}, button(r, c.picture(r.entry, r.info), element("b", { textContent: r.card.name }), element("small", { textContent: r.price.value == null ? "kein Preis" : `${r.price.exact ? "" : "ab "}${euro(r.price.value)}` })))));
+    $("fresh").replaceChildren(...(latest.length < 6 ? [] : latest.slice(0, 10)).map(r => element("li", {}, button(r, c.picture(r.entry, r.info), element("b", { textContent: r.card.name }), element("small", { textContent: c.variantName(r) ?? "" }), element("small", { textContent: r.price.value == null ? "kein Preis" : `${r.price.exact ? "" : "ab "}${euro(r.price.value)}` })))));
   }
 }

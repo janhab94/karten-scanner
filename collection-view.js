@@ -417,11 +417,11 @@ export class CollectionView {
   /** Löscht Exemplare nach Rückfrage. Kurz danach lässt es sich noch zurücknehmen. */
   discard(entry, n) {
     const { name } = this.card(entry.card), copy = structuredClone(entry), all = n >= entry.count;
-    if (!confirm(`${n > 1 ? `${this.collection.entries.some(e => e !== entry && e.card === entry.card) ? "Diese" : "Alle"} ${n} Exemplare von ${name}` : name} aus der Sammlung löschen?`)) return;
+    if (!confirm(`${n > 1 ? `${this.collection.entries.some(e => e !== entry && sameKind(e) === sameKind(entry)) ? "Diese" : "Alle"} ${n} Exemplare von ${name}` : name} aus der Sammlung löschen?`)) return;
     this.collection.setCount(entry.id, entry.count - n); this.save();
-    const rest = all && this.collection.entries.find(e => e.card === copy.card); if (rest) this.open = rest.id; // weitere Exemplare derselben Karte: dort weitermachen
+    const rest = all && this.collection.entries.find(e => sameKind(e) === sameKind(copy)); if (rest) this.open = rest.id; // weitere Exemplare derselben Karte und Ausführung: dort weitermachen
     if (all && !rest) $("detail").close(); else this.renderDetail();
-    this.offerUndo(`${n > 1 ? `${n}× ` : ""}${name} gelöscht`, () => { this.collection.putBack(copy, n); if (!this.collection.get(this.open)) this.open = this.collection.entries.find(e => e.card === copy.card)?.id; }, all && !rest ? document.body : $("detail"));
+    this.offerUndo(`${n > 1 ? `${n}× ` : ""}${name} gelöscht`, () => { this.collection.putBack(copy, n); if (!this.collection.get(this.open)) this.open = this.collection.entries.find(e => sameKind(e) === sameKind(copy))?.id; }, all && !rest ? document.body : $("detail"));
   }
   offerUndo(text, restore, place = document.body, seconds = 10) {
     clearTimeout(this.undoTimer); $("undoText").textContent = text; $("undo").hidden = false; place.append($("undo"));
@@ -484,8 +484,8 @@ export class CollectionView {
     const badges = [rarityOf(info), this.variantName(r)].filter(Boolean);
     if (badges.length) title.append(element("p", { className: "badges" }, ...badges.map(t => element("span", { textContent: t, className: t === "Ausführung offen" ? "open" : "" }))));
 
-    // Mehrere Einträge derselben Karte, etwa in zwei Sprachen oder als Holo und Reverse: hier umschalten
-    const copies = this.collection.entries.filter(e => e.card === entry.card), total = copies.reduce((n, e) => n + e.count, 0);
+    // Mehrere Einträge derselben Karte in derselben Ausführung, etwa in zwei Sprachen: hier umschalten. Normal, Holo und Reverse sind eigene Karten.
+    const copies = this.collection.entries.filter(e => sameKind(e) === sameKind(entry)), total = copies.reduce((n, e) => n + e.count, 0);
     if (copies.length > 1) parts.push(element("h3", { textContent: `Du hast diese Karte ${total}-mal` }), element("div", { className: "copies" }, ...copies.map(e => element("button", { type: "button", ariaPressed: e === entry, onclick: () => { this.open = e.id; this.renderDetail(); },
       textContent: `${e.count}× ${[this.spokenName(e), this.variantName(this.row(e)), e.condition].filter(Boolean).join(" · ")}` }))));
 
