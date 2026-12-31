@@ -323,10 +323,12 @@ function preview(now) {
   previewAt = now;
   if (!isCurrent()) { layout(); if (!view) return; }
   const { screen: r } = view, c = $("preview");
-  const x = c.getContext("2d", { alpha: false }), f = c.width / r.w, left = Math.max(0, -r.x) * f, right = Math.max(0, r.x + r.w - view.vw) * f;
-  paint(x, r, c.width, c.height, true);
-  // Neben dem Kamerabild läuft dessen Rand abgedunkelt weiter, statt schwarz abzubrechen
-  if (left || right) { x.fillStyle = "#0d101566"; x.fillRect(0, 0, left, c.height); x.fillRect(c.width - right, 0, right, c.height); }
+  const x = c.getContext("2d", { alpha: false }), W = c.width, H = c.height, f = W / r.w, edge = v => Math.ceil(Math.max(0, v) * f), left = edge(-r.x), right = edge(r.x + r.w - view.vw), top = edge(-r.y), bottom = edge(r.y + r.h - view.vh);
+  paint(x, r, W, H);
+  // Neben dem Kamerabild geht dessen Randfarbe abgedunkelt weiter, statt schwarz abzubrechen. Sie kommt aus dem kleinen Bild der Erkennung: Video oder Vorschau dafür noch einmal zu lesen, bremste das Erkennen.
+  const small = smallContext.canvas, w = small.width, h = small.height, strip = (sx, sy, sw, sh, dx, dy, dw, dh) => { x.drawImage(small, sx, sy, sw, sh, dx, dy, dw, dh); x.fillStyle = "#0d101566"; x.fillRect(dx, dy, dw, dh); };
+  if (left) strip(0, 0, 1, h, 0, 0, left, H); if (right) strip(w - 1, 0, 1, h, W - right, 0, right, H);
+  if (top) strip(0, 0, w, 1, 0, 0, W, top); if (bottom) strip(0, h - 1, w, 1, 0, H - bottom, W, bottom);
 }
 requestAnimationFrame(preview);
 /** Bewegt sich im Kartenständer etwas, schaut die App eine halbe Sekunde lang bei jedem Bild hin. Sonst verpasst sie, wie eine gleiche Karte über die letzte rutscht. */

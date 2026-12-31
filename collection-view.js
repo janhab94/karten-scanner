@@ -290,7 +290,7 @@ export class CollectionView {
     const chosenFilters = limits.length - (needle ? 1 : 0); $("filterOpen").textContent = chosenFilters ? `Filter (${chosenFilters})` : "Filter"; $("filterOpen").classList.toggle("set", !!chosenFilters);
     $("sorted").textContent = { neu: "Neueste zuerst", wert: "Wertvollste zuerst", name: "Nach Name", nummer: "Nach Set und Nummer" }[$("sort").value]; $("nothing").textContent = needle ? `Keine Karte zu „${$("find").value.trim()}“ gefunden.` : "Keine Karte passt zum Filter.";
     $("active").hidden = !limits.length; $("activeText").textContent = limits.length ? `${rows.reduce((n, r) => n + r.entry.count, 0).toLocaleString("de-DE")} von ${count.toLocaleString("de-DE")} Karten: ${limits.join(", ")}` : "";
-    const groups = together(rows, $("sort").value !== "wert"); $("more").hidden = groups.length <= this.limit; // jede Karte je Ausführung einmal, mit Anzahl
+    const groups = together(rows, ["name", "nummer"].includes($("sort").value)); $("more").hidden = groups.length <= this.limit; // jede Karte je Ausführung einmal, mit Anzahl. Nach Neueste und Wert steht jede Ausführung an ihrem eigenen Platz.
     this.shown = rows.map(r => r.entry.id);
     if (this.picking) for (const id of this.picking) if (!this.collection.get(id)) this.picking.delete(id);
     const chosen = this.picking ? this.collection.entries.filter(e => this.picking.has(e.id)).reduce((n, e) => n + e.count, 0) : 0;
