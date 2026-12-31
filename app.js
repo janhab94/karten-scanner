@@ -666,21 +666,13 @@ $("read").onclick = async () => {
   isManual = false;
 };
 
-const TONES = { high: [[1175, 0]], double: [[1175, 0], [1568, .12]], low: [[330, 0]] }; // [Tonhöhe, Beginn]
 let quietFrom = 0; // Ende des letzten Tons: Der Wertton wartet darauf, die Meldung zum Scan kommt immer sofort
 function valueTone(level, always = false) {
   if (!settings.sound && !always || !audio) return;
   const at = Math.max(audio.currentTime, Math.min(quietFrom, audio.currentTime + 1.5)); quietFrom = at + play(audio, level, at) + 0.12;
 }
 function beep(kind) {
-  if (!settings.sound || !audio) return;
-  const tones = TONES[kind], now = audio.currentTime; quietFrom = Math.max(quietFrom, now + tones.at(-1)[1] + 0.3);
-  for (const [frequency, delay] of tones) {
-    const o = audio.createOscillator(), g = audio.createGain();
-    o.frequency.value = frequency; o.connect(g).connect(audio.destination);
-    g.gain.setValueAtTime(0.0001, now + delay); g.gain.exponentialRampToValueAtTime(0.25, now + delay + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.16);
-    o.start(now + delay); o.stop(now + delay + 0.18);
-  }
+  if (settings.sound && audio) quietFrom = Math.max(quietFrom, audio.currentTime + play(audio, kind) + 0.12);
 }
 
 // MARK: Liste

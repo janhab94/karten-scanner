@@ -163,7 +163,7 @@ Nach dem Zählen legt ein eigener Hintergrundprozess das Kamerabild genau auf da
 - **Scan-Zeit:** Jedes Exemplar behält Datum und Uhrzeit seines Scans (`scans` in der Sammlung, z. B. `ms1c0abc-7S48`). Von Karten vor 9.6 ist nur der letzte Scan bekannt, von Hand erhöhte Stückzahlen haben keinen Zeitpunkt.
 - **Prüfcode:** Vier Zeichen, berechnet aus Karte und Zeitpunkt. Er zeigt, ob beides noch zusammengehört, und verhindert, dass derselbe Scan nach dem Zusammenführen zweier Geräte doppelt zählt. Gegen absichtliches Ändern schützt er nicht, denn die Rechnung ist öffentlich.
 - **Preis-Ausreißer:** Weicht der Preistrend um mehr als das Fünffache in dieselbe Richtung von den Durchschnitten aus 7 und 30 Tagen ab, zählt der nähere Durchschnitt (`plausible` in `lib/collection.js`). Die Karte nennt dann beide Werte.
-- **Töne:** `lib/tones.js` erzeugt für jede Schutzstufe einen eigenen Ton. Er kommt nach dem Ton für den Scan, sobald Ausführung und Preis feststehen.
+- **Töne:** `lib/tones.js` erzeugt für jede Schutzstufe und jede Meldung einen eigenen Ton in derselben Klangfarbe. Der Wertton kommt nach der Meldung zum Scan, sobald Ausführung und Preis feststehen. Günstige Karten klingen bewusst nur kurz und neutral.
 
 ## Veröffentlichen
 
