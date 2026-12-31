@@ -6,7 +6,7 @@ import { Collection, CONDITIONS, facts, guardText, MOVE, moveOf, priceOf, PROTEC
 import { findings, grade } from "./lib/condition.js";
 import { describe, suggestion } from "./lib/damage.js";
 import { shineOf } from "./lib/foil.js";
-import { finishOf } from "./lib/shine.js";
+import { finishOf, WHEEL_SURE } from "./lib/shine.js";
 import { key } from "./lib/text.js";
 import { repair, repairOf } from "./lib/unstamp.js";
 import { logoReverse, signsOf } from "./lib/variant-signs.js";
@@ -185,7 +185,7 @@ export class CollectionView {
     const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)} → ${finish || "offen"}`;
     if (!finish) return { note };
     return { note, finish, apply: () => {
-      const e = into.judge(id, card, finish, info);
+      const e = into.judge(id, card, finish, info, result?.wheel >= WHEEL_SURE);
       if (!e) return null;
       if (real) this.save(); if (this.visible) this.render();
       return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? null };
@@ -510,7 +510,7 @@ export class CollectionView {
     } }), element("div", { id: "other", hidden: true }));
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", { className: "box" }, ...mine));
     parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `${copies.length > 1 ? "Diese" : "Alle"} ${entry.count} löschen`]] : [[1, copies.length > 1 ? "Dieses Exemplar löschen" : "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
-    if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.guess ? null : entry.language)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
+    if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.guess ? null : entry.language, true)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
 
     if (options.length) parts.push(element("h3", { textContent: options.length > 1 ? "Daran erkennst du die Ausführung" : "Ausführung" }), element("div", { className: "box looks" }, ...options.map(v => { const picture = this.shiny(entry, info, v), sign = signsOf(v, options, info, shineOf(info, v).area); if (sign.spot && info.image) picture.append(element("i", { className: `spot ${sign.has ? "" : "none"}`, style: `left:${sign.spot[0] * 100}%;top:${sign.spot[1] * 100}%` })); return element("figure", {}, picture, element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("ul", {}, ...sign.text.map(t => element("li", { textContent: t }))), sign.missing ? element("small", { textContent: sign.missing }) : null)); })),
       element("p", { className: "hint", textContent: `Die Datenbank hat je Karte nur ein Foto. ${options.some(v => v.type !== "normal") ? "Der Glanz ist nachgestellt und sieht in echt je nach Licht anders aus. " : ""}${options.some(v => v.first) && repairOf(entry.card, true) ? "Der gestrichelte Kreis zeigt, wo der Stempel fehlt." : ""}`.trim() }));

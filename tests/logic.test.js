@@ -245,6 +245,8 @@ test("Ausführung aus der Messung", () => {
   assert.deepEqual(["flach", "reverse"].map(f => settledVariant(rare, f)), ["h", "r"]);
   assert.equal(settledVariant({ variants_detailed: [...rare.variants_detailed, { type: "Normal", variantId: "n" }] }, "flach"), null);
   assert.equal(settledVariant(elfun, "reverse"), null); // welches Ball-Muster, bleibt offen
+  const balls = [{ type: "Holo", variantId: "h" }, { type: "Reverse", variantId: "r" }, { type: "Reverse", foil: "Pokéball", variantId: "p" }, { type: "Reverse", foil: "Meisterball", variantId: "m" }];
+  assert.ok(settledVariant({ variants_detailed: balls }, "reverse", null, true) === "r" && settledVariant({ variants_detailed: balls }, "reverse") === null && settledVariant({ variants_detailed: balls }, "flach") === "h"); // mit Zahnrad die gewöhnliche
 });
 test("Sammlung: Messung gilt für genau ein Exemplar", () => {
   const c = new Collection(), a = c.add({ card: "x" }); c.add({ card: "x" });
