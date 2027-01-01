@@ -38,6 +38,7 @@ Fällt ein Schritt durch oder fehlt Prüfmaterial, wird **nicht veröffentlicht*
 | App verlassen | `rueckkehr` | Kamera und Texterkennung nach einer Unterbrechung von selbst weiterlaufen oder ein Knopf zum Neustart da ist |
 | Handgriffe | `handgriffe` | Scan-Zeit, Ausführung ändern und Rückgängig genau das richtige Exemplar treffen |
 | | `zustand` | erst ein eingetragener Zustand den Wert senkt, Zeichen und Filter stimmen und „Nur eine davon“ genau ein Exemplar trifft, und mehrere gewählte Karten zusammen umgestellt und zurückgenommen werden |
+| | `analyse` | Die Live-Ansicht zeigt am Notebook dieselbe Karte wie das iPhone, ausgeschaltet wird nichts gesendet |
 | | `glanz`, `testmodus`, `lernen` | Reverse und Normal stimmen, der Testmodus nichts in die Sammlung schreibt, Korrekturen gelernt und vergessen werden |
 | | `ausschnitt` | bei absichtlich schlecht eingestelltem Ausschnitt die App von selbst nachstellt und danach auch zwei gleiche Karten hintereinander zählt |
 | | `verrutscht` | nach einem verrutschten Handy die Karte von selbst wiedergefunden wird und weiter richtig zählt |

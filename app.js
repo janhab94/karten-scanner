@@ -18,7 +18,9 @@ import { Ground } from "./lib/shine.js";
 import { Collection, LIMITS, withLimit, SHARES, withShare } from "./lib/collection.js";
 import { pileOf } from "./lib/pile.js";
 import { FINISHES, Training } from "./training.js";
+import { catalogPicture } from "./lib/cards.js";
 import { Reports } from "./lib/reports.js";
+import { Live, steps } from "./lib/live.js";
 import { Pictures } from "./lib/pictures.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
@@ -30,19 +32,25 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, shares: { ...SHARES }, light: "auto", test: false, report: false, lampPhoto: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, shares: { ...SHARES }, light: "auto", test: false, report: false, live: false, lampPhoto: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 const pictures = new Pictures();
 let items = stored(listName(), []), testLog = new TestLog(stored("testverlauf", null));
 const runLog = new TestLog(); // alles seit dem Start der Seite, nur für Fehlerberichte
 const note = (kind, text) => {
-  if (!settings.test && !settings.report) return;
+  if (!settings.test && !settings.report && !settings.live) return;
   const line = typeof text === "function" ? text() : text;
+  if (settings.live) live.line(kind, line);
   if (settings.test) testLog.add(kind, line);
   if (settings.report) runLog.add(kind, line);
 };
 const reports = new Reports({ put: (...a) => collection.cloud.put(...a), text: () => report(runLog), ready: () => settings.report && Boolean(collection?.cloud.connected), changed: () => showReports() });
+const live = new Live({
+  send: text => collection.cloud.live(text), ready: () => settings.live && Boolean(collection?.cloud.connected), changed: () => showReports(),
+  status: () => ({ version: APP_VERSION.number, phase: tab === "scan" ? engine?.phase ?? null : null, lit, test: settings.test, stand: settings.stand, counted: items.filter(i => i.card).length, review: items.filter(i => i.reason && !i.card).length }),
+  update: c => { const i = items.find(i => i.id === c.id); if (i) Object.assign(c, { card: i.card, name: i.card ? label(i.card).name : null, sub: i.card ? label(i.card).sub : null, reason: i.reason, language: i.language ? languages[i.language] ?? i.language : null, finish: i.finish ?? null, shine: i.shine ?? null, lamp: i.lamp ?? null, damage: i.damage ?? null, price: price(i), shield: shield(i), judging: judging.has(i), original: i.card ? catalogPicture(i.card, collection?.cards.info(i.card), true) : null }); },
+});
 /** Schwere Fehler landen sofort im Bericht. */
 function trouble(text) { note("Fehler", text); reports.touch(); }
 addEventListener("error", e => trouble(`${e.message ?? "unbekannt"} (${String(e.filename ?? "").split("/").pop()}:${e.lineno ?? "?"}) ${e.error?.stack?.split("\n").slice(0, 3).join(" | ") ?? ""}`));
@@ -121,7 +129,7 @@ async function judge(item, lamp = null) {
     }
     note("Lage", `${card}: ${quad ? "am Katalogbild nachgerückt" : "Kante war gut genug"}${fit ? `, Ähnlichkeit vorher ${fit[0].toFixed(2)}, nachher ${fit[1].toFixed(2)}` : ""}`);
     if (!crop) return;
-    picture = crop;
+    picture = crop; const shown = live.find(item.id); if (shown) { shown.photo = livePicture(crop.data, crop.width, crop.height); live.touch(); }
     if (settings.finish) return;
     if (lamp) lamp.then(shot => shot && compareLamp(item, crop, place, shot)).catch(e => note("Lampe", `${card}: nicht gemessen (${e.message})`));
     const found = await collection.judge(item, card, async (reference, logo = null) => { const { result } = await ask({ type: "shine", crop, reference, logo }); return result && { ...result, lit: !!item.lit, light: item.levels?.[0] ?? null, base: ground.level(Date.parse(item.at)) }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
@@ -131,7 +139,7 @@ async function judge(item, lamp = null) {
     if (item.card === card && item.booked === card) { const done = found.apply?.(); if (done) { item.entry = done.entry; item.finish = done.name; } }
     save(); render();
   } catch (e) { note("Ausführung", `${card}: nicht bestimmt (${e.message})`); /* ohne Internet bleibt sie offen */ }
-  finally { judging.delete(item); priced(item.card); if (picture) seekDamage(item, picture); }
+  finally { judging.delete(item); live.touch(); priced(item.card); if (picture) seekDamage(item, picture); }
 }
 
 /** Schäden sucht ein eigener Hintergrundprozess, wenn gerade nichts gelesen wird. Er trägt nur einen Hinweis ein, nie einen Zustand. */
@@ -563,6 +571,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels,
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].slice(0, ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null, net: outcome.evidence.energy && outcome.evidence.types.length >= 3 * ENERGY.length ? [...outcome.evidence.types].slice(-ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
     image: thumbnail(thumb), mark: pack(outcome.evidence.mark), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit: withLamp, levels: levels ? [levels.card, levels.around] : null, ev,
   });
+  if (live.ready()) live.card({ id: items[0].id, at, ms, total: Math.round(total), lit: withLamp, bright: lastBright, photo: livePicture(thumb, 189, 264), ...steps(outcome, matcher.looks.top(outcome.evidence.looks, 3)) });
   if (settings.test) { Object.assign(items[0], { more: detail(outcome) }); if (!late) takeSheet(items[0], items.length); }
   const flash = ok && !late && wantsLamp(best.card);
   // Von selbst lernen: Name und Nummer sind sicher gelesen, also gehören auch die unklaren Aufnahmen davor zu dieser Karte.
@@ -659,6 +668,8 @@ function takeProof(id, number) {
 }
 
 const thumbs = [canvas(189, 264), canvas(126, 176)]; // immer dieselben, iOS gibt den Speicher alter Zeichenflächen spät frei
+/** Größeres Bild für die Live-Ansicht */
+function livePicture(data, width, height) { const c = document.createElement("canvas"), d = document.createElement("canvas"); c.width = width; c.height = height; c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0); d.width = 252; d.height = 352; d.getContext("2d").drawImage(c, 0, 0, 252, 352); const url = d.toDataURL("image/jpeg", 0.7); c.width = d.width = 0; return url; }
 function thumbnail(buffer) {
   const [c, small] = thumbs;
   c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buffer), 189, 264), 0, 0);
@@ -941,11 +952,13 @@ $("placed").oninput = () => { const v = $("placed").valueAsNumber; testLog.place
 // MARK: Fehlerberichte
 
 function showReports() {
+  $("live").checked = settings.live; $("liveState").textContent = !settings.live ? "Aus. Es wird nichts gesendet." : !collection?.cloud.connected ? "Dafür muss oben „Automatisch sichern“ verbunden sein." : { bereit: "An. Beginnt mit dem nächsten Scan.", gut: `✓ Zuletzt gesendet: ${new Date(live.at).toLocaleTimeString("de-DE")}`, offline: "Keine Verbindung. Wird gleich wieder versucht.", fehler: `Senden klappt nicht: ${live.error}` }[live.state];
   const cloud = collection?.cloud, on = settings.report, linked = Boolean(cloud?.connected), time = reports.at && new Date(reports.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   $("report").checked = on; $("reportNow").hidden = !on || !linked; $("reportNow").disabled = reports.state === "sendet";
   $("reportState").textContent = !linked ? on ? "Es wird nichts gesendet: Verbinde zuerst oben „Automatisch sichern“." : "Dafür muss oben „Automatisch sichern“ verbunden sein." : !on ? "Aus. Es wird nichts gesendet." : { bereit: "An. Der erste Bericht kommt nach dem nächsten Scan.", sendet: "Sendet …", gut: `✓ Zuletzt gesendet: ${time} Uhr`, offline: "Keine Verbindung. Wird später gesendet.", fehler: `Senden klappt nicht: ${reports.error}` }[reports.state];
 }
 $("report").onchange = () => { settings.report = $("report").checked; saveSettings(); note("Start", `Fehlerberichte an, Version ${APP_VERSION.number}`); showReports(); if (settings.report) { for (const p of proofs.filter(p => items.some(i => i.id === p.id))) reports.add(`scan-${[...items].reverse().findIndex(i => i.id === p.id) + 1}.jpg`, p.blob); reports.send(true); } };
+$("live").onchange = () => { settings.live = $("live").checked; saveSettings(); if (!settings.live) live.stop(); else live.touch(); showReports(); };
 $("reportNow").onclick = () => reports.send(true);
 
 // MARK: Einstellungen

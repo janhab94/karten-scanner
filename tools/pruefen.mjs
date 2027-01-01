@@ -47,6 +47,7 @@ const steps = {
   sammlung: () => page("p_ui.mjs", ["390"], t => { const [, n, m] = t.match(/gewählt gelöscht (\d+) → (\d+)/) ?? []; return n > 2 && n - m === 2 && t.includes(`zurück ${n}\n`) && /geleert \[ 0, 0, \d+ \]/.test(t) && /Breite ok: true/.test(t); }),
   doppelte: () => page("p_doppelt.mjs", [], t => /×2 \| Felori/.test(t) && /Karten gesamt 6/.test(t) && /zurück 2/.test(t)),
   testmodus: () => page("p_testmodus.mjs", ["auto"], t => /echt: 0, test: \d/.test(t) && !/echt: 0, test: 0,/.test(t) && /danach \{ sammlung: false/.test(t)),
+  analyse: () => page("p_live.mjs", [app], t => /ALLES GUT/.test(t) && !/✗/.test(t)),
   lernen: () => page("p_lernen.mjs", ["auto"], t => /Schon einmal verwechselt|schon einmal verwechselt/.test(t) && /Noch keine gemerkt/.test(t)),
   ausschnitt: () => page("p_schief.mjs", ["auto"], t => { const c = [...t.matchAll(/^(\S+) \|/gm)].map(m => m[1]).reverse().join(); return /base5-20,base5-20,sv06-035,sv06-035/.test(c) && /neo4-39,sv01-198/.test(c); }),
   verrutscht: () => page("p_rutsch.mjs", ["stand", "55", "film_ruhig", "0.16", "26"], t => { const c = [...t.matchAll(/^  (\S+) \d+x \d+ms/gm)].map(m => m[1]), x = +t.match(/shiftX\\?":(-?[\d.]+)/)?.[1]; return c.length >= 3 && Math.abs(x + 0.25) < 0.03 && c.every(k => ["sv01-198", "base5-20", "sv06-035", "neo4-39"].includes(k)) && c.indexOf("neo4-39") > 0; }),
@@ -58,7 +59,7 @@ const steps = {
 const old = version(git("show", "origin/main:version.js")), size = sizeOf(old, mine), files = [...new Set([...git("diff", "--name-only", "origin/main").split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")])].filter(Boolean);
 const plan = scope(size, files, Object.keys(steps)), full = !only || only === "alles";
 if (full) console.log(`Version ${mine} (${size}, bisher ${old}), geändert: ${files.join(", ") || "nichts"}${plan.unknown.length ? `\nNicht zugeordnet, deshalb alles: ${plan.unknown.join(", ")}` : ""}`);
-const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "stapel", "rueckkehr", "handgriffe", "glanz", "startseite", "sammlung", "doppelte", "testmodus", "lernen", "ausschnitt", "verrutscht", "rand", "zustand", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = !only ? plan.steps : only === "alles" ? Object.keys(steps) : Object.keys(steps).filter(k => only.split(",").includes(k)), result = [];
+const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "stapel", "rueckkehr", "handgriffe", "glanz", "startseite", "sammlung", "doppelte", "testmodus", "analyse", "lernen", "ausschnitt", "verrutscht", "rand", "zustand", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = !only ? plan.steps : only === "alles" ? Object.keys(steps) : Object.keys(steps).filter(k => only.split(",").includes(k)), result = [];
 // Ein vergessener Testserver würde still eine andere Fassung der App ausliefern
 let stale = ""; try { stale = execFileSync("pgrep", ["-af", "node sv[0-9]+\\.mjs"]).toString().trim(); } catch { /* keiner da */ }
 if (stale) { console.log(`Es laufen noch Testserver, erst beenden:\n${stale}`); process.exit(1); }

@@ -1302,3 +1302,20 @@ test("EX-Serie: Das Set-Logo im Bild entscheidet über die Ausführung", () => {
   assert.ok(a.over > 0.8, `mit Logo ${a.over}`); assert.ok(b.over < 0.15, `ohne Logo ${b.over}`);
   assert.deepEqual([a.over, 0.28, b.over, null].map(stamp => finishOf({ stamp, pattern: 9, wheel: 0, match: 0.9 }, info)), ["reverse", "", "flach", ""]); // unklar bleibt offen, das Muster zählt hier nicht
 });
+
+test("Live-Ansicht: sendet nur eingeschaltet, gebündelt und höchstens alle paar Sekunden", async () => {
+  const { Live } = await import("../lib/live.js"), sent = [], rest = ms => new Promise(r => setTimeout(r, ms)); let on = false, broken = false;
+  const live = new Live({ send: async t => { if (broken) throw Object.assign(new Error("weg"), { kind: "offline" }); sent.push(JSON.parse(t)); }, ready: () => on, status: () => ({ counted: 3 }), update: c => { c.price = "1 €"; }, gap: 400 });
+  live.card({ id: "a" }); live.line("Lesen", "x"); await rest(350); assert.equal(sent.length, 0);
+  on = true; for (let i = 0; i < 9; i++) live.card({ id: `k${i}` }); for (let i = 0; i < 100; i++) live.line("Lesen", `Zeile ${i}`);
+  await rest(350); assert.equal(sent.length, 1); assert.deepEqual([sent[0].cards.length, sent[0].cards[0].id, sent[0].cards[0].price, sent[0].lines.length, sent[0].status.counted], [6, "k8", "1 €", 80, 3]);
+  live.touch(); live.touch(); await rest(200); assert.equal(sent.length, 1); await rest(300); assert.equal(sent.length, 2); // gebündelt
+  broken = true; await live.push(); assert.equal(live.state, "offline"); broken = false; live.stop(); assert.equal(JSON.parse(live.text()).cards.length, 0);
+});
+
+test("Live-Ansicht: liegt auf einem eigenen Zweig ohne Vorgänger, die Sammlung bleibt unberührt", async () => {
+  const { Cloud } = await import("../lib/cloud.js"), calls = []; let there = false;
+  const answer = (status, value) => ({ ok: status < 300, status, headers: new Map(), json: async () => value, text: async () => "" });
+  const cloud = new Cloud({ store: { get: () => ({ key: "k", repo: "a/b" }), set() {} }, entries: () => [], replace() {}, name: () => "", request: async (url, o) => { const path = url.split("/a/b")[1]; calls.push(`${o.method} ${path}`); const body = JSON.parse(o.body); if (path === "/git/commits") assert.deepEqual(body.parents, []); if (path === "/git/refs/heads/live" && !there) return answer(422, {}); if (path === "/git/refs") there = true; return answer(201, { sha: "s" }); } });
+  await cloud.live("{}"); await cloud.live("{}"); assert.equal(calls.filter(c => c === "POST /git/refs").length, 1); assert.equal(calls.at(-1), "PATCH /git/refs/heads/live"); assert.ok(!calls.some(c => c.includes("/contents"))); assert.equal(cloud.state, "bereit");
+});
