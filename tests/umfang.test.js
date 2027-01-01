@@ -5,7 +5,7 @@ test("Prüfumfang: Größe folgt aus der Nummer", () => {
   assert.deepEqual([sizeOf("9.2", "9.2.1"), sizeOf("9.2.1", "9.2.2"), sizeOf("9.2.1", "9.3"), sizeOf("9.3", "10.0")], ["klein", "klein", "mittel", "gross"]);
 });
 test("Prüfumfang: nur was geändert wurde, Unbekanntes führt zum vollen Protokoll", () => {
-  assert.equal(all.length, 25); const s = (...a) => scope(...a, all).steps;
+  assert.equal(all.length, 26); const s = (...a) => scope(...a, all).steps;
   assert.deepEqual(s("klein", ["README.md"]).sort(), [...BASIS].sort());
   const look = s("klein", ["style.css"]); assert.ok(look.includes("startseite") && !look.includes("aufnahmen1"));
   const find = s("klein", ["lib/matcher.js"]); assert.ok(find.includes("aufnahmen2") && !find.includes("neueKarten")); assert.ok(s("mittel", ["lib/matcher.js"]).includes("neueKarten"));

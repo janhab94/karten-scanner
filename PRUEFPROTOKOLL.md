@@ -14,7 +14,7 @@ Die Basis läuft immer: `version`, `programm`, `privat`, `start`, `regeln` (zusa
 |---|---|
 | Aussehen | `startseite`, `sammlung`, `scanner` |
 | Sammlung, Preise | `startseite`, `sammlung`, `handgriffe`, `doppelte`, `preise`, `sicherung1` bis `3` |
-| Scan-Ablauf | `scanner`, `stapel`, `ausschnitt`, `glanz`, `testmodus` |
+| Scan-Ablauf | `scanner`, `stapel`, `ausschnitt`, `verrutscht`, `glanz`, `testmodus` |
 | Erkennung | `katalog`, `aufnahmen1`, `aufnahmen2`, `scanner`, `lernen` |
 | Schäden | `schaeden`, `sammlung` |
 
@@ -39,6 +39,7 @@ Fällt ein Schritt durch oder fehlt Prüfmaterial, wird **nicht veröffentlicht*
 | Handgriffe | `handgriffe` | Scan-Zeit, Ausführung ändern und Rückgängig genau das richtige Exemplar treffen |
 | | `glanz`, `testmodus`, `lernen` | Reverse und Normal stimmen, der Testmodus nichts in die Sammlung schreibt, Korrekturen gelernt und vergessen werden |
 | | `ausschnitt` | bei absichtlich schlecht eingestelltem Ausschnitt die App von selbst nachstellt und danach auch zwei gleiche Karten hintereinander zählt |
+| | `verrutscht` | nach einem verrutschten Handy die Karte von selbst wiedergefunden wird und weiter richtig zählt |
 | Startseite | `startseite` | Fächer, Wert, offene Karten und Knöpfe funktionieren, hell und dunkel, auf kleinem und großem Handy, Tablet und quer; nichts ragt über den Rand |
 | Sammlung | `sammlung`, `doppelte`, `preise` | Löschen, Rückgängig, Stückzahlen, Summen, Bildschirmbreite und der tägliche Preisabruf stimmen |
 | Sicherung | `sicherung1` bis `3` | Sichern, Zurückholen, zwei Geräte, Abbruch, beschädigte Dateien und voller Speicher ohne Kartenverlust gehen |
