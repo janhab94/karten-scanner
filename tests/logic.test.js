@@ -1303,19 +1303,30 @@ test("EX-Serie: Das Set-Logo im Bild entscheidet über die Ausführung", () => {
   assert.deepEqual([a.over, 0.28, b.over, null].map(stamp => finishOf({ stamp, pattern: 9, wheel: 0, match: 0.9 }, info)), ["reverse", "", "flach", ""]); // unklar bleibt offen, das Muster zählt hier nicht
 });
 
-test("Live-Ansicht: sendet nur eingeschaltet, gebündelt und höchstens alle paar Sekunden", async () => {
-  const { Live } = await import("../lib/live.js"), sent = [], rest = ms => new Promise(r => setTimeout(r, ms)); let on = false, broken = false;
-  const live = new Live({ send: async t => { if (broken) throw Object.assign(new Error("weg"), { kind: "offline" }); sent.push(JSON.parse(t)); }, ready: () => on, status: () => ({ counted: 3 }), update: c => { c.price = "1 €"; }, gap: 400 });
-  live.card({ id: "a" }); live.line("Lesen", "x"); await rest(350); assert.equal(sent.length, 0);
-  on = true; for (let i = 0; i < 9; i++) live.card({ id: `k${i}` }); for (let i = 0; i < 100; i++) live.line("Lesen", `Zeile ${i}`);
-  await rest(350); assert.equal(sent.length, 1); assert.deepEqual([sent[0].cards.length, sent[0].cards[0].id, sent[0].cards[0].price, sent[0].lines.length, sent[0].status.counted], [6, "k8", "1 €", 80, 3]);
-  live.touch(); live.touch(); await rest(200); assert.equal(sent.length, 1); await rest(300); assert.equal(sent.length, 2); // gebündelt
-  broken = true; await live.push(); assert.equal(live.state, "offline"); broken = false; live.stop(); assert.equal(JSON.parse(live.text()).cards.length, 0);
+test("Live-Ansicht: sendet nur eingeschaltet und über den Speicher selten, direkt sofort und ohne doppelte Bilder", async t => {
+  const { Live } = await import("../lib/live.js"), { parts, joiner } = await import("../lib/peer.js"), sent = [], fast = [], rest = ms => new Promise(r => setTimeout(r, ms)); let on = false, broken = false, hooks, reply = null, removed = 0, accepted = null;
+  const live = new Live({ store: { put: async t => { if (broken) throw Object.assign(new Error("weg"), { kind: "offline" }); sent.push(JSON.parse(t)); }, answer: async () => reply, remove: async () => { removed++; } }, connect: async h => { hooks = h; return { sdp: "angebot", full: false, accept: async s => { accepted = s; h.opened(); }, close() {}, send: t => fast.push(JSON.parse(t)) }; },
+    ready: () => on, status: () => ({ counted: 3 }), update: c => { c.price = "1 €"; return c.id !== "weg"; }, slow: 500, fast: 60, look: 60 });
+  t.after(() => { on = false; return live.stop(); });
+  live.card({ id: "a", photo: "p" }); live.line("Lesen", "x"); await rest(400); assert.equal(sent.length, 0);
+  on = true; live.card({ id: "weg", photo: "p" }); for (let i = 0; i < 5; i++) live.card({ id: `k${i}`, photo: `p${i}` }); for (let i = 0; i < 100; i++) live.line(i % 2 ? "Lesen" : "Stand", `Zeile ${i}`);
+  await rest(350); assert.equal(sent.length, 1); assert.deepEqual([sent[0].cards.map(c => c.id).join(), sent[0].cards.map(c => c.photo ?? "").join(), sent[0].cards[0].price, sent[0].lines.length, sent[0].offer.sdp], ["k4,k3,k2,k1,k0", "p4,p3,,,", "1 €", 50, "angebot"]);
+  live.touch(); live.touch(); await rest(150); assert.equal(sent.length, 1); await rest(450); assert.equal(sent.length, 2); // gebündelt
+  broken = true; await live.push(); assert.equal(live.state, "offline"); broken = false; await rest(1300); assert.equal(live.state, "gut"); // versucht es von selbst noch einmal
+  reply = { to: "falsch", sdp: "x" }; await rest(150); assert.equal(accepted, null);
+  reply = { to: sent.at(-1).offer.id, sdp: "antwort" }; await rest(250); assert.equal(accepted, "antwort"); assert.ok(live.direct); assert.equal(fast[0].cards.filter(c => c.photo).length, 5);
+  const before = sent.length; live.card({ id: "neu", photo: "pn" }); await rest(150); assert.deepEqual(fast.at(-1).cards.map(c => c.photo ?? "").join(), "pn,,,,,"); assert.equal(sent.length, before); // direkt verbunden: GitHub bleibt frei
+  hooks.closed(); assert.equal(live.direct, false); await rest(700); assert.ok(sent.length > before); on = false; await live.stop(); assert.equal(removed, 1); assert.equal(JSON.parse(live.text()).cards.length, 0);
+  let got; const take = joiner(t => { got = t; }), long = "ä€😀".repeat(20000); for (const p of parts(long)) take(p); assert.equal(got, long); for (const p of parts("")) take(p); assert.equal(got, "");
 });
 
-test("Live-Ansicht: liegt auf einem eigenen Zweig ohne Vorgänger, die Sammlung bleibt unberührt", async () => {
-  const { Cloud } = await import("../lib/cloud.js"), calls = []; let there = false;
-  const answer = (status, value) => ({ ok: status < 300, status, headers: new Map(), json: async () => value, text: async () => "" });
-  const cloud = new Cloud({ store: { get: () => ({ key: "k", repo: "a/b" }), set() {} }, entries: () => [], replace() {}, name: () => "", request: async (url, o) => { const path = url.split("/a/b")[1]; calls.push(`${o.method} ${path}`); const body = JSON.parse(o.body); if (path === "/git/commits") assert.deepEqual(body.parents, []); if (path === "/git/refs/heads/live" && !there) return answer(422, {}); if (path === "/git/refs") there = true; return answer(201, { sha: "s" }); } });
-  await cloud.live("{}"); await cloud.live("{}"); assert.equal(calls.filter(c => c === "POST /git/refs").length, 1); assert.equal(calls.at(-1), "PATCH /git/refs/heads/live"); assert.ok(!calls.some(c => c.includes("/contents"))); assert.equal(cloud.state, "bereit");
+test("Live-Ansicht: liegt auf einem eigenen Zweig, die Sammlung bleibt unberührt, zu viele Schreibvorgänge gelten nicht als falscher Schlüssel", async () => {
+  const { Cloud } = await import("../lib/cloud.js"), calls = []; let there = false, limit = false;
+  const answer = (status, value, h = {}) => ({ ok: status < 300, status, headers: new Map(Object.entries(h)), json: async () => value, text: async () => JSON.stringify(value) });
+  const cloud = new Cloud({ store: { get: () => ({ key: "k", repo: "a/b" }), set() {} }, entries: () => [], replace() {}, name: () => "", request: async (url, o) => {
+    const path = url.split("/a/b")[1], body = o.body && JSON.parse(o.body); calls.push(`${o.method} ${path}${body?.branch ? ` ${body.branch}` : ""}`); if (limit) return answer(403, { message: "You have exceeded a secondary rate limit" });
+    if (path === "/git/commits") assert.deepEqual(body.parents, []); if (path === "/git/refs/heads/live" && o.method === "PATCH" && !there) return answer(422, {}); if (path === "/git/refs") there = true; if (o.method === "DELETE") return answer(204, null);
+    return answer(201, { sha: "s", tree: [{ path: "live.json", sha: "f" }], content: { sha: "g" } }); } });
+  await cloud.live.put("{}"); assert.equal(calls.length, 5 - 1 + 0); calls.length = 0; await cloud.live.put("{}"); await cloud.live.put("{}"); assert.deepEqual(calls, ["PUT /contents/live.json live", "PUT /contents/live.json live"]); // danach je ein Schreibvorgang
+  limit = true; await assert.rejects(cloud.live.put("{}"), e => e.kind === "offline"); limit = false; await cloud.live.remove(); assert.equal(calls.at(-1), "DELETE /git/refs/heads/live"); assert.equal(cloud.state, "bereit");
 });

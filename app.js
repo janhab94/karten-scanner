@@ -21,6 +21,7 @@ import { FINISHES, Training } from "./training.js";
 import { catalogPicture } from "./lib/cards.js";
 import { Reports } from "./lib/reports.js";
 import { Live, steps } from "./lib/live.js";
+import { offer } from "./lib/peer.js";
 import { Pictures } from "./lib/pictures.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
@@ -47,9 +48,9 @@ const note = (kind, text) => {
 };
 const reports = new Reports({ put: (...a) => collection.cloud.put(...a), text: () => report(runLog), ready: () => settings.report && Boolean(collection?.cloud.connected), changed: () => showReports() });
 const live = new Live({
-  send: text => collection.cloud.live(text), ready: () => settings.live && Boolean(collection?.cloud.connected), changed: () => showReports(),
+  store: { put: text => collection.cloud.live.put(text), answer: () => collection.cloud.live.answer(), remove: () => collection.cloud.live.remove() }, connect: self.RTCPeerConnection ? offer : null, ready: () => settings.live && Boolean(collection?.cloud.connected), changed: () => showReports(),
   status: () => ({ version: APP_VERSION.number, phase: tab === "scan" ? engine?.phase ?? null : null, lit, test: settings.test, stand: settings.stand, counted: items.filter(i => i.card).length, review: items.filter(i => i.reason && !i.card).length }),
-  update: c => { const i = items.find(i => i.id === c.id); if (i) Object.assign(c, { card: i.card, name: i.card ? label(i.card).name : null, sub: i.card ? label(i.card).sub : null, reason: i.reason, language: i.language ? languages[i.language] ?? i.language : null, finish: i.finish ?? null, shine: i.shine ?? null, lamp: i.lamp ?? null, damage: i.damage ?? null, price: price(i), shield: shield(i), judging: judging.has(i), original: i.card ? catalogPicture(i.card, collection?.cards.info(i.card), true) : null }); },
+  update: c => { const i = items.find(i => i.id === c.id), id = i?.card ?? i?.candidates?.[0]; if (!i) return false; Object.assign(c, { card: i.card, name: i.card ? label(i.card).name : null, sub: i.card ? label(i.card).sub : null, reason: i.reason, language: i.language ? languages[i.language] ?? i.language : null, finish: i.finish ?? null, shine: i.shine ?? null, lamp: i.lamp ?? null, damage: i.damage ?? null, price: price(i), shield: shield(i), judging: judging.has(i), original: id ? catalogPicture(id, collection?.cards.info(id), true) : null }); },
 });
 /** Schwere Fehler landen sofort im Bericht. */
 function trouble(text) { note("Fehler", text); reports.touch(); }
@@ -668,8 +669,9 @@ function takeProof(id, number) {
 }
 
 const thumbs = [canvas(189, 264), canvas(126, 176)]; // immer dieselben, iOS gibt den Speicher alter Zeichenflächen spät frei
-/** Größeres Bild für die Live-Ansicht */
-function livePicture(data, width, height) { const c = document.createElement("canvas"), d = document.createElement("canvas"); c.width = width; c.height = height; c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0); d.width = 252; d.height = 352; d.getContext("2d").drawImage(c, 0, 0, 252, 352); const url = d.toDataURL("image/jpeg", 0.7); c.width = d.width = 0; return url; }
+/** Größeres Bild für die Live-Ansicht. Klappt es nicht, etwa weil der Speicher voll ist, geht das Scannen ohne weiter. */
+const liveCanvas = [1, 2].map(() => document.createElement("canvas"));
+function livePicture(data, width, height) { try { const [c, d] = liveCanvas; c.width = width; c.height = height; c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0); d.width = 252; d.height = 352; d.getContext("2d").drawImage(c, 0, 0, 252, 352); return d.toDataURL("image/jpeg", 0.7); } catch { return null; } }
 function thumbnail(buffer) {
   const [c, small] = thumbs;
   c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(buffer), 189, 264), 0, 0);
@@ -952,7 +954,7 @@ $("placed").oninput = () => { const v = $("placed").valueAsNumber; testLog.place
 // MARK: Fehlerberichte
 
 function showReports() {
-  $("live").checked = settings.live; $("liveState").textContent = !settings.live ? "Aus. Es wird nichts gesendet." : !collection?.cloud.connected ? "Dafür muss oben „Automatisch sichern“ verbunden sein." : { bereit: "An. Beginnt mit dem nächsten Scan.", gut: `✓ Zuletzt gesendet: ${new Date(live.at).toLocaleTimeString("de-DE")}`, offline: "Keine Verbindung. Wird gleich wieder versucht.", fehler: `Senden klappt nicht: ${live.error}` }[live.state];
+  $("live").checked = settings.live; $("liveState").textContent = !settings.live ? "Aus. Es wird nichts gesendet." : !collection?.cloud.connected ? "Dafür muss oben „Automatisch sichern“ verbunden sein." : { bereit: "An. Beginnt mit dem nächsten Scan.", gut: `✓ Zuletzt gesendet: ${new Date(live.at).toLocaleTimeString("de-DE")}`, offline: "Keine Verbindung. Wird gleich wieder versucht.", fehler: `Senden klappt nicht: ${live.error}` }[live.state]; if (settings.live && live.direct) $("liveState").textContent = "✓ Direkt mit dem Notebook verbunden";
   const cloud = collection?.cloud, on = settings.report, linked = Boolean(cloud?.connected), time = reports.at && new Date(reports.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   $("report").checked = on; $("reportNow").hidden = !on || !linked; $("reportNow").disabled = reports.state === "sendet";
   $("reportState").textContent = !linked ? on ? "Es wird nichts gesendet: Verbinde zuerst oben „Automatisch sichern“." : "Dafür muss oben „Automatisch sichern“ verbunden sein." : !on ? "Aus. Es wird nichts gesendet." : { bereit: "An. Der erste Bericht kommt nach dem nächsten Scan.", sendet: "Sendet …", gut: `✓ Zuletzt gesendet: ${time} Uhr`, offline: "Keine Verbindung. Wird später gesendet.", fehler: `Senden klappt nicht: ${reports.error}` }[reports.state];

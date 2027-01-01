@@ -19,16 +19,16 @@
   <h2>Mit dem iPhone verbinden</h2>
   <ol>
     <li>Am iPhone: Einstellungen → „Hilfe bei Problemen“ → „Live-Ansicht am Notebook“ einschalten.</li>
-    <li>Hier denselben Speicher eintragen, den du am iPhone fürs Sichern nutzt.</li>
+    <li>Hier denselben Speicherort eintragen wie am iPhone unter „Automatisch sichern“.</li>
   </ol>
-  <label>Speicher auf GitHub<input id="repo" autocomplete="username" placeholder="name/karten-sammlung" required pattern="[^/\s]+/[^/\s]+" spellcheck="false"></label>
+  <label>Speicherort<input id="repo" autocomplete="username" placeholder="name/karten-sammlung" required pattern="[^/\s]+/[^/\s]+" spellcheck="false"></label>
   <label>Schlüssel<input id="key" type="password" autocomplete="current-password" required></label>
-  <button>Verbinden</button>
-  <p class="hint">Der Schlüssel bleibt in diesem Browser und geht nur an GitHub. Ein eigener Schlüssel, der nur lesen darf, genügt.</p>
+  <button class="main-button">Verbinden</button>
+  <p class="hint">Der Schlüssel bleibt in diesem Browser und geht nur an GitHub. Hier reicht ein eigener Schlüssel, der nur lesen darf.</p>
 </form>
 <p id="message" role="alert" hidden></p>
 <main id="view" hidden>
-  <section id="now" aria-label="Ausgewählte Karte"></section>
+  <div><button type="button" id="newest" hidden>Zurück zur neuesten Karte</button><section id="now" aria-label="Ausgewählte Karte"></section></div>
   <aside>
     <h2>Letzte Karten</h2>
     <ol id="recent"></ol>
