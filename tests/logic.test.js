@@ -1404,3 +1404,8 @@ test("Trading Card Game Classic und verdeckter Name: Nummer und Kartentext nenne
   assert.deepEqual([part(["264 two"], 130, 2), part(["264 two"], 130, 1), part(["264 two"], 70, 2), part(["264 kel"], 130, 2)], ["clb-014", null, null, null]); // gelesen wie auf dem echten Foto
   const cards = new Cards(m.byID); for (const id of ["clv", "clc", "clb"].flatMap(s => Array.from({ length: 34 }, (_, i) => `${s}-${String(i + 1).padStart(3, "0")}`))) { const info = await cards.load(id), list = variants(info); assert.ok(list.length === 1 && list[0].name === "Holo" && priceOf(info, list[0].id)?.trend > 0, id); }
 });
+test("Strahlende Karten: Hinweis, dass der Glanz im Textfeld kein Reverse Holo ist", async () => {
+  const { signsOf } = await import("../lib/variant-signs.js"), { variants } = await import("../lib/collection.js");
+  const text = (rarity, type) => { const info = { id: "swsh12-120", set: { id: "swsh12" }, category: "Pokemon", rarity, variants_detailed: [{ type, size: "standard", variantId: "a" }] }, list = variants(info); return signsOf(list[0], list, info, "ganz").text.join(" "); };
+  assert.match(text("Selten, Strahlend", "holo"), /Strahlende Karten/); assert.doesNotMatch(text("Selten", "holo"), /Strahlende/);
+});
