@@ -1360,9 +1360,9 @@ test("Ein Aufdruck, den jede Ausführung trägt, ist kein Sonderdruck: 30er-Kart
 test("Holo aus einer Kollektion: von Hand wählbar, nie von selbst eingetragen, ohne Preis", async () => {
   const { Collection, EXTRA, variants, priceOf, valueOf, settledVariant, assumed } = await import("../lib/collection.js"), m = { cardmarket: { trend: 0.07, "trend-holo": 0.11, idProduct: 1 } };
   const info = { id: "sv01-036", set: { id: "sv01" }, pricing: m, variants_detailed: [{ type: "reverse", variantId: "r" }, { type: "normal", variantId: "n" }] }, names = i => variants(i).map(v => v.name);
-  assert.deepEqual(names(info), ["Reverse Holo", "Normal", "Holo · Sonderauflage"]); assert.equal(priceOf(info, EXTRA), null); assert.equal(assumed(info), "n");
+  assert.deepEqual(names(info), ["Reverse Holo", "Normal", "Holo · Mirage"]); assert.equal(priceOf(info, EXTRA).trend, 0.4); const bare = { ...info, id: "sv01-037" }; assert.equal(names(bare).at(-1), "Holo · Sonderauflage"); assert.equal(priceOf(bare, EXTRA), null); assert.equal(assumed(info), "n");
   for (const f of ["glanz", "normal", "reverse", "flach", "annahme", ""]) assert.notEqual(settledVariant(info, f), EXTRA);
-  const c = new Collection([]), e = c.add({ card: "sv01-036", language: "de", at: 1 }); c.change(e.id, { variant: EXTRA }); assert.equal(valueOf(info, c.entries[0]).value, null);
+  const c = new Collection([]), e = c.add({ card: "sv01-036", language: "de", at: 1 }); c.change(e.id, { variant: EXTRA }); assert.equal(valueOf(info, c.entries[0]).value, 0.4); assert.equal(valueOf(bare, c.entries[0]).value, null);
   const back = Collection.parse(JSON.parse(JSON.stringify(c.export()))); assert.equal(back[0].variant, EXTRA); // übersteht die Sicherung
   const only = { id: "x-1", set: { id: "x" }, variants_detailed: [{ type: "normal", variantId: "n" }] }, d = new Collection([]); d.add({ card: "x-1", language: "de", at: 1 }); d.settle("x-1", only); assert.equal(d.entries[0].variant, "n"); // die einzige Ausführung steht weiter von selbst fest
   assert.deepEqual(names({ id: "y-1", set: { id: "y" }, variants_detailed: [{ type: "holo", variantId: "h" }, { type: "reverse", variantId: "r" }] }), ["Holo", "Reverse Holo"]); // gibt es sie ohnehin als Holo, kommt nichts dazu
