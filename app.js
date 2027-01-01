@@ -81,7 +81,7 @@ function startWorker(count) {
       if (data.type === "progress") { $("progress").value = data.value; if (data.value === 1) $("loadinfo").textContent = "Texterkennung wird gestartet …"; }
       else if (data.type === "ready") { running = true; resolve(); }
       else if (data.id == null) reject(new Error(data.message));
-      else { const w = waiting.get(data.id); waiting.delete(data.id); data.type === "error" ? w?.reject(new Error(data.message)) : w?.resolve(data); }
+      else { stuck = 0; const w = waiting.get(data.id); waiting.delete(data.id); data.type === "error" ? w?.reject(new Error(data.message)) : w?.resolve(data); }
     };
     worker.postMessage({ type: "init", threads: count, sizes: modelSizes });
   });
@@ -239,7 +239,7 @@ async function openCamera() {
   note("Kamera", `steuerbar: ${Object.entries(can).filter(([k]) => !/Id$|label/i.test(k)).map(([k, v]) => `${k} ${range(v)}`).join(", ") || "nichts gemeldet"}`);
   evRange = can.exposureCompensation?.max > can.exposureCompensation?.min ? can.exposureCompensation : null; ev = 0;
   if (can.focusMode?.includes?.("continuous")) track.applyConstraints({ advanced: [{ focusMode: "continuous" }] }).catch(() => {});
-  $("torch").hidden = !can.torch; lit = false; light.reset(performance.now() / 1000); showLight(); if (can.torch && settings.light === "an") setLight(true);
+  $("torch").hidden = !can.torch; lit = false; const again = light.reset(performance.now() / 1000, can.torch && settings.light === "auto" && !training.active); showLight(); if (can.torch && (again || settings.light === "an")) setLight(true);
   if (tab !== "scan") { stream.getTracks().forEach(t => t.stop()); return; } // inzwischen zur Sammlung gewechselt
   video.srcObject = stream;
   await video.play();
@@ -417,7 +417,7 @@ function shotFor(found, attempt) {
   const width = Math.round(Math.min(1800, cut.w)), f = width / cut.w, local = quad => quad.map(([x, y]) => [(x - cut.x) * f, (y - cut.y) * f]);
   lastShot = { cut, scale: f };
   const seen = attempt > 0 ? engine.evidence : null;
-  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), guess, loose, exact: attempt % 2 === 1 && !seenEnergy(), attempt, rows: seen ? matcher.candidateRows(seen) : null, side: seen ? matcher.numberSide(seen) : null, check: seen ? matcher.printedNumbers(seen) : null, scale: f };
+  return { image: grab(largeContext, width, cut), quad: local(area), places: places.map(local), guess, loose, exact: attempt % 2 === 1 && !seenEnergy(), attempt, rows: seen ? matcher.candidateRows(seen) : null, side: seen ? matcher.numberSide(seen) : null, check: seen ? matcher.printedNumbers(seen) : null, scale: f, lit };
 }
 
 let loggedAt = 0, loggedLines = 0, wasMoving = false, lastShot = null, exact = null, lastBright = null, lastCells = null, lastCard = null, outcomeStyle = "", isManual = false, statusUntil = 0;
@@ -519,23 +519,24 @@ let started = 0, energyBy = null;
 async function recognize(shot, hasEdges) {
   if (engine.phase === "reading" && !started) started = performance.now();
   try {
-    const result = await read(shot), evidence = evidenceOf(result); broken = revived = 0;
+    const result = await read(shot), evidence = evidenceOf(result); broken = revived = 0; result.lit = shot.lit; // ob die Lampe bei dieser Aufnahme an war, nicht erst beim Zählen
     if (!engine.attempts) energyBy = null; if (evidence.energy) energyBy = !!result.loose;
     note("Lesen", () => describeRead(shot, result, evidence));
     // Auch ein leeres Fach hat Kanten. Ohne lesbaren Text und ohne ähnliche Karte ist es keine.
     if (!looksLikeCard(evidence) && !engine.sawCard && engine.attempts >= (hasEdges ? 3 : 2) && (!hasEdges || !evidence.names.length)) { note("Leer", "keine Karte zu erkennen"); engine.markEmpty(); await searchAround(); return; }
     // Im Rahmen ist nur ein Stück Karte zu sehen: erst den Ausschnitt richten, dann neu lesen
     if (!result.spot && engine.attempts >= 1 && !evidence.numbers.length && matcher.looks.top(evidence.looks, 1)[0].score < 0.6 && await searchAround()) { engine.abortReading(); return; }
-    const outcome = engine.finishedReading(evidence, result);
+    const attempt = engine.attempts, outcome = engine.finishedReading(evidence, result);
     for (let missed; (missed = engine.takeMissed());) {
       note("Nachtrag", `${missed.outcome.matches[0].card.id}: ${missed.outcome.type === "accepted" ? "zu früh weitergeschoben, trotzdem gezählt" : missed.outcome.reason}`);
       if (missed.tag && !training.active) conclude(missed.outcome, missed.tag, missed.tag.ms, true);
     }
     if (outcome) { conclude(outcome, result, performance.now() - started); started = 0; } else await helpWithLight();
+    lightForPile(evidence, attempt);
   } catch (error) { note("Fehler", `Lesen: ${error.message}`); engine.abortReading(); if (!isReady) return; setStatus("Das hat nicht geklappt. Leg die Karte noch mal hin", "warn", 3); if (++broken >= 3 && revived++ < 3) revive("Lesen schlägt wiederholt fehl"); } // etwa wenn der Speicher voll war
 }
 
-function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels }, total, late = false) {
+function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels, lit: withLamp = lit }, total, late = false) {
   note("Ergebnis", () => `${{ accepted: "gezählt", same: "dieselbe Karte, nicht noch einmal gezählt", review: "zur Prüfung" }[outcome.type]}: ${outcome.matches[0] ? `${outcome.matches[0].card.id} ${outcome.matches[0].card.name}` : "–"}${outcome.reason ? ` [${outcome.reason}]` : ""}, ${outcome.attempts} Aufnahmen, ${Math.round(total)} ms`);
   if (outcome.matches.length) patience.reset(); if (outcome.type === "accepted") focus.good();
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
@@ -553,7 +554,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels 
     id: `${at}-${items.length}`, at: new Date(at).toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, guessed: !!best?.guessed, candidates: outcome.matches.map(m => m.card.id), tongues: Object.fromEntries(outcome.matches.map(m => [m.card.id, [m.language, m.guessed]])),
     reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, size: Math.round(size / (view.guide.w / view.k) * 100), attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].slice(0, ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null, net: outcome.evidence.energy && outcome.evidence.types.length >= 3 * ENERGY.length ? [...outcome.evidence.types].slice(-ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
-    image: thumbnail(thumb), mark: pack(outcome.evidence.mark), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit, levels: levels ? [levels.card, levels.around] : null, ev,
+    image: thumbnail(thumb), mark: pack(outcome.evidence.mark), pixels: Math.round(view.guide.w / view.k), bright: lastBright, lit: withLamp, levels: levels ? [levels.card, levels.around] : null, ev,
   });
   if (settings.test) { Object.assign(items[0], { more: detail(outcome) }); if (!late) takeSheet(items[0], items.length); }
   const flash = ok && !late && wantsLamp(best.card);
@@ -604,7 +605,7 @@ function fillTraining() {
 $("train").onclick = $("training").onclick = () => { fillTraining(); $("trainDialog").returnValue = ""; $("trainDialog").showModal(); };
 $("trainDialog").onclose = () => {
   const v = $("trainDialog").returnValue;
-  if (v === "start") { training.start($("trainFinish").value); goTo("scan"); setLight(false); } else if (v === "stop") training.stop();
+  if (v === "start") { training.start($("trainFinish").value); goTo("scan"); light.reset(performance.now() / 1000); setLight(false); } else if (v === "stop") training.stop();
   showTraining();
 };
 async function shareTraining(pack, again) {
@@ -1048,6 +1049,15 @@ $("torch").onclick = async () => {
   await setLight(settings.light === "an");
 };
 let lastLight = null;
+/** Waren mehrere Karten hintereinander nicht auf den ersten Blick lesbar, geht das Licht für den ganzen Stapel an. */
+function lightForPile(e, attempt) {
+  if (attempt || !settings.stand || settings.light !== "auto" || lit || training.active || $("torch").hidden || !lastLight || e.energy || !e.names.length) return;
+  const first = matcher.recognize(e).matches[0]; if (!first || first.nameSimilarity < 0.8) return; // leeres Fach
+  const read = e.numbers.some(n => n.total != null || /^[A-Z]/.test(n.number)) || e.codes.length > 0 && e.numbers.length > 0;
+  if (!light.look(read) || engine.phase !== "reading" || !light.need(performance.now() / 1000, lastLight)) return; // nur solange die Karte noch nicht gezählt ist, sonst sähe sie mit Licht aus wie eine neue
+  note("Licht", "Nummern oft unscharf, Licht bleibt für den Stapel an"); engine.more(2); setStatus("Mehr Licht, damit das Bild scharf wird", "", 1.5);
+  setLight(true).then(ok => { if (!ok) { light.on = false; settings.light = "aus"; showLight(); } });
+}
 /** Nach drei Aufnahmen ohne Ergebnis kommt das Licht dazu, auch wenn es noch nicht richtig dunkel ist. */
 async function helpWithLight() {
   if (settings.light !== "auto" || !settings.stand || $("torch").hidden || lit || !lastLight || engine.phase !== "reading" || engine.attempts < 3 || seenEnergy()) return;
@@ -1062,7 +1072,7 @@ function watchLight(small, guide, card, moving) {
   const change = light.update(performance.now() / 1000, value, Boolean(card) && ["settling", "reading", "waiting"].includes(engine.phase) || settings.stand && value.top < 70, moving);
   if (!change) return;
   setLight(light.on).then(ok => { if (!ok) { settings.light = "aus"; showLight(); } });
-  if (change === "an") setStatus("Etwas dunkel hier. Licht ist an", "", 1.5); else if (change === "spiegelt") setStatus("Karte spiegelt. Licht ist aus", "warn", 4);
+  if (change === "an") setStatus("Licht ist an", "", 1.5); else if (change === "spiegelt") setStatus("Karte spiegelt. Licht ist aus", "warn", 4);
 }
 
 /** Zweites Foto mit Lampe: nur im Kartenständer, wo Karte und Handy still liegen. Leuchtet die Lampe schon, ist das zweite Foto das ohne Licht. */

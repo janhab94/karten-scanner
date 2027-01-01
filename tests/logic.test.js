@@ -713,7 +713,8 @@ test("Schwert & Schild: Reverse und Normal aus den Messungen im Kartenständer",
   const lamp = (pattern, match, sharp) => finishOf({ pattern, match, sharp, wheel: .05, lit: true }, { set: { id: "swsh12" }, category: "Pokemon" });
   assert.deepEqual([lamp(7.85, .6, .35), lamp(13.97, .32, .44), lamp(5.81, .17, .44), lamp(13.47, .32, .4)], Array(4).fill("reverse"));
   assert.deepEqual([lamp(1.49, .63, .63), lamp(2.63, .9, .8), lamp(2.88, .83, .91), lamp(1.93, .87, .83)], Array(4).fill("flach"));
-  assert.equal(lamp(4, .8, .6), "");
+  assert.deepEqual([lamp(1.57, .58, .57), lamp(2.5, .47, .59), lamp(3.72, .51, .51)], Array(3).fill("flach")); // Bericht vom 1.1.2027
+  assert.deepEqual([lamp(4, .8, .6), lamp(4.17, .47, .58), lamp(2.77, .31, .63), lamp(3.72, .51, .4)], ["", "", "", ""]);
 });
 test("Test mit 6.7: Blitza war trotz einer unlesbaren Aufnahme eine Karte, Dunkles Simsala unter der Spiegelung", () => {
   const card = { x: .5, y: .5, area: .4, hash: [1, 2] }, scan = lines => { const e = new ScanEngine(matcher, { stand: true }); let t = 0, n = 0; for (let i = 0; i < 40 && n < 2; i++) if (e.observe(t += .07, card)) { n++; e.finishedReading(parse(lines)); } return e.sawCard; };
@@ -1254,4 +1255,21 @@ test("Zusammenlegen: Änderungen an verschiedenen Feldern derselben Karte bleibe
   const e = { id: "a", card: "x", language: "de", finish: "", variant: null, condition: "", count: 1, added: 1 };
   assert.deepEqual(merge([{ ...e, condition: "GD" }], [{ ...e, variant: "n" }], [e]).map(e => [e.variant, e.condition, e.count]), [["n", "GD", 1]]);
   assert.equal(merge([{ ...e, variant: "r" }], [{ ...e, variant: "n" }], [e])[0].variant, "r", "gleiches Feld: dieses Gerät");
+});
+
+test("Licht bleibt für den Stapel, wenn Karten ohne Lampe unscharf waren", async () => {
+  const { Light } = await import("../lib/light.js"), l = new Light(), v = { top: 150, glare: 0 }; l.reset(0);
+  assert.equal(l.update(5, v, true, false), null); assert.equal(l.need(6, v), true); assert.equal(l.on, true);
+  assert.equal(l.update(60, v, true, false), "ruhe"); assert.equal(l.update(61, v, true, false), null); assert.equal(l.update(62, v, true, true), "an");
+  l.update(63, { top: 200, glare: .2 }, true, false); assert.equal(l.update(65, { top: 200, glare: .2 }, true, false), "spiegelt"); assert.equal(l.need(66, v), false);
+  // vier der letzten sechs Karten unlesbar
+  const m = new Light(); m.reset(0); assert.deepEqual([true, false, false, true, false, false].map(r => m.look(r)), [false, false, false, false, false, true]);
+  m.need(1, v); assert.equal(m.reset(2, true), true); assert.equal(m.on, true); assert.equal(m.reset(3), false); // Kamera startet neu: bleibt; von Hand geschaltet: nicht
+  assert.equal(m.reset(4, true), false);
+});
+test("Name unter „TRAINER“ und Kartentext: eine Karte mit Name, Nummer und Bild zählt trotz abweichendem Text", () => {
+  const file = f => { const b = readFileSync(new URL(f, import.meta.url)); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); }, x = new Matcher(catalog); x.looks = new Looks(file("../data/looks.bin"), x.cards);
+  const run = (own, other) => { const v = new Float32Array(x.looks.count).fill(.3); v[x.looks.row.get("ex11-95")] = own; v[x.looks.row.get("ecard3-98")] = other; x.words = { weigh: () => ({ total: 30, score: new Map([[0, 30]]), share: c => c.id === "ex11-95" ? 0 : 1 }), alike: () => false };
+    return x.recognize({ ...parse([L("TRAINER", .06), L("Holon-Forscher", .12), L("95/113", .96)]), looks: v, words: new Set(["forscher"]) }).kind; };
+  assert.equal(run(.81, .54), "confident"); assert.equal(run(.81, .7), "ambiguous"); assert.equal(run(.6, .3), "ambiguous");
 });
