@@ -1367,3 +1367,15 @@ test("Holo aus einer Kollektion: von Hand wählbar, nie von selbst eingetragen, 
   const only = { id: "x-1", set: { id: "x" }, variants_detailed: [{ type: "normal", variantId: "n" }] }, d = new Collection([]); d.add({ card: "x-1", language: "de", at: 1 }); d.settle("x-1", only); assert.equal(d.entries[0].variant, "n"); // die einzige Ausführung steht weiter von selbst fest
   assert.deepEqual(names({ id: "y-1", set: { id: "y" }, variants_detailed: [{ type: "holo", variantId: "h" }, { type: "reverse", variantId: "r" }] }), ["Holo", "Reverse Holo"]); // gibt es sie ohnehin als Holo, kommt nichts dazu
 });
+
+test("Sonderauflagen: Preise des Tages kommen aus dem Speicher, Unpassendes bleibt draußen", async () => {
+  const { useExtraPrices } = await import("../lib/extra-prints.js"), { EXTRA } = await import("../lib/collection.js"), info = { id: "sv01-052", variants_detailed: [{ type: "normal" }, { type: "reverse" }] }, at = n => new Date(Date.parse("2027-01-01T02:42:41+01:00") + n * 3600e3).toISOString();
+  const now = Date.now; Date.now = () => Date.parse(at(72)); const price = () => priceOf(info, EXTRA), day = (n, p) => ({ updated: at(n), prices: { "sv01-052": { idProduct: 691002, trend: 0.5, low: 0.02, avg1: null, avg7: 0.5, avg30: 0.5, ...p } } });
+  try {
+    assert.equal(price().trend, 0.5);
+    for (const bad of [null, {}, day(-24, { trend: 0.9 }), day(24, { idProduct: 1 }), day(24, { trend: 0 }), day(24, { trend: "9" , idProduct: "691002" }), day(240, { trend: 0.9 }), { updated: at(24) }]) assert.equal(useExtraPrices(bad), false);
+    assert.equal(price().trend, 0.5);
+    assert.equal(useExtraPrices(day(24, { trend: 0.6 })), true); assert.equal(price().trend, 0.6); assert.equal(price().updated, at(24)); // gilt auch für schon geladene Karten
+    assert.equal(useExtraPrices(day(23, { trend: 0.7 })), false); assert.equal(price().trend, 0.6);
+  } finally { Date.now = now; }
+});

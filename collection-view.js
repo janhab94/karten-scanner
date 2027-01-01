@@ -2,6 +2,7 @@
 import { Cards, isGerman, pictureSources } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
+import { useExtraPrices } from "./lib/extra-prints.js";
 import { assumed, Collection, CONDITIONS, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, SHARES, shinyOf, stampScan, together, valueOf, variants, wearOf, worthByDay, worthOf } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { areas, spots, suggestion } from "./lib/damage.js";
@@ -103,7 +104,8 @@ export class CollectionView {
     $("plain").onclick = () => this.markAll(this.collection.entries.filter(e => this.row(e).open).map(e => e.id), "normal", "Normal");
     $("chosenDelete").onclick = () => this.discardChosen();
     $("wipeOpen").onclick = () => this.askWipe(); $("wipeSave").onclick = () => this.export();
-    const daily = () => this.updatePrices().catch(() => {}); // ohne Internet beim nächsten Mal
+    try { useExtraPrices(JSON.parse(localStorage.getItem("sonderpreise"))); } catch { /* noch keine geholt */ }
+    const daily = () => { this.extraPrices().catch(() => {}); this.updatePrices().catch(() => {}); }; // ohne Internet beim nächsten Mal
     daily(); setInterval(daily, 3600e3); addEventListener("online", daily); addEventListener("pageshow", daily); document.addEventListener("visibilitychange", daily);
     addEventListener("online", () => this.cloud.sync()); document.addEventListener("visibilitychange", () => { if (!this.cloud.conflict) this.cloud.sync(); });
     this.renderCloud(); this.cloud.sync();
@@ -264,6 +266,15 @@ export class CollectionView {
         if (performance.now() - last > 700 && this.visible) { last = performance.now(); this.render(); }
       });
     } finally { if (open) this.save(); this.updating = false; this.progress = null; if (this.visible) this.render(); else this.changed?.(); if (this.open) this.renderDetail(); }
+  }
+  /** Preise der Sonderauflagen aus dem privaten Speicher, bis der Stand von heute da ist höchstens stündlich */
+  async extraPrices() {
+    if (!this.cloud.connected || document.hidden || navigator.onLine === false || this.extraDay === new Date().toDateString() || Date.now() - (this.extraAsked ?? 0) < 3500e3) return;
+    this.extraAsked = Date.now(); const data = await this.cloud.prices();
+    if (new Date(data.updated).toDateString() === new Date().toDateString()) this.extraDay = new Date().toDateString();
+    if (!useExtraPrices(data)) return;
+    try { localStorage.setItem("sonderpreise", JSON.stringify(data)); } catch { /* Speicher voll: gilt bis zum Schließen */ }
+    if (this.visible) this.render(); else this.changed?.(); if (this.open) this.renderDetail();
   }
   hide() { this.visible = false; if (this.picking) { this.picking = null; this.render(); } if ($("detail").open) $("detail").close(); }
 
