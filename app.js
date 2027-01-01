@@ -312,9 +312,13 @@ function layout() {
   const guide = { x: (W - w) / 2, y: (H - h) / 2, w, h };
   // Verschobener Ausschnitt: Im Kartenständer liegt die Karte nicht unter der Kamera. Am Bildrand darf der Rahmen etwas überstehen, sonst wäre eine Karte ganz außen nicht zu treffen.
   const limit = (v, all, size) => { const free = Math.max(0, all / 2 - size * 0.4); return Math.min(free, Math.max(-free, v * all)); }, midX = vw / 2 + limit(settings.shiftX, vw, w / k), midY = vh / 2 + limit(settings.shiftY, vh, h / k);
-  for (const [name, value] of Object.entries({ x: guide.x, y: guide.y, width: w, height: h })) $("guide").setAttribute(name, value);
-  const m = w * MARGIN, part = (x, y, w, h) => ({ x: (x - W / 2) / k + midX, y: (y - H / 2) / k + midY, w: w / k, h: h / k });
-  view = { k, W, H, guide, m, vw, vh, region: part(guide.x - m, guide.y - m, w + 2 * m, h + 2 * m), screen: part(0, 0, W, H) };
+  // Das Kamerabild füllt immer das ganze Fenster. Reicht es nicht weit genug, wandert der Rahmen zur Karte. Beim Einstellen von Hand bleibt er in der Mitte, dort schiebt man das Bild darunter.
+  const inside = (mid, all, size) => Math.min(all - size / 2, Math.max(size / 2, mid)), still = !$("aim").hidden, seenX = still ? midX : inside(midX, vw, W / k), seenY = still ? midY : inside(midY, vh, H / k);
+  guide.x += (midX - seenX) * k; guide.y += (midY - seenY) * k;
+  const cover = getComputedStyle($("stage"), "::after"), side = (parseFloat(cover.left) || 0) + 4, left = Math.max(side, guide.x), top = Math.max((parseFloat(cover.top) || 0) + 4, guide.y); // übersteht der Rahmen das Bild, bleibt seine Linie am sichtbaren Rand
+  for (const [name, value] of Object.entries({ x: left, y: top, width: Math.min(W - side, guide.x + w) - left, height: Math.min(H - 4, guide.y + h) - top })) $("guide").setAttribute(name, value);
+  const m = w * MARGIN, part = (x, y, w, h) => ({ x: (x - W / 2) / k + seenX, y: (y - H / 2) / k + seenY, w: w / k, h: h / k });
+  view = { k, W, H, guide, mid: [midX, midY], m, vw, vh, region: part(guide.x - m, guide.y - m, w + 2 * m, h + 2 * m), screen: part(0, 0, W, H) };
   const f = Math.min(2, devicePixelRatio || 1), c = $("preview");
   c.width = Math.round(W * f); c.height = Math.round(H * f);
 }
@@ -945,7 +949,7 @@ const showSettings = () => { $("test").checked = settings.test; $("sound").check
 
 $("aimOpen").onclick = () => {
   if (!stream) { setStatus("Starte zuerst die Kamera", "warn", 3); return; }
-  $("aimZoom").value = settings.zoom; $("aim").hidden = false; document.body.classList.add("aiming"); draw(null); scrollTo(0, 0); setStatus("Lege eine Karte ins Fach", "", 1e6);
+  $("aimZoom").value = settings.zoom; $("aim").hidden = false; document.body.classList.add("aiming"); layout(); draw(null); scrollTo(0, 0); setStatus("Lege eine Karte ins Fach", "", 1e6);
 };
 /** Verschiebt den Ausschnitt um Bildpunkte der Kamera. */
 function moveTo(x, y) {
@@ -954,7 +958,7 @@ function moveTo(x, y) {
   settings.shiftX = mx / view.vw; settings.shiftY = my / view.vh;
   setStatus(over ? "Hier endet das Kamerabild. Rücke das Handy etwas" : "Die Karte soll den Rahmen fast füllen", over ? "warn" : "", 1e6);
 }
-const middle = () => [view.screen.x + view.screen.w / 2 - view.vw / 2, view.screen.y + view.screen.h / 2 - view.vh / 2];
+const middle = () => [view.mid[0] - view.vw / 2, view.mid[1] - view.vh / 2];
 for (const b of document.querySelectorAll("[data-move]")) b.onclick = () => { const [x, y] = b.dataset.move.split(",").map(Number), [mx, my] = middle(), step = view.guide.w / view.k * 0.06; moveTo(mx - x * step, my - y * step); saveSettings(); };
 /** Gründliche Suche: liest das ganze Kamerabild und nimmt nur eine sicher erkannte Karte. @returns { name, quad } im Kamerabild oder null */
 async function locateCard() {
