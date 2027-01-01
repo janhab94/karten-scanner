@@ -8,7 +8,7 @@ self.APP_NEWS = [
   "Bei jeder Karte steht jetzt, was geprüft ist und was die App nur angenommen hat.",
   "Eine falsch erkannte Karte tauschst du direkt in der Sammlung aus. Zustand und Schäden bleiben erhalten.",
   "Mehrere Karten auf einmal: Sprache, Zustand und 1. Auflage setzen oder die Ausführung bestätigen. Auswählen kannst du auch einen ganzen Scan-Durchgang.",
-  "Karten ab 20 € sieht sich die App immer zweimal an. Und passt das Bild klar besser zu einer anderen Karte mit derselben Nummer, fragt sie nach.",
+  "Karten ab 20 € sieht sich die App noch einmal an, wenn Name, Nummer und Bild nicht alle sofort klar sind. Und passt das Bild klar besser zu einer anderen Karte mit derselben Nummer, fragt sie nach.",
   "Über 11.000 fehlende Kartenbilder und Preise für rund 2.100 japanische Karten sind da.",
   "Preise sind ruhiger: Ab 1 € zählt der mittlere Wert aus Trend, 7 und 30 Tagen.",
   "Neue Filter: „Ausführung prüfen“ zeigt Karten, die auch eine deutlich teurere Ausführung sein könnten, „Ohne Preis“ die ohne Preis bei Cardmarket.",

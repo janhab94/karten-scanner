@@ -1560,3 +1560,10 @@ test("Glattes Reverse Holo: kein Muster gefunden schließt die teurere Ausführu
   const of = (card, more) => dearer(info(card), { card, variant: "a", finish: "flach", ...more });
   assert.equal(of("dp3-10")?.price, 30); assert.equal(of("swsh3-10"), null); assert.equal(of("dp3-10", { sure: true }), null);
 });
+
+test("Wertvolle Karte: ein Blick genügt nur, wenn Name, Nummer und Bild sie nennen", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const c = m.byID.get("base5-20"), look = v => { const l = new Float32Array(m.looks.count); l[m.looks.row.get(c.id)] = v; return l; }, full = { card: c, numberMatches: true, nameSimilarity: 1 };
+  assert.equal(m.threefold({ looks: look(.9) }, full), true); assert.equal(m.threefold({ looks: look(.5) }, full), false); assert.equal(m.threefold({}, full), false);
+  assert.equal(m.threefold({ looks: look(.9) }, { ...full, numberMatches: false }), false); assert.equal(m.threefold({ looks: look(.9) }, { ...full, nameSimilarity: .8 }), false);
+});
