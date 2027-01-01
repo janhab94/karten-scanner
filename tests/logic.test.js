@@ -1373,9 +1373,20 @@ test("Sonderauflagen: Preise des Tages kommen aus dem Speicher, Unpassendes blei
   const now = Date.now; Date.now = () => Date.parse(at(72)); const price = () => priceOf(info, EXTRA), day = (n, p) => ({ updated: at(n), prices: { "sv01-052": { idProduct: 691002, trend: 0.5, low: 0.02, avg1: null, avg7: 0.5, avg30: 0.5, ...p } } });
   try {
     assert.equal(price().trend, 0.5);
-    for (const bad of [null, {}, day(-24, { trend: 0.9 }), day(24, { idProduct: 1 }), day(24, { trend: 0 }), day(24, { trend: "9" , idProduct: "691002" }), day(240, { trend: 0.9 }), { updated: at(24) }]) assert.equal(useExtraPrices(bad), false);
+    for (const bad of [null, {}, day(-24, { trend: 0.9 }), day(24, { idProduct: 1 }), day(24, { trend: 0, low: 0, avg7: 0, avg30: 0 }), day(24, { trend: "9" , idProduct: "691002" }), day(240, { trend: 0.9 }), { updated: at(24) }]) assert.equal(useExtraPrices(bad), false);
     assert.equal(price().trend, 0.5);
     assert.equal(useExtraPrices(day(24, { trend: 0.6 })), true); assert.equal(price().trend, 0.6); assert.equal(price().updated, at(24)); // gilt auch für schon geladene Karten
     assert.equal(useExtraPrices(day(23, { trend: 0.7 })), false); assert.equal(price().trend, 0.6);
   } finally { Date.now = now; }
+});
+
+test("Fehlende und falsche Preise der Datenbank: Der Preis der richtigen Karte gilt", () => {
+  const list = (id, pricing, own) => ({ id, variants_detailed: [{ type: "normal", variantId: "n", ...(own ? { pricing: { cardmarket: own } } : {}) }, { type: "normal", variantId: "s", stamp: ["staff"] }], pricing });
+  const wrong = { idProduct: 276777, trend: 31.08 }, trend = (info, v = "n") => priceOf(info, v)?.trend ?? null;
+  const prints = readFileSync(new URL("../lib/extra-prints.js", import.meta.url), "utf8"), row = id => JSON.parse(prints.match(new RegExp(`^  "${id}": (\\{.*?\\}),?$`, "m"))[1]), fix = row("pl1-97"), gap = row("sma-SV62") ;
+  const old = { ...wrong, idProduct: fix.statt };
+  assert.ok(fix.trend < 1); assert.equal(trend(list("pl1-97", { cardmarket: old })), fix.trend); assert.equal(trend(list("pl1-97", {}, old)), fix.trend);
+  assert.equal(trend(list("pl1-97", { cardmarket: wrong })), 31.08); // anderes Produkt: Die Datenbank hat selbst berichtigt
+  assert.equal(trend(list("sma-SV62", {})), gap.trend); assert.equal(trend(list("sma-SV62", {}), "s"), null); // ein Sonderdruck bekommt nicht den Preis der normalen Karte
+  assert.equal(trend(list("sma-SV62", { cardmarket: { idProduct: 1, trend: 5 } })), 5); assert.equal(trend(list("gibt-es-nicht", {})), null);
 });
