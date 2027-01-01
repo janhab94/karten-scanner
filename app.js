@@ -22,7 +22,8 @@ import { catalogPicture } from "./lib/cards.js";
 import { Reports } from "./lib/reports.js";
 import { Live, steps } from "./lib/live.js";
 import { offer } from "./lib/peer.js";
-import { Archive, photoName } from "./lib/archive.js";
+import { proofOf } from "./lib/proof.js";
+import { Archive, AROUND, photoName } from "./lib/archive.js";
 import { Pictures, lighten } from "./lib/pictures.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
@@ -50,7 +51,7 @@ const note = (kind, text) => {
 };
 const keepsPhotos = () => settings.photos && !settings.test && Boolean(collection?.cloud.connected);
 const archive = new Archive({
-  cloud: { blob: b => collection.cloud.blob(b), photos: (...a) => collection.cloud.photos(...a), photoNames: () => collection.cloud.photoNames() }, ready: () => keepsPhotos() && navigator.onLine !== false, busy: () => engine?.phase === "reading",
+  cloud: { blob: b => collection.cloud.blob(b), photos: (...a) => collection.cloud.photos(...a), photoNames: () => collection.cloud.photoNames(), photo: n => collection.cloud.photo(n) }, ready: () => keepsPhotos() && navigator.onLine !== false, busy: () => engine?.phase === "reading",
   scans: () => collection.readable && collection.cloud.state === "gut" && collection.collection.count ? new Set([...collection.collection.entries.flatMap(e => (e.scans ?? []).map(s => readScan(e.card, s).at)), ...items.map(i => Date.parse(i.at))]) : null, changed: () => showReports(),
 });
 let reported = []; // Scans im gerade gesendeten Bericht
@@ -152,6 +153,33 @@ async function judge(item, lamp = null) {
   finally { judging.delete(item); live.touch(); priced(item.card); if (picture) seekDamage(item, picture); }
 }
 
+/** Prüft einen früheren Scan noch einmal, an seinen aufgehobenen Fotos und mit allem, was die App heute kann. Ändert nichts.
+ *  @returns null ohne Foto, sonst { card, sure, reason, language, guessed, finish, variant, proof, note, photo } */
+async function analyse(at, known) {
+  const photos = await archive.of(at); if (!photos.length) return null;
+  const all = new Accumulator(), shots = photos.length > 1 ? photos : [photos[0], photos[0]]; let last = null; // das Foto ohne Licht zuletzt: An ihm wird der Glanz gemessen
+  for (const [attempt, { blob, lit }] of shots.entries()) {
+    const b = await createImageBitmap(blob), c = canvas(b.width, b.height), x = c.getContext("2d", { willReadFrequently: true }); x.drawImage(b, 0, 0); b.close();
+    const [w, h] = [c.width, c.height], m = AROUND / (1 + 2 * AROUND), quad = [[m * w, m * h], [(1 - m) * w, m * h], [(1 - m) * w, (1 - m) * h], [m * w, (1 - m) * h]], image = x.getImageData(0, 0, w, h); c.width = 0;
+    const result = await read({ image, scale: 1, quad, places: [quad], exact: attempt > 0, attempt }); all.add(evidenceOf(result)); last = { lit, light: result.light?.card ?? null };
+  }
+  const e = all.merged, result = matcher.recognize(e), best = result.matches[0], sure = result.kind === "confident", card = best?.card.id ?? null, found = { card, sure, reason: result.reason ?? null, language: best?.language ?? null, guessed: !!best?.guessed, finish: null, variant: null, proof: best ? proofOf(best, e, e.looks?.[matcher.looks.row.get(card)]) : null, photo: photos.at(-1).blob };
+  const of = sure ? card : known; if (!of) return found;
+  const row = matcher.looks.row.get(of) ?? null, c = matcher.byID.get(of), { crop, fit, stamp } = await ask({ type: "crop", row, stamp: STAMPED.test(c?.set.id ?? "") ? c.hp ? "Pokémon" : c.energy ? "Energie" : "Trainer" : null });
+  const shine = crop && await collection.judge({ entry: null, language: found.language, at: new Date(at).toISOString() }, of, async (reference, extra = {}) => { const { result } = await ask({ type: "shine", crop, reference, extra }); return result && { ...result, lit: last.lit, light: last.light, base: null }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) }).catch(() => null);
+  if (shine) { found.finish = shine.finish || null; found.note = shine.note; found.variant = collection.variantFor(of, found.finish, found.guessed ? null : found.language); }
+  return found;
+}
+/** Lässt eine Karte aus dem Katalog suchen. @returns Kennung oder null */
+function pickCard(title) {
+  return new Promise(resolve => {
+    let chosen = null; const show = cards => $("options").replaceChildren(...cards.map(c => { const { name, sub } = label(c.id); return element("li", {}, element("button", { type: "button", onclick: () => { chosen = c.id; $("pick").close("done"); } }, name, element("small", { textContent: sub }))); }));
+    $("kinds").hidden = $("pickOther").hidden = $("pickNone").hidden = true; $("pickTitle").textContent = title; $("search").value = ""; show([]);
+    $("search").oninput = () => show($("search").value.trim() ? matcher.search($("search").value) : []); $("search").onkeydown = e => { if (e.key === "Enter") e.preventDefault(); };
+    $("pick").returnValue = ""; $("pick").onclose = () => { $("pickNone").hidden = false; resolve(chosen); }; $("pick").showModal();
+  });
+}
+
 /** Schäden sucht ein eigener Hintergrundprozess, wenn gerade nichts gelesen wird. Er trägt nur einen Hinweis ein, nie einen Zustand. */
 const damageCheck = new DamageCheck(() => ["settling", "reading"].includes(engine.phase) || isManual || flashing);
 function seekDamage(item, crop) {
@@ -201,13 +229,14 @@ async function prepare() {
     const words = fetch("./data/words.bin").then(r => r.ok ? r.arrayBuffer() : null).catch(() => null), marks = fetch("./data/signs.json").then(r => r.ok ? r.json() : null).catch(() => null); // fehlt eins, geht es wie bisher ohne
     const build = catalog.then(async data => { matcher = new Matcher(data); const text = await words; if (text) matcher.words = new Words(text, matcher.cards); });
     await Promise.all([build, start]);
+    fetch("./data/valuable.json").then(r => r.ok ? r.json() : null).then(v => { if (v) matcher.valuable = new Set(Object.entries(v.cards).flatMap(([set, list]) => list.split(" ").map(n => `${set}-${n}`))); }).catch(() => {}); // ohne die Liste wie bisher
     matcher.looks = new Looks(await fetch("./data/looks.bin").then(r => { if (!r.ok) throw new Error(`Bildvergleich: Fehler ${r.status}`); return r.arrayBuffer(); }), matcher.cards);
     const signs = await marks;
     if (signs) matcher.signs = new Map(signs.map((id, i) => [id, i]));
     matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
     relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
-    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium, holo: settings.holoSleeve, shares: settings.shares }), priced, emptied, room });
+    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { analyse, pick: pickCard, limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium, holo: settings.holoSleeve, shares: settings.shares }), priced, emptied, room });
     if (settings.test) collection.trial = trial;
     matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); showTrouble(); };
     $("homeTrouble").onclick = $("scanTrouble").onclick = () => collection.showCloud(); showTrouble();
@@ -576,6 +605,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels,
   outcomeStyle = ok ? "good" : "warn";
   const at = Math.max(Date.now(), (Date.parse(items[0]?.at) || 0) + 1); // jeder Scan hat seinen eigenen Zeitpunkt, auch zwei im selben Augenblick
   items.unshift({
+    proof: ok ? proofOf(best, outcome.evidence, outcome.evidence.looks?.[matcher.looks.row.get(best.card.id)]) : null,
     id: `${at}-${items.length}`, at: new Date(at).toISOString(), card: ok ? best.card.id : null, language: best?.language ?? null, guessed: !!best?.guessed, candidates: outcome.matches.map(m => m.card.id), tongues: Object.fromEntries(outcome.matches.map(m => [m.card.id, [m.language, m.guessed]])),
     reason: ok ? null : outcome.reason, verdict: null, loose: !!loose, size: Math.round(size / (view.guide.w / view.k) * 100), attempts: outcome.attempts, ms, total: Math.round(total), lines: lines.map(l => [l.text, +l.y.toFixed(2), +l.confidence.toFixed(2)]),
     looks: matcher.looks.top(outcome.evidence.looks, 3).map(m => [m.card.id, +m.score.toFixed(2)]), symbol: outcome.evidence.energy ? [...outcome.evidence.types].slice(0, ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null, net: outcome.evidence.energy && outcome.evidence.types.length >= 3 * ENERGY.length ? [...outcome.evidence.types].slice(-ENERGY.length).map((v, i) => [ENERGY[i].id, +v.toFixed(2)]).sort((x, y) => y[1] - x[1]).slice(0, 2) : null,
@@ -655,7 +685,7 @@ function showTrouble() {
 function book(item) {
   if (item.booked === item.card) return;
   const at = Date.parse(item.at), before = item.booked && item.card ? collection.copyOf(item.entry, item.booked, at) : null; if (item.booked) collection.remove(item.entry, item.booked, at);
-  item.booked = item.card; item.entry = item.card ? collection.add(item.card, item.language, settings.finish, item.guessed, at) : null;
+  item.booked = item.card; item.entry = item.card ? collection.add(item.card, item.language, settings.finish, item.guessed, at, item.wrong ? null : item.proof) : null;
   if (before && item.entry) item.entry = collection.keepState(item.entry, item.card, at, before) ?? item.entry; // der Zustand gehört zur Karte in der Hand, nicht zum Namen
 }
 /** Eine Entscheidung von Hand, die sich zehn Sekunden lang zurücknehmen lässt: Scan, Sammlung und Gelerntes stehen dann wieder wie vorher. */

@@ -186,7 +186,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
   <small id="version"></small>
 </section>
 
-<div id="chosen" role="status" hidden><strong id="chosenText"></strong><button id="chosenAll" type="button">Alle</button><button id="chosenDelete" type="button" class="danger">Löschen</button><button id="chosenDone" type="button">Fertig</button><div id="chosenKinds" role="group" aria-label="Ausführung der gewählten Karten"><button type="button" data-kind="normal">Normal</button><button type="button" data-kind="holo">Holo</button><button type="button" data-kind="reverse">Reverse Holo</button></div><div id="chosenMore" role="group" aria-label="Weitere Angaben der gewählten Karten"><select id="chosenLanguage" aria-label="Sprache der gewählten Karten"></select><select id="chosenCondition" aria-label="Zustand der gewählten Karten"></select><button id="chosenSure" type="button">Ausführung stimmt</button></div></div>
+<div id="chosen" role="status" hidden><strong id="chosenText"></strong><select id="chosenRange" aria-label="Karten auswählen"></select><button id="chosenDelete" type="button" class="danger">Löschen</button><button id="chosenDone" type="button">Fertig</button><div id="chosenKinds" role="group" aria-label="Ausführung der gewählten Karten"><button type="button" data-kind="normal">Normal</button><button type="button" data-kind="holo">Holo</button><button type="button" data-kind="reverse">Reverse Holo</button></div><div id="chosenMore" role="group" aria-label="Weitere Angaben der gewählten Karten"><select id="chosenLanguage" aria-label="Sprache der gewählten Karten"></select><select id="chosenCondition" aria-label="Zustand der gewählten Karten"></select><select id="chosenOther" aria-label="Weitere Aktionen"></select></div></div>
 
 <nav id="tabs" aria-label="Bereiche"><button type="button" data-tab="home" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Start</button><button type="button" data-tab="scan"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg>Scannen</button><button type="button" data-tab="collection"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="10" height="14" rx="1.5"/><path d="M9 6V4.500a1 1 0 0 1 1.200-1l9 1.800a1 1 0 0 1 .8 1.200l-2.200 11a1 1 0 0 1-1.200.8l-3-.6"/></svg>Sammlung</button><button type="button" data-tab="settings" id="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Einstellungen</button></nav>
 
@@ -235,6 +235,12 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
     <button value="stop">Anlernen beenden</button>
   </form>
 </dialog>
+<dialog id="recheck" aria-labelledby="recheckTitle">
+  <h2 id="recheckTitle">Neu analysieren</h2>
+  <p id="recheckText" role="status"></p><progress id="recheckBar" max="1" value="0"></progress>
+  <ul id="recheckList"></ul>
+  <button type="button" id="recheckAll" class="main" hidden>Alle übernehmen</button><button type="button" id="recheckDone">Abbrechen</button>
+</dialog>
 <dialog id="pick">
   <form method="dialog">
     <h2 id="pickTitle">Welche Karte ist es?</h2>
@@ -242,7 +248,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
     <h3 id="pickOther" hidden>Oder ist es eine andere Karte?</h3>
     <input id="search" type="search" placeholder="Name und Nummer, z. B. Glurak 4" autocomplete="off" enterkeyhint="search">
     <ul id="options"></ul>
-    <button value="none">Nicht dabei</button>
+    <button value="none" id="pickNone">Nicht dabei</button>
     <button class="main" value="cancel">Abbrechen</button>
   </form>
 </dialog>

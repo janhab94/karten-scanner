@@ -1537,3 +1537,13 @@ test("Mehrere Karten auf einmal: Sprache, Zustand und Bestätigung", () => {
   assert.equal(c.setAll(["a", "b"], e => ({ condition: e.card === "x-1" ? "EX" : "NM" })).changed, 3); assert.equal(c.get("a").condition, "EX");
   assert.deepEqual(c.setAll(["a"], { sure: true }), { changed: 2, left: 0 }); assert.deepEqual(c.setAll(["a"], { sure: true }), { changed: 0, left: 0 });
 });
+
+test("Ein Exemplar berichtigen: andere Karte, Scan und Zustand bleiben", () => {
+  const T = 1798830198081, one = x => ({ id: "a", card: "swsh1-138", language: "de", finish: "", variant: "generated", condition: "EX", count: 1, added: T, scans: [stampScan("swsh1-138", T)], ...x });
+  let c = new Collection([one({ sure: true, proof: "++??++" })]), e = c.correct("a", T, { card: "30th-c-028", language: "de", finish: "glanz", variant: "h" });
+  assert.deepEqual([e.card, e.condition, e.variant, e.sure, e.proof, c.count], ["30th-c-028", "EX", "h", undefined, undefined, 1]); assert.deepEqual([readScan(e.card, e.scans[0]).at, readScan(e.card, e.scans[0]).valid], [T, true]);
+  c = new Collection([one({ count: 2, scans: [stampScan("swsh1-138", T), stampScan("swsh1-138", T + 9000)] })]); e = c.correct("a", T, { card: "30th-c-028", language: "en", guess: true });
+  assert.deepEqual([c.count, c.entries.length, e.card, e.guess, readScan(e.card, e.scans[0]).at, readScan("swsh1-138", c.get("a").scans[0]).at], [2, 2, "30th-c-028", true, T, T + 9000]);
+  e = c.correct("a", T + 9000, { language: "en" }); assert.deepEqual([e.card, e.language, e.variant], ["swsh1-138", "en", "generated"]);
+  assert.equal(read(write([{ ...one(), proof: "+-?+++", sure: true }]))[0].proof, "+-?+++"); assert.equal(read(write([{ ...one(), proof: "böse" }]))[0].proof, undefined);
+});

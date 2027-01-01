@@ -1,4 +1,5 @@
 // Oberfläche der Sammlung: Übersicht und Einzelansicht.
+import { describe } from "./lib/proof.js";
 import { Cards, isGerman, pictureSources } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
@@ -57,9 +58,9 @@ const gradeWord = g => CONDITIONS.find(c => c[0] === g)[1].match(/\((.+)\)/)[1],
 
 export class CollectionView {
   /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
-  constructor(matcher, languages, photoOf, message, { limits = () => ({}), priced = () => {}, emptied = () => () => {}, room = () => false } = {}) {
+  constructor(matcher, languages, photoOf, message, { analyse = null, pick = null, limits = () => ({}), priced = () => {}, emptied = () => () => {}, room = () => false } = {}) {
     this.emptied = emptied; this.room = room;
-    this.matcher = matcher; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
+    this.matcher = matcher; this.analyse = analyse; this.pick = pick; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
     this.cards = new Cards(matcher.byID); this.filter = "alle"; this.failed = 0; this.visible = false; this.limit = 120;
     this.collection = new Collection();
     this.trial = null; // Testmodus: Scans landen hier statt in der Sammlung und werden nie gespeichert
@@ -96,17 +97,20 @@ export class CollectionView {
     });
     if (this.readable) tidy(new Set(this.collection.entries.map(e => e.damage?.key).filter(Boolean)));
     $("cloudButton").onclick = $("cloudChip").onclick = () => this.showCloud();
-    this.picking = null; const pick = on => { this.picking = on ? new Set() : null; this.render(); };
+    this.picking = null; const choosing = on => { this.picking = on ? new Set() : null; this.span = false; this.runs = null; this.render(); };
     $("filterOpen").onclick = () => { const open = $("filterBox").hidden; $("filterBox").hidden = !open; $("filterOpen").setAttribute("aria-expanded", open); };
-    $("choose").onclick = () => pick(!this.picking); $("chosenDone").onclick = () => pick(false);
-    $("chosenAll").onclick = () => { const all = this.shown.every(id => this.picking.has(id)); this.picking = new Set(all ? [] : this.shown); this.render(); };
+    $("choose").onclick = () => choosing(!this.picking); $("chosenDone").onclick = () => choosing(false);
     for (const b of document.querySelectorAll("#chosenKinds button")) b.onclick = () => this.markAll([...this.picking], b.dataset.kind, b.textContent);
     const menu = (id, title, list, apply) => { const s = $(id); s.replaceChildren(new Option(title, "-"), ...list.map(([v, t]) => new Option(t, v))); s.onchange = () => { const v = s.value, t = s.selectedOptions[0].text; s.value = "-"; if (v !== "-") apply(v, t); }; };
     // Manche Sprachen haben zwei Kürzel. Es gilt das, in dem es die Karte gibt.
     const as = (e, name) => Object.keys(this.languages).find(l => this.languages[l] === name && (e.card.startsWith("energie-") || this.matcher.byID.get(e.card)?.names[l]));
     menu("chosenLanguage", "Sprache", [...new Set(Object.values(this.languages))].map(n => [n, n]), name => this.setAll(e => ({ language: as(e, name) }), name, { allowed: e => !!as(e, name), why: "weil es diese Karte in der Sprache nicht gibt" }));
     menu("chosenCondition", "Zustand", CONDITIONS, (condition, name) => this.setAll(e => ({ condition, ...(e.damage ? { damage: { ...e.damage, seen: true } } : {}) }), name));
-    $("chosenSure").onclick = () => this.setAll({ sure: true }, "Ausführung stimmt", { allowed: e => !!e.variant, why: "weil die Ausführung noch offen ist" });
+    const edition = first => this.several(first ? "1. Auflage" : "ohne Stempel", "weil es diese Karte so nicht gibt", () => this.collection.setAll([...this.picking], e => ({ variant: this.otherEdition(e, first), sure: true }), e => !!this.otherEdition(e, first)));
+    menu("chosenOther", "Mehr", [["sure", "Ausführung stimmt"], ["first", "1. Auflage"], ["open", "Ohne Stempel (unbegrenzte Auflage)"], ["again", "Neu analysieren"]], what => ({
+      sure: () => this.setAll({ sure: true }, "Ausführung stimmt", { allowed: e => !!e.variant, why: "weil die Ausführung noch offen ist" }), first: () => edition(true), open: () => edition(false), again: () => this.recheck([...this.picking]) })[what]());
+    $("chosenRange").onchange = () => { const v = $("chosenRange").value; $("chosenRange").value = "-"; if (v === "all") this.picking = new Set(this.shown); else if (v === "none") this.picking = new Set(); else if (v === "span") { this.span = true; this.render(); $("chosenText").textContent = "Jetzt die erste und die letzte Karte antippen"; return; } else if (v !== "-") this.pickRun(+v); this.render(); };
+    $("recheckDone").onclick = () => $("recheck").close(); $("recheck").addEventListener("close", () => { this.checking = null; for (const i of $("recheckList").querySelectorAll("img")) if (i.src.startsWith("blob:")) URL.revokeObjectURL(i.src); $("recheckList").replaceChildren(); });
     $("plain").onclick = () => this.markAll(this.collection.entries.filter(e => this.row(e).open).map(e => e.id), "normal", "Normal");
     $("chosenDelete").onclick = () => this.discardChosen();
     $("wipeOpen").onclick = () => this.askWipe(); $("wipeSave").onclick = () => this.export();
@@ -154,8 +158,8 @@ export class CollectionView {
 
   // MARK: Vom Scanner
 
-  add(card, language, finish, guess = false, at = Date.now()) {
-    const known = this.matcher.looks?.displayed(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, guess, finish, at, photo: known ? null : this.photoOf(card) });
+  add(card, language, finish, guess = false, at = Date.now(), proof = null) {
+    const known = this.matcher.looks?.displayed(card), into = this.trial ?? this.collection, real = !this.trial, entry = into.add({ card, language, guess, finish, at, proof, photo: known ? null : this.photoOf(card) });
     this.cards.info(card) && into.settle(card, this.cards.info(card));
     if (real) this.save();
     if (this.cards.isStale(card)) this.cards.load(card).then(info => { if (info && into.settle(card, info) && real) this.save(); if (this.visible) this.render(); if (info) this.priced(card); }).catch(() => {});
@@ -198,6 +202,7 @@ export class CollectionView {
   /** Wertstufe dazu: "ohne", "huelle", "toploader", "premium" oder null */
   guardLevel(id, card, at) { const e = this.#scanned(id, card, at), info = e && this.cards.info(e.card); return info ? protection(valueOf(info, e), this.limits(), shinyOf(info, e)).level : null; }
 
+  variantFor(card, finish, language) { const info = this.cards.info(card); return info ? settledVariant(info, finish, language) : null; }
   /** Vergleicht die Aufnahme mit dem Originalbild und trägt die Ausführung ein, wenn sie klar ist.
    *  @param compare führt die Messung im Hintergrund aus @returns { entry, name, note } oder null */
   async judge({ entry: id, language, at: when }, card, compare, stamp = null) {
@@ -210,7 +215,7 @@ export class CollectionView {
     if (stamp && usual.some(v => v.first) && types.size === 1) {
       const kind = usual[0].name.split(" · ")[0], said = { stempel: "1. Auflage", ohne: "ohne Stempel" }[stamp.finish] ?? "Auflage offen", only = `${kind}, ${said}`, note = `Stempel ${stamp.whole.toFixed(2)}, Schriftbogen ${stamp.arc.toFixed(2)} → ${said}`;
       if (!stamp.finish) return { note, only };
-      return { note, only, apply: () => {
+      return { note, only, finish: stamp.finish, apply: () => {
         const e = into.judge(id, card, stamp.finish, info, false, at); if (!e) return null;
         if (real) this.save(); if (this.visible) this.render();
         return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? only };
@@ -365,7 +370,7 @@ export class CollectionView {
     this.shown = rows.map(r => r.entry.id);
     if (this.picking) for (const id of this.picking) if (!this.collection.get(id)) this.picking.delete(id);
     const chosen = this.picking ? this.collection.entries.filter(e => this.picking.has(e.id)).reduce((n, e) => n + e.count, 0) : 0;
-    document.body.classList.toggle("choosing", !!this.picking); $("choose").hidden = !!this.picking; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen; for (const b of document.querySelectorAll("#chosenKinds button, #chosenMore > *")) b.disabled = !chosen;
+    document.body.classList.toggle("choosing", !!this.picking); $("choose").hidden = !!this.picking; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} · ${this.chosenWorth()}` : "Karten antippen" : ""; if (this.picking) this.renderRuns(); $("chosenDelete").disabled = !chosen; for (const b of document.querySelectorAll("#chosenKinds button, #chosenMore > *")) b.disabled = !chosen;
     // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
     $("cards").replaceChildren(...groups.slice(0, this.limit).map(({ rows, count, kind: same }) => {
@@ -373,7 +378,7 @@ export class CollectionView {
       const variant = [...new Set(rows.map(x => this.variantName(x)).filter(Boolean))].join(", ") || null, wear = rows.some(x => x.wear === "?") ? "?" : Object.keys(SHARES).findLast(c => rows.some(x => x.wear === c)) ?? null, price = `${low == null ? "" : from ? "ab " : r.cut ? "ca. " : ""}${low == null ? "kein Preis" : euro(low)}`, picked = this.picking ? ids.every(id => this.picking.has(id)) : null, state = [picked, count, ids, variant, price, wear, r.move?.way && r.move.percent, r.info?.image, r.card.name].join("|");
       const before = old.get(same);
       if (before?.dataset.state === state) return before;
-      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } for (const id of ids) picked ? this.picking.delete(id) : this.picking.add(id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), count > 1 ? element("span", { className: "times", textContent: `×${count}`, ariaLabel: `${count} Stück` }) : null, wear ? element("span", { className: `wear${wear === "?" ? " ask" : ""}`, textContent: wear, ariaLabel: wear === "?" ? "Möglicher Schaden, bitte anschauen" : `Zustand: ${gradeWord(wear)}` }) : null,
+      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } if (this.span) { this.pickSpan(ids[0]); return; } for (const id of ids) picked ? this.picking.delete(id) : this.picking.add(id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), count > 1 ? element("span", { className: "times", textContent: `×${count}`, ariaLabel: `${count} Stück` }) : null, wear ? element("span", { className: `wear${wear === "?" ? " ask" : ""}`, textContent: wear, ariaLabel: wear === "?" ? "Möglicher Schaden, bitte anschauen" : `Zustand: ${gradeWord(wear)}` }) : null,
         element("strong", { textContent: r.card.name }), element("small", { className: "set", textContent: setLine(r.card) }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, variant ? element("small", { className: rows.some(x => x.open) ? "open" : shineOf(r.info, r.options.find(v => v.id === r.entry.variant)).area ? "foiled" : "plain", textContent: variant }) : null));
       li.dataset.id = same; li.dataset.state = state;
       return li;
@@ -488,6 +493,65 @@ export class CollectionView {
     clearTimeout(this.undoTimer); $("undoText").textContent = text; $("undo").hidden = false; place.append($("undo"));
     const hide = () => { $("undo").hidden = true; }; this.undoTimer = setTimeout(hide, seconds * 1000);
     $("undoButton").onclick = () => { clearTimeout(this.undoTimer); hide(); restore(); this.save(); if ($("detail").open) this.renderDetail(); this.render(); };
+  }
+  /** Gesamtwert der gewählten Karten */
+  chosenWorth() { const rows = this.collection.entries.filter(e => this.picking.has(e.id)).map(e => this.row(e)), none = rows.every(r => r.worth == null); return none ? "kein Preis" : euro(rows.reduce((s, r) => s + (r.worth ?? 0) * r.entry.count, 0)); }
+  /** Scan-Durchgänge: Liegen mehr als 15 Minuten dazwischen, beginnt ein neuer. Der neueste zuerst. */
+  renderRuns() {
+    if (this.runs) return; const all = this.collection.entries.flatMap(e => (e.scans ?? []).map(s => readScan(e.card, s).at)).sort((a, b) => b - a), runs = []; this.runs = runs;
+    for (const at of all) { const r = runs.at(-1); if (r && r.from - at < 900000) { r.from = at; r.n++; } else if (runs.length < 12) runs.push({ from: at, to: at, n: 1 }); else break; }
+    const time = t => new Date(t).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" }), date = t => new Date(t).toDateString() === new Date().toDateString() ? "Heute" : new Date(t).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" }), group = element("optgroup", { label: "Gescannt" }, ...runs.map((r, i) => new Option(`${date(r.from)}, ${time(r.from)} bis ${time(r.to)} · ${r.n} ${r.n === 1 ? "Karte" : "Karten"}`, i)));
+    $("chosenRange").replaceChildren(new Option("Auswahl", "-"), new Option("Alle angezeigten", "all"), new Option("Von Karte bis Karte", "span"), new Option("Keine", "none"), ...(runs.length ? [group] : []));
+  }
+  /** Wählt alle Karten eines Durchgangs. Exemplare aus anderen Durchgängen werden dafür abgetrennt gezählt und bleiben außen vor. */
+  pickRun(i) {
+    const r = this.runs[i], within = e => (e.scans ?? []).filter(s => { const { at } = readScan(e.card, s); return at >= r.from && at <= r.to; }).length, hit = this.collection.entries.filter(within), whole = hit.filter(e => within(e) === e.count), mixed = hit.length - whole.length;
+    this.filter = "alle"; $("find").value = $("bySet").value = ""; this.picking = new Set(whole.map(e => e.id));
+    if (mixed) alert(`${mixed === 1 ? "Eine Karte hast du" : `${mixed} Karten hast du`} auch in einem anderen Durchgang gescannt. ${mixed === 1 ? "Sie ist" : "Sie sind"} nicht mit ausgewählt.`);
+  }
+  /** Zwei Karten antippen: alles dazwischen ist gewählt */
+  pickSpan(id) {
+    if (!this.spanFrom) { this.spanFrom = id; this.picking.add(id); this.render(); $("chosenText").textContent = "Jetzt die letzte Karte antippen"; return; }
+    const [a, b] = [this.shown.indexOf(this.spanFrom), this.shown.indexOf(id)].sort((x, y) => x - y); if (a >= 0) for (const x of this.shown.slice(a, b + 1)) this.picking.add(x); this.spanFrom = null; this.span = false; this.render();
+  }
+  /** Dieselbe Karte mit oder ohne Stempel der 1. Auflage */
+  otherEdition(e, first) { const all = variants(this.cards.info(e.card)).filter(v => !v.special && v.first === first), own = variants(this.cards.info(e.card)).find(v => v.id === e.variant), same = all.filter(v => !own || v.type === own.type); return first !== undefined && variants(this.cards.info(e.card)).some(v => v.first) ? (same[0] ?? null)?.id ?? null : null; }
+
+  // MARK: Neu analysieren
+
+  /** Prüft Karten an ihren aufgehobenen Fotos noch einmal. Übernommen wird nur, was der Nutzer antippt. */
+  async recheck(ids) {
+    const jobs = ids.flatMap(id => { const e = this.collection.get(id); return (e?.scans ?? []).map(s => ({ id, card: e.card, at: readScan(e.card, s).at })); }), run = this.checking = {}, many = n => n === 1 ? "1 Karte" : `${n} Karten`, list = $("recheckList"), open = []; let none = 0, same = 0, done = 0, failed = null;
+    const say = text => { $("recheckText").textContent = text; }; $("recheckAll").hidden = true; $("recheckDone").textContent = "Abbrechen"; $("recheckBar").hidden = false; $("recheckBar").value = 0; list.replaceChildren(); $("recheck").showModal(); say(jobs.length ? `Karte 1 von ${jobs.length} …` : "Zu dieser Karte ist kein Scan gespeichert.");
+    for (const job of jobs) {
+      let found = null; try { found = await this.analyse(job.at, job.card); } catch (e) { failed = e.message; if (e.kind === "offline" || e.kind === "schluessel") break; } if (this.checking !== run) return;
+      $("recheckBar").value = ++done / jobs.length; if (done < jobs.length) say(`Karte ${done + 1} von ${jobs.length} …`);
+      const now = this.collection.holding(job.id, job.card, job.at); if (!found || !now) { none++; continue; }
+      if (found.proof && found.card === now.card && now.proof !== found.proof) { now.proof = found.proof; this.save(); }
+      const change = this.news(now, found); if (!change) { same++; continue; }
+      const apply = () => { const e = this.collection.correct(now.id, job.at, change.values); if (e) { this.cards.load(e.card).then(info => { if (info && this.collection.settle(e.card, info)) this.save(); this.render(); }).catch(() => {}); this.save(); if (this.open) this.open = e.id; } return !!e; }, item = { apply, li: null };
+      const act = element("button", { type: "button", className: "main", textContent: "Übernehmen", onclick: () => { take(item); } });
+      item.li = element("li", {}, element("img", { src: URL.createObjectURL(found.photo), alt: "Dein Foto" }), element("div", {}, element("strong", { textContent: this.card(now.card).name }), ...change.lines.map(([what, from, to]) => element("p", {}, element("span", { textContent: `${what}: ${from}` }), element("b", { textContent: `→ ${to}` }))), act)); open.push(item); list.append(item.li);
+    }
+    const take = item => { if (!open.includes(item)) return; open.splice(open.indexOf(item), 1); const ok = item.apply(); item.li.querySelector("button").replaceWith(element("em", { textContent: ok ? "Übernommen" : "Nicht mehr möglich" })); $("recheckAll").hidden = open.length < 2; if ($("detail").open) this.renderDetail(); this.render(); };
+    $("recheckBar").hidden = true; $("recheckDone").textContent = "Fertig"; $("recheckAll").hidden = open.length < 2; $("recheckAll").onclick = () => { for (const i of [...open]) take(i); };
+    say([failed && `Abgebrochen: ${failed}`, open.length && `${many(open.length)} mit Unterschieden. Tippe auf „Übernehmen“, wenn das Neue stimmt.`, same && `${many(same)}: alles bestätigt.`, none && `${many(none)} ohne Foto. Fotos gibt es von Scans ab Version 9.10.`].filter(Boolean).join(" ") || "Zu dieser Karte ist kein Scan gespeichert.");
+  }
+  /** Was sich gegenüber dem Eintrag ändern würde. Nur sicher Erkanntes, und nichts gegen deine eigene Bestätigung. */
+  news(entry, found) {
+    const lines = [], values = {}, speak = l => this.languages[l] ?? "offen", kind = (card, id) => variants(this.cards.info(card)).find(v => v.id === id)?.name ?? "offen", full = id => { const c = this.card(id); return `${c.name}, ${c.set.name} ${c.local}`; };
+    if (found.sure && found.card !== entry.card) { values.card = found.card; lines.push(["Karte", full(entry.card), full(found.card)]); }
+    const card = values.card ?? entry.card; if (!values.card && !found.sure) return null;
+    if (found.language && !found.guessed && (values.card || found.language !== entry.language || entry.guess)) { values.language = found.language; if (found.language !== entry.language) lines.push(["Sprache", speak(entry.language), speak(found.language)]); } else if (values.card) { values.language = entry.language; if (entry.guess) values.guess = true; }
+    if (found.variant && found.finish !== "annahme" && (values.card || found.variant !== entry.variant && !entry.sure)) { values.variant = found.variant; values.finish = found.finish; if (!values.card || kind(card, found.variant) !== kind(entry.card, entry.variant)) lines.push(["Ausführung", kind(entry.card, entry.variant), kind(card, found.variant)]); }
+    return lines.length ? { lines, values } : null;
+  }
+  /** Eine falsch erkannte Karte direkt in der Sammlung austauschen */
+  async exchange(entry) {
+    const id = await this.pick("Welche Karte ist es wirklich?"); if (!id || id === entry.card || !this.collection.get(entry.id)) return;
+    const before = structuredClone(this.collection.entries), total = this.collection.count, name = this.card(id).name, spoken = this.card(id).names[entry.language] ? { language: entry.language, ...(entry.guess ? { guess: true } : {}) } : {}, e = this.collection.correct(entry.id, null, { card: id, ...spoken }); if (!e) return;
+    this.open = e.id; this.save(); this.renderDetail(); this.render(); this.cards.load(id).then(info => { if (info && this.collection.settle(id, info)) this.save(); if (this.open === e.id) this.renderDetail(); this.render(); }).catch(() => {});
+    this.offerUndo(`${name} eingetragen`, () => { if (this.collection.count === total) { this.collection.entries = before; this.open = entry.id; } }, $("detail"));
   }
   /** Ausführung für viele Karten auf einmal */
   markAll(ids, kind, name) {
@@ -611,6 +675,12 @@ export class CollectionView {
       const other = $("other"); other.replaceChildren(...options.filter(v => v.id !== entry.variant).map(v => element("button", { type: "button", textContent: v.name, onclick: () => { const e = this.collection.split(entry.id, { variant: v.id }); if (e) { this.open = e.id; this.save(); this.renderDetail(); $("detail").scrollTop = 0; } } }))); other.hidden = false;
     } }), element("div", { id: "other", hidden: true }));
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", { className: "box" }, ...mine));
+    { // Was geprüft ist und was nur angenommen
+      const mark = { "+": "✓", "-": "✗", "?": "–" }, own = { "+": "ok", "-": "bad", "?": "" }, only = options.filter(v => !v.special).length === 1, how = entry.sure ? ["von dir bestätigt", "+"] : !entry.variant ? ["noch offen", "?"] : only ? ["es gibt nur diese", "+"] : ["reverse", "flach", "stempel", "ohne"].includes(entry.finish) ? r.dearer ? ["teilweise geprüft", "?"] : ["von der Kamera geprüft", "+"] : ["angenommen", "?"];
+      const checks = [...describe(entry.proof), ["Ausführung", ...how], ["Sprache", ...(entry.guess ? ["angenommen", "?"] : entry.language ? ["steht fest", "+"] : ["nicht erkannt", "?"])]];
+      parts.push(element("h3", { textContent: "Was geprüft ist" }), element("div", { className: "box checks" }, ...checks.map(([k, v, m]) => element("p", { className: own[m] }, element("span", { textContent: k }), element("b", { textContent: `${mark[m]} ${v}` }))), element("button", { type: "button", textContent: "Neu analysieren", onclick: () => this.recheck([entry.id]) }), element("button", { type: "button", textContent: entry.count > 1 ? "Ein Exemplar ist eine andere Karte" : "Das ist eine andere Karte", onclick: () => this.exchange(entry) })));
+      if (!entry.proof) parts.push(element("p", { className: "hint", textContent: "Name, Nummer und Bild stehen hier erst bei Karten, die du ab jetzt scannst." }));
+    }
     { // Wann welches Exemplar gescannt wurde, das neueste zuerst
       const scans = (entry.scans ?? []).map(s => readScan(entry.card, s)).reverse(), rest = entry.count - scans.length, when = at => `${new Date(at).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })} Uhr`;
       const rows = scans.map(s => line(when(s.at), s.valid ? `Code ${s.code}` : `Code ${s.code} passt nicht`, s.valid ? "scanned" : "scanned odd")); if (rest) rows.push(element("p", { className: "sub", textContent: scans.length ? `${rest} weitere${rest === 1 ? "s" : ""} ohne Zeitpunkt` : "Zeitpunkt nicht bekannt" }));

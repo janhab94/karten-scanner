@@ -1,4 +1,5 @@
 // Hintergrundprozess: lädt die Texterkennung und liest Karten, damit die Kameravorschau flüssig bleibt.
+import { AROUND } from "./lib/archive.js";
 import { stampOf } from "./lib/stamp.js";
 import { jubileeOf } from "./lib/jubilee.js";
 import * as ort from "./vendor/ort.wasm.min.mjs";
@@ -74,7 +75,7 @@ async function init({ threads, sizes }) {
 let hurry = 0; // diese Aufnahme soll sich kurz fassen, die nächste Karte wartet schon
 const breather = () => new Promise(resolve => setTimeout(resolve)); // lässt so eine Nachricht durch
 /** Kartenfoto fürs Archiv: etwas größer als die Karte, damit Rand und Ecken drauf sind, und so fein, dass Nummer und Jahr lesbar bleiben. */
-const PHOTO = [1000, 1380], AROUND = 0.03;
+const PHOTO = [1000, 1380];
 async function picture(name, image, quad) {
   try {
     const w = warp(image, homography(quad), [-AROUND, -AROUND, 1 + AROUND, 1 + AROUND], ...PHOTO), c = new OffscreenCanvas(...PHOTO); c.getContext("2d").putImageData(new ImageData(w.data, ...PHOTO), 0, 0);
