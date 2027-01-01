@@ -535,7 +535,7 @@ export class CollectionView {
     }
     const take = item => { if (!open.includes(item)) return; open.splice(open.indexOf(item), 1); const ok = item.apply(); item.li.querySelector("button").replaceWith(element("em", { textContent: ok ? "Übernommen" : "Nicht mehr möglich" })); $("recheckAll").hidden = open.length < 2; if ($("detail").open) this.renderDetail(); this.render(); };
     $("recheckBar").hidden = true; $("recheckDone").textContent = "Fertig"; $("recheckAll").hidden = open.length < 2; $("recheckAll").onclick = () => { for (const i of [...open]) take(i); };
-    say([failed && `Abgebrochen: ${failed}`, open.length && `${many(open.length)} mit Unterschieden. Tippe auf „Übernehmen“, wenn das Neue stimmt.`, same && `${many(same)}: alles bestätigt.`, none && `${many(none)} ohne Foto. Fotos gibt es von Scans ab Version 9.10.`].filter(Boolean).join(" ") || "Zu dieser Karte ist kein Scan gespeichert.");
+    say([failed && `Abgebrochen: ${failed}`, open.length && `${many(open.length)} mit Unterschieden. Tippe auf „Übernehmen“, wenn das Neue stimmt.`, same && `${many(same)}: alles bestätigt.`, none && `${many(none)} ohne Foto. Fotos gibt es von Scans ab Version 9.11.`].filter(Boolean).join(" ") || "Zu dieser Karte ist kein Scan gespeichert.");
   }
   /** Was sich gegenüber dem Eintrag ändern würde. Nur sicher Erkanntes, und nichts gegen deine eigene Bestätigung. */
   news(entry, found) {
