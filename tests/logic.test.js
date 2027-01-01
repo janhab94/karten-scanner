@@ -23,7 +23,7 @@ test("moderne deutsche Karte", () => {
   assert.deepEqual([m.card.id, m.language], ["sv03.5-006", "de"]);
 });
 test("alte Karte deutsch und englisch", () => {
-  const de = sure([L("Entwickelt sich aus Glutexo", .04), L("Glurak 120 KP", .07), L("Schwäche Resistenz Rückzugskosten", .88), L("4/102", .97)]);
+  const de = sure([L("Entwickelt sich aus Glutexo", .04), L("Glurak 120 KP", .07), L("Schwäche Resistenz Rückzugskosten", .88), L("4/102", .97), L("©1995, 96, 98 Nintendo ©1999 Wizards", .97)]);
   assert.deepEqual([de.card.id, de.language], ["base1-4", "de"]);
   assert.equal(sure([L("Charizard 120 HP", .07), L("weakness resistance retreat cost", .88), L("4/102 ★", .97), L("©1995, 96, 98 Nintendo ©1999 Wizards", .97)]).language, "en");
 });
@@ -668,11 +668,14 @@ test("japanische Promos, Trainer mit „Energy“ im Namen, Sondernummern", () =
   assert.equal(sure([L(matcher.byID.get("col1-SL11").names.en, .05), L("SL11", .96)]).card.id, "col1-SL11");
   assert.equal(parse([L("Basis-Energie", .05)]).energy, true);
 });
-test("Jubiläums-Nachdruck: Das Jahr trennt ihn vom Original", () => {
+test("Jubiläums-Nachdruck: Das Jahr trennt ihn vom Original", async () => {
   const card = (name, hp, ...foot) => matcher.recognize(parse([L(name, .05), L(hp, .05), ...foot.map(t => L(t, .96))])), id = r => [r.kind, r.matches[0].card.id];
   assert.deepEqual(id(card("Charizard", "120 HP", "4/102", "©1995, 96, 98 Nintendo. ©1999 Wizards")), ["confident", "base1-4"]);
   assert.deepEqual(id(card("Charizard", "120 HP", "4/102", "©2021 Pokémon")), ["confident", "cel25cc-CC002"]);
-  assert.equal(card("Charizard", "120 HP", "4/102").kind, "ambiguous"); assert.deepEqual(id(card("Glurak", "120 KP", "4/102")), ["confident", "base1-4"]);
+  assert.equal(card("Charizard", "120 HP", "4/102").kind, "ambiguous"); // Auch auf Deutsch gibt es beide. Ohne lesbares Jahr wird gefragt, denn die Preise liegen weit auseinander.
+  const open = card("Glurak", "120 KP", "4/102"); assert.equal(open.kind, "ambiguous"); assert.deepEqual(["base1-4", "cel25cc-CC002"].map(x => open.matches.some(m => m.card.id === x)), [true, true]);
+  assert.deepEqual(id(card("Glurak", "120 KP", "4/102", "©2021 Pokémon")), ["confident", "cel25cc-CC002"]); assert.deepEqual(id(card("Glurak", "120 KP", "4/102", "©1995, 96, 98 Nintendo. ©1999 Wizards")), ["confident", "base1-4"]);
+  const { catalogPicture } = await import("../lib/cards.js"); assert.match(catalogPicture("cel25cc-CC002", null), /cel25c-4_A\/small$/);
   assert.deepEqual(id(card("Glurak", "120 KP", "4/102", "©2026 Pokémon")), ["confident", "30th-c-001"]);
 });
 
@@ -1002,7 +1005,7 @@ test("Basis-Energie: Setkürzel mit verlesener Sprache und unmögliche Nummern",
   assert.equal(see(2, "SVE 093", "SVE 091"), "prüfen"); // die Lesungen führen zu verschiedenen Karten (003 und 011)
 });
 test("Kamera neu gestartet: schwarze Bilder am Anfang zählen die liegende Karte nicht noch einmal", () => {
-  const card = { x: .5, y: .5, area: .4, hash: [1, 2] }, lines = [L("Entwickelt sich aus Glutexo", .04), L("Glurak 120 KP", .07), L("Schwäche Resistenz Rückzugskosten", .88), L("4/102", .97)];
+  const card = { x: .5, y: .5, area: .4, hash: [1, 2] }, lines = [L("Entwickelt sich aus Glutexo", .04), L("Glurak 120 KP", .07), L("Schwäche Resistenz Rückzugskosten", .88), L("4/102", .97), L("©1995, 96, 98 Nintendo ©1999 Wizards", .97)];
   const count = pause => {
     const e = new ScanEngine(matcher, { stand: true }), out = []; let t = 0; const show = (n, c) => { for (let i = 0; i < n; i++) if (e.observe(t += .07, c)) { const r = e.finishedReading(parse(lines)); if (r) out.push(r.type); } };
     show(12, card); t += 30; if (pause) e.pause(t + .9); show(8, null); show(20, card); show(8, null); show(12, card); return out;
