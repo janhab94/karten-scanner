@@ -19,6 +19,8 @@ const percent = v => `${v < 0 ? "−" : "+"}${Math.abs(v).toLocaleString("de-DE"
 const keys = new Map(), keyOf = t => { let k = keys.get(t); if (k == null) keys.set(t, k = key(t)); return k; }; // sonst rechnet jeder Buchstabe der Suche alle Namen neu um
 const byName = new Intl.Collator("de"), byNumber = new Intl.Collator("de", { numeric: true });
 const day = iso => iso ? iso.slice(0, 10).split("-").reverse().join(".") : "";
+/** „EX Delta Species · 75/113“ */
+const setLine = ({ set, local }) => [set.name, set.id !== "energie" && `${local}${set.official ? `/${set.official}` : ""}`].filter(Boolean).join(" · ");
 const STORE = "sammlung";
 const problems = {
   suche: "Karte nicht gefunden. Liegt die richtige Karte da und die richtige Seite oben?",
@@ -323,7 +325,7 @@ export class CollectionView {
     const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && fitsWords(words, [...Object.values(r.card.names), r.card.name, r.card.set.name, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].map(keyOf), r.card.local));
-    const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.worth ?? -1) - (a.worth ?? -1), name: (a, b) => byName.compare(a.card.name, b.card.name), nummer: (a, b) => byName.compare(a.card.set.name, b.card.set.name) || byNumber.compare(a.card.local, b.card.local) }[$("sort").value];
+    const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.worth ?? -1) - (a.worth ?? -1), name: (a, b) => byName.compare(a.card.name, b.card.name), nummer: (a, b) => byName.compare(a.card.set.name, b.card.set.name) || byName.compare(a.card.set.id, b.card.set.id) || byNumber.compare(a.card.local, b.card.local) }[$("sort").value];
     rows.sort(order);
     const assumed = this.filter === "sprache" ? rows.filter(r => r.entry.guess) : [], tongues = [...new Set(assumed.map(r => this.languages[r.entry.language]))];
     $("spoken").hidden = !assumed.length; $("spoken").textContent = tongues.length === 1 ? `Stimmt, alle sind ${tongues[0]}` : `Angenommene Sprachen stimmen (${tongues.join(", ")})`;
@@ -345,10 +347,17 @@ export class CollectionView {
       const before = old.get(same);
       if (before?.dataset.state === state) return before;
       const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } for (const id of ids) picked ? this.picking.delete(id) : this.picking.add(id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), count > 1 ? element("span", { className: "times", textContent: `×${count}`, ariaLabel: `${count} Stück` }) : null, wear ? element("span", { className: `wear${wear === "?" ? " ask" : ""}`, textContent: wear, ariaLabel: wear === "?" ? "Möglicher Schaden, bitte anschauen" : `Zustand: ${gradeWord(wear)}` }) : null,
-        element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, variant ? element("small", { className: rows.some(x => x.open) ? "open" : shineOf(r.info, r.options.find(v => v.id === r.entry.variant)).area ? "foiled" : "plain", textContent: variant }) : null));
+        element("strong", { textContent: r.card.name }), element("small", { className: "set", textContent: setLine(r.card) }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, variant ? element("small", { className: rows.some(x => x.open) ? "open" : shineOf(r.info, r.options.find(v => v.id === r.entry.variant)).area ? "foiled" : "plain", textContent: variant }) : null));
       li.dataset.id = same; li.dataset.state = state;
       return li;
     }));
+    if ($("sort").value === "nummer") this.setHeads(groups.slice(0, this.limit).map(g => g.rows[0].card.set), rows);
+  }
+
+  /** Nach Set sortiert: über jedem Set eine Zeile mit Name und Zahl der Karten. */
+  setHeads(sets, rows) {
+    const count = new Map(); for (const r of rows) count.set(r.card.set.id, (count.get(r.card.set.id) ?? 0) + r.entry.count);
+    [...$("cards").children].forEach((li, i) => { const s = sets[i], n = count.get(s.id); if (s.id !== sets[i - 1]?.id) li.before(element("li", { className: "sethead" }, element("h2", { textContent: s.name }), element("span", { textContent: `${n} ${n === 1 ? "Karte" : "Karten"}` }))); });
   }
 
   // MARK: Einzelansicht
@@ -515,7 +524,7 @@ export class CollectionView {
     } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.more(entry.id); this.save(); this.renderDetail(); if (entry.check || entry.damage) alert("Die weitere Karte steht als eigener Eintrag in der Sammlung, weil der geprüfte Zustand nur für diese hier gilt."); } }));
     const parts = [element("div", { className: "large" }, this.shiny(entry, info, options.find(v => v.id === entry.variant), true))];
     const title = element("div", { className: "title" }, element("h2", { textContent: card.name }),
-      element("p", { className: "sub", textContent: [card.set.name, card.set.id !== "energie" && `${card.local}${card.set.official ? `/${card.set.official}` : ""}`].filter(Boolean).join(" · ") })); parts.push(title);
+      element("p", { className: "sub", textContent: setLine(card) })); parts.push(title);
     const badges = [rarityOf(info), this.variantName(r)].filter(Boolean);
     if (badges.length) title.append(element("p", { className: "badges" }, ...badges.map(t => element("span", { textContent: t, className: t === "Ausführung offen" ? "open" : "" }))));
 

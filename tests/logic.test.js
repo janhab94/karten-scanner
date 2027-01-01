@@ -1191,7 +1191,7 @@ test("Ausführungen: Jede sagt, woran man sie erkennt, auf Deutsch und Englisch 
   const old = [["schattenlos", "shadowless"], ["unbegrenzt", "unlimited"], ["Copyright 1999-2000", "1999-2000-copyright"]].map(l => l.map(subtype => say({ id: "base1-4", set: { id: "base1" } }, { type: "Holo", subtype }, { type: "Holo" })[0]));
   for (const [de, en] of old) assert.deepEqual(de, en); assert.match(old[0][0].text.join(), /fehlt der Schatten/); assert.match(old[2][0].text.join(), /1999–2000/);
   assert.deepEqual([foilName("Kosmos"), foilName("cosmos"), stampName("Mitarbeiter"), stampName("staff"), stampName("worlds-2024"), subtypeName("no-rarity")], ["Kosmos-Muster", "Kosmos-Muster", "Staff", "Staff", "Weltmeisterschaft 2024", "Ohne Seltenheitszeichen"]);
-  const ex = say({ id: "ex11-20", set: { id: "ex11" } }, { type: "Normal" }, { type: "Normal", stamp: ["Set-Logo"] })[1]; assert.equal(ex.name, "Reverse Holo · Set-Logo"); assert.match(ex.text.join(), /rund um das Bild.*Logo des Sets/);
+  const ex = say({ id: "ex11-20", set: { id: "ex11" } }, { type: "Normal" }, { type: "Normal", stamp: ["Set-Logo"] })[1]; assert.equal(ex.name, "Holo · Set-Logo"); assert.match(ex.text.join(), /Nur das Bild glänzt.*„Reverse Holo“.*Logo des Sets/);
   for (const v of say({ id: "x-1", set: { id: "x" } }, { type: "Holo", foil: "Neu" }, { type: "Normal", stamp: ["irgendwer"] })) { assert.ok(v.text.length > 1); assert.ok(v.missing); }
 });
 test("Katalogbild: Stempel und Nummer verschwinden, der Rest bleibt", () => {
@@ -1287,6 +1287,8 @@ test("EX-Serie: Reverse Holo mit Set-Logo ist eine gewöhnliche Ausführung, kei
     const info = { id: "ex8-52", category: "Pokémon", set: { id: "ex8" }, variants_detailed: [{ type: "Normal", variantId: "n", pricing: { cardmarket: market } }, { type, stamp: ["Set-Logo"], variantId: "r", pricing: { cardmarket: market } }, { type: "Normal", stamp: ["Pre-Release"], variantId: "p", pricing: { cardmarket: market } }] };
     assert.deepEqual(variants(info).map(v => [v.type, v.special]), [["normal", false], ["reverse", false], ["normal", true]]);
     assert.equal(settledVariant(info, "reverse"), "r"); assert.equal(settledVariant(info, "flach"), "n"); assert.equal(settledVariant(info), null, "nicht einfach Normal");
+    assert.equal(variants(info)[1].name, "Holo · Set-Logo"); assert.equal(shineOf(info, variants(info)[1]).area, "bild");
+    const c = new Collection([]), e = c.add({ card: "ex8-52", language: "de", at: 1 }); assert.deepEqual(c.markAll([e.id], "holo", () => info), { changed: 1, left: 0 }); assert.equal(c.get(e.id)?.variant ?? c.entries[0].variant, "r"); // in der App heißt sie Holo
     assert.equal(assumed(info), null, "20 € Unterschied: nachfragen"); assert.equal(priceOf(info, "r").trend, 20.76); assert.equal(priceOf(info, "n").trend, .43);
   }
 });
