@@ -4,7 +4,7 @@ import { Cards, isGerman, pictureSources } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
 import { useExtraPrices } from "./lib/extra-prints.js";
-import { assumed, Collection, CONDITIONS, dearer, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, SHARES, shinyOf, stampScan, together, valueOf, variants, wearOf, worthByDay, worthOf } from "./lib/collection.js";
+import { assumed, Collection, CONDITIONS, dearer, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, SHARES, shinyOf, smoothReverse, stampScan, together, valueOf, variants, wearOf, worthByDay, worthOf } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { areas, spots, suggestion } from "./lib/damage.js";
 import { shineOf, windowOf } from "./lib/foil.js";
@@ -58,9 +58,9 @@ const gradeWord = g => CONDITIONS.find(c => c[0] === g)[1].match(/\((.+)\)/)[1],
 
 export class CollectionView {
   /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
-  constructor(matcher, languages, photoOf, message, { analyse = null, pick = null, limits = () => ({}), priced = () => {}, emptied = () => () => {}, room = () => false } = {}) {
+  constructor(matcher, languages, photoOf, message, { analyse = null, pick = null, teach = null, limits = () => ({}), priced = () => {}, emptied = () => () => {}, room = () => false } = {}) {
     this.emptied = emptied; this.room = room;
-    this.matcher = matcher; this.analyse = analyse; this.pick = pick; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
+    this.matcher = matcher; this.analyse = analyse; this.pick = pick; this.teach = teach; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
     this.cards = new Cards(matcher.byID); this.filter = "alle"; this.failed = 0; this.visible = false; this.limit = 120;
     this.collection = new Collection();
     this.trial = null; // Testmodus: Scans landen hier statt in der Sammlung und werden nie gespeichert
@@ -529,7 +529,7 @@ export class CollectionView {
       const now = this.collection.holding(job.id, job.card, job.at); if (!found || !now) { none++; continue; }
       if (found.proof && found.card === now.card && now.proof !== found.proof) { now.proof = found.proof; this.save(); }
       const change = this.news(now, found); if (!change) { same++; continue; }
-      const apply = () => { const e = this.collection.correct(now.id, job.at, change.values); if (e) { this.cards.load(e.card).then(info => { if (info && this.collection.settle(e.card, info)) this.save(); this.render(); }).catch(() => {}); this.save(); if (this.open) this.open = e.id; } return !!e; }, item = { apply, li: null };
+      const apply = () => { const e = this.collection.correct(now.id, job.at, change.values); if (e) { if (change.values.card) this.teach?.(job.at, e.card, job.card); this.cards.load(e.card).then(info => { if (info && this.collection.settle(e.card, info)) this.save(); this.render(); }).catch(() => {}); this.save(); if (this.open) this.open = e.id; } return !!e; }, item = { apply, li: null };
       const act = element("button", { type: "button", className: "main", textContent: "Übernehmen", onclick: () => { take(item); } });
       item.li = element("li", {}, element("img", { src: URL.createObjectURL(found.photo), alt: "Dein Foto" }), element("div", {}, element("strong", { textContent: this.card(now.card).name }), ...change.lines.map(([what, from, to]) => element("p", {}, element("span", { textContent: `${what}: ${from}` }), element("b", { textContent: `→ ${to}` }))), act)); open.push(item); list.append(item.li);
     }
@@ -549,9 +549,10 @@ export class CollectionView {
   /** Eine falsch erkannte Karte direkt in der Sammlung austauschen */
   async exchange(entry) {
     const id = await this.pick("Welche Karte ist es wirklich?"); if (!id || id === entry.card || !this.collection.get(entry.id)) return;
-    const before = structuredClone(this.collection.entries), total = this.collection.count, name = this.card(id).name, spoken = this.card(id).names[entry.language] ? { language: entry.language, ...(entry.guess ? { guess: true } : {}) } : {}, e = this.collection.correct(entry.id, null, { card: id, ...spoken }); if (!e) return;
+    const wrong = entry.card, before = structuredClone(this.collection.entries), total = this.collection.count, name = this.card(id).name, spoken = this.card(id).names[entry.language] ? { language: entry.language, ...(entry.guess ? { guess: true } : {}) } : {}, e = this.collection.correct(entry.id, null, { card: id, ...spoken }); if (!e) return;
+    const scan = e.scans?.[0], forget = scan ? this.teach?.(readScan(id, scan).at, id, wrong) : null;
     this.open = e.id; this.save(); this.renderDetail(); this.render(); this.cards.load(id).then(info => { if (info && this.collection.settle(id, info)) this.save(); if (this.open === e.id) this.renderDetail(); this.render(); }).catch(() => {});
-    this.offerUndo(`${name} eingetragen`, () => { if (this.collection.count === total) { this.collection.entries = before; this.open = entry.id; } }, $("detail"));
+    this.offerUndo(`${name} eingetragen`, () => { if (this.collection.count === total) { this.collection.entries = before; this.open = entry.id; forget?.(); } }, $("detail"));
   }
   /** Ausführung für viele Karten auf einmal */
   markAll(ids, kind, name) {
@@ -676,7 +677,7 @@ export class CollectionView {
     } }), element("div", { id: "other", hidden: true }));
     parts.push(element("h3", { textContent: "Meine Karte" }), element("div", { className: "box" }, ...mine));
     { // Was geprüft ist und was nur angenommen
-      const mark = { "+": "✓", "-": "✗", "?": "–" }, own = { "+": "ok", "-": "bad", "?": "" }, only = options.filter(v => !v.special).length === 1, how = entry.sure ? ["von dir bestätigt", "+"] : !entry.variant ? ["noch offen", "?"] : only ? ["es gibt nur diese", "+"] : ["reverse", "flach", "stempel", "ohne"].includes(entry.finish) ? r.dearer ? ["teilweise geprüft", "?"] : ["von der Kamera geprüft", "+"] : ["angenommen", "?"];
+      const mark = { "+": "✓", "-": "✗", "?": "–" }, own = { "+": "ok", "-": "bad", "?": "" }, only = options.filter(v => !v.special).length === 1, how = entry.sure ? ["von dir bestätigt", "+"] : !entry.variant ? ["noch offen", "?"] : only ? ["es gibt nur diese", "+"] : ["reverse", "flach", "stempel", "ohne"].includes(entry.finish) ? r.dearer || entry.finish === "flach" && smoothReverse(entry.card) && options.some(v => v.type === "reverse") ? ["teilweise geprüft", "?"] : ["von der Kamera geprüft", "+"] : ["angenommen", "?"];
       const checks = [...describe(entry.proof), ["Ausführung", ...how], ["Sprache", ...(entry.guess ? ["angenommen", "?"] : entry.language ? ["steht fest", "+"] : ["nicht erkannt", "?"])]];
       parts.push(element("h3", { textContent: "Was geprüft ist" }), element("div", { className: "box checks" }, ...checks.map(([k, v, m]) => element("p", { className: own[m] }, element("span", { textContent: k }), element("b", { textContent: `${mark[m]} ${v}` }))), element("button", { type: "button", textContent: "Neu analysieren", onclick: () => this.recheck([entry.id]) }), element("button", { type: "button", textContent: entry.count > 1 ? "Ein Exemplar ist eine andere Karte" : "Das ist eine andere Karte", onclick: () => this.exchange(entry) })));
       if (!entry.proof) parts.push(element("p", { className: "hint", textContent: "Name, Nummer und Bild stehen hier erst bei Karten, die du ab jetzt scannst." }));

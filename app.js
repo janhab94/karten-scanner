@@ -170,6 +170,8 @@ async function analyse(at, known) {
   if (shine) { found.finish = shine.finish || null; found.note = shine.note; found.variant = collection.variantFor(of, found.finish, found.guessed ? null : found.language); }
   return found;
 }
+/** In der Sammlung berichtigt: Die Verwechslung wird gemerkt wie nach einem Scan. @returns nimmt es zurück */
+function teachFrom(at, card, wrong) { const before = [...matcher.learned.list]; if (!settings.test && matcher.learned.teach({ id: `sammlung-${at}`, card, wrong })) relearn(); return () => { matcher.learned.reset(before); relearn(); }; }
 /** Lässt eine Karte aus dem Katalog suchen. @returns Kennung oder null */
 function pickCard(title) {
   return new Promise(resolve => {
@@ -236,7 +238,7 @@ async function prepare() {
     matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
     relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
-    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { analyse, pick: pickCard, limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium, holo: settings.holoSleeve, shares: settings.shares }), priced, emptied, room });
+    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { analyse, pick: pickCard, teach: teachFrom, limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium, holo: settings.holoSleeve, shares: settings.shares }), priced, emptied, room });
     if (settings.test) collection.trial = trial;
     matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); showTrouble(); };
     $("homeTrouble").onclick = $("scanTrouble").onclick = () => collection.showCloud(); showTrouble();

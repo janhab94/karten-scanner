@@ -1554,3 +1554,9 @@ test("Widerspruch: Nummer passt zu zwei Karten, das Bild klar zur anderen – da
   const see = (x, y) => { const l = new Float32Array(looks.count); l[looks.row.get(a.id)] = x; l[looks.row.get(b.id)] = y; const acc = new Accumulator(); for (let i = 0; i < 2; i++) acc.add({ ...parse([L(a.names.de ?? a.name, .05), L(`${a.hp} KP`, .05), L(`${a.number}/${a.set.official}`, .95)]), looks: l }); const r = m.recognize(acc.merged); return [r.kind, r.matches[0].card.id]; };
   assert.deepEqual(see(.8, .3), ["confident", a.id]); assert.equal(see(.5, .9)[0], "ambiguous");
 });
+
+test("Glattes Reverse Holo: kein Muster gefunden schließt die teurere Ausführung dort nicht aus", () => {
+  const info = id => ({ id, set: { id: id.split("-")[0] }, variants_detailed: [["a", "normal", 1], ["b", "reverse", 30]].map(([variantId, type, trend], i) => ({ variantId, type, size: "standard", thirdParty: { cardmarket: i + 1 }, pricing: { cardmarket: { idProduct: i + 1, trend, "trend-holo": trend } } })) });
+  const of = (card, more) => dearer(info(card), { card, variant: "a", finish: "flach", ...more });
+  assert.equal(of("dp3-10")?.price, 30); assert.equal(of("swsh3-10"), null); assert.equal(of("dp3-10", { sure: true }), null);
+});
