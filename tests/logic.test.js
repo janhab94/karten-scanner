@@ -214,6 +214,7 @@ test("Sammlung: zählen, trennen, zusammenlegen, zurücknehmen", () => {
   assert.ok(c.remove(s.id, "x")); assert.equal(c.count, 2); // zusammengelegter Eintrag
   const d = new Collection([]); d.add({ card: "x", finish: "glanz" }); d.add({ card: "x" }); d.settle("x", common);
   assert.deepEqual(d.entries.map(e => e.variant), ["r", null]);
+  const one = new Collection([]); one.add({ card: "y", language: "de", at: 1 }); one.entries[0].variant = "fremd"; one.settle("y", { id: "y", set: { id: "y" }, variants_detailed: [{ type: "holo", variantId: "h" }] }); assert.equal(one.entries[0].variant, "h"); // Ausführung einer anderen Karte
   d.markShiny(() => common); assert.deepEqual(d.entries.map(e => [e.variant, e.count]), [["r", 2]]);
 });
 test("Sammlung: Sicherung und Tagesstände", () => {
@@ -677,6 +678,23 @@ test("Jubiläums-Nachdruck: Das Jahr trennt ihn vom Original", async () => {
   assert.deepEqual(id(card("Glurak", "120 KP", "4/102", "©2021 Pokémon")), ["confident", "cel25cc-CC002"]); assert.deepEqual(id(card("Glurak", "120 KP", "4/102", "©1995, 96, 98 Nintendo. ©1999 Wizards")), ["confident", "base1-4"]);
   const { catalogPicture } = await import("../lib/cards.js"); assert.match(catalogPicture("cel25cc-CC002", null), /cel25c-4_A\/small$/);
   assert.deepEqual(id(card("Glurak", "120 KP", "4/102", "©2026 Pokémon")), ["confident", "30th-c-001"]);
+  // Ohne lesbares Jahr entscheidet das Zeichen mit dem Pikachu-Kopf
+  const seen = (marks, lines = ["Glurak", "120 KP", "4/102"]) => { const a = new Accumulator(); for (const j of marks) a.add({ ...parse(lines.map((t, i) => L(t, i < 2 ? .05 : .96))), jubilee: j }); return matcher.recognize(a.merged); };
+  const with25 = { score: .9, kind: "25", sure: true }, with30 = { score: .9, kind: "30", sure: true }, none = { score: .4, kind: null, sure: true };
+  assert.deepEqual(id(seen([with25, with25])), ["confident", "cel25cc-CC002"]); assert.deepEqual(id(seen([with30, with30])), ["confident", "30th-c-001"]);
+  assert.deepEqual(id(seen([none, none])), ["confident", "base1-4"]); // zweimal genau hingesehen: kein Zeichen
+  const old = ["Glurak", "120 KP", "4/102", "©1995, 96, 98 Nintendo. ©1999 Wizards"]; assert.deepEqual(id(seen([with25, with25], old)), ["confident", "cel25cc-CC002"]); // der Nachdruck trägt auch die alte Jahreszeile
+  assert.deepEqual(id(seen([none, none], old)), ["confident", "base1-4"]);
+  assert.equal(seen([none]).kind, "ambiguous"); assert.equal(seen([{ ...none, sure: false }, { ...none, sure: false }]).kind, "ambiguous"); // einmal oder bei unsicherer Lage reicht nicht
+  assert.equal(seen([{ ...with25, kind: null }, { ...with25, kind: null }]).kind, "ambiguous"); // Zeichen da, Zahl unlesbar: 25 oder 30 bleibt offen
+  assert.deepEqual(id(seen([with25, with25], ["Glurak", "120 KP"])), ["confident", "cel25cc-CC002"]); // auch ohne lesbare Nummer
+});
+
+test("Zweite Bildquelle: Galeriekarten und alte Aktionskarten haben ein Bild", async () => {
+  const { catalogPicture } = await import("../lib/cards.js"), at = id => catalogPicture(id, null)?.replace("https://images.scrydex.com/pokemon/", "");
+  assert.deepEqual(["swsh12tg-TG02", "swsh10tg-TG03", "swsh4.5sv-SV032", "2011bw-1", "ecard3-H01", "svp-085", "bwp-BW04"].map(at), ["swsh12tg-TG02/small", "swsh10tg-TG03/small", "swsh45sv-SV032/small", "mcd11-1/small", "ecard3-H1/small", "svp-85/small", "bwp-BW004/small"]);
+  assert.match(catalogPicture("swsh12tg-TG02", { image: "https://x/y" }), /^https:\/\/x\/y/); // ein deutsches Bild geht vor
+  assert.equal(catalogPicture("ecard3-1", null), null);
 });
 
 test("Seltenheitszeichen als 0, angeklebtes Wort, quer bedruckte Karte", () => {

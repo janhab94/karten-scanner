@@ -522,7 +522,7 @@ function setFrame(to) {
   note("Ausschnitt", `von selbst nachgestellt: Zoom ${old[0]} → ${settings.zoom}, verschoben ${(settings.shiftX * 100).toFixed(1)}|${(settings.shiftY * 100).toFixed(1)} %`);
 }
 
-const evidenceOf = ({ lines, looks, types, mark, signs, proof, body = [] }) => ({ ...parse(lines, body), looks, types, mark, signs, proof, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
+const evidenceOf = ({ lines, looks, types, mark, signs, proof, jubilee, body = [] }) => ({ ...parse(lines, body), looks, types, mark, signs, proof, jubilee, words: new Set(body.flatMap(l => [...wordsOf(l.text)])) });
 const cutOff = "Karte nicht ganz im Bild. Etwas weiter weg halten";
 
 /** Unterscheidet eine Karte von Muster oder Schrift auf dem Untergrund. */
@@ -896,6 +896,7 @@ function describeRead(shot, result, e) {
   const r = matcher.recognize(e), top = matcher.looks.top(e.looks, 3).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ");
   return [`Aufnahme ${engine.attempts + 1}, ${result.ms} ms, ${shot.places.length} mögliche Lagen, genommen ${(result.place ?? 0) + 1}, ${result.fitted ? `am Katalogbild ausgerichtet ${result.fitted.toFixed(2)}` : shot.loose ? "nach Text" : "nach Kante"}${result.fits != null ? `, ${shot.rows.length} Kandidaten verglichen, beste ${result.fits.toFixed(2)}` : ""}, Breite ${Math.round(result.size)} px`, `Nummern ${e.numbers.map(n => `${n.number}/${n.total ?? "?"}`).join(" ") || "–"}${result.closer?.length ? ` (vergrößert: ${result.closer.join(" ")})` : ""}`, `Namen ${e.names.join(" ") || "–"}`, `Set ${e.codes.join(" ") || "–"}`, `KP ${e.hp ?? "–"}`, `Jahr ${e.year ?? "–"}`, e.energy ? "Energie" : "", `Bild ${top}`,
     result.doubt != null ? `Kanten ${result.doubt < 1 ? "sicher" : "unsicher"} (${Number.isFinite(result.doubt) ? result.doubt.toFixed(2) : "–"})${result.signs && matcher.signs ? `, Set-Symbol ${[...matcher.signs.keys()].map((id, i) => [id, result.signs[i]]).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([id, v]) => `${id} ${Math.round(Math.exp(v) * 100)} %`).join(", ")}` : ""}` : "",
+    result.jubilee?.score >= 0.5 ? `Jubiläumszeichen ${result.jubilee.score.toFixed(2)}${result.jubilee.kind ? ` (${result.jubilee.kind})` : ""}` : "",
     result.body?.length ? `Kartentext „${result.body.map(l => l.text).join(" / ").slice(0, 160)}“ (${result.bodyMs} ms)` : "",
     `Urteil ${{ confident: "sicher", ambiguous: "unklar", none: "nichts" }[r.kind]}${r.reason ? ` (${r.reason})` : ""} ${r.matches.slice(0, 2).map(m => `${m.card.id} ${m.score.toFixed(2)}`).join(", ")}`].filter(Boolean).join(" · ");
 }

@@ -292,7 +292,7 @@ export class CollectionView {
   }
   picture(entry, info, large = false, variant = variants(info).find(v => v.id === entry.variant)) {
     const own = entry.photo ?? this.photoOf(entry.card), name = this.card(entry.card).name;
-    const fallback = () => own ? element("img", { src: own, alt: name }) : element("div", { className: "nopicture", textContent: name });
+    const fallback = () => own ? element("img", { className: "own", src: own, alt: name }) : element("div", { className: "nopicture", textContent: name });
     const all = pictureSources(entry.card, info, large, entry.language), urls = all.filter(u => !gone.has(u)); if (!urls.length) return fallback();
     const img = element("img", { crossOrigin: "anonymous", loading: large ? "eager" : "lazy", alt: name });
     const bare = variant ? !variant.first : entry.finish === "ohne";
