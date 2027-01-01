@@ -104,7 +104,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
     <div id="findRow"><input id="find" type="search" placeholder="Name, Nummer oder Set" aria-label="Sammlung durchsuchen" autocomplete="off"><button id="filterOpen" type="button" aria-expanded="false" aria-controls="filterBox">Filter</button></div>
   </div>
   <div id="filterBox" hidden>
-    <div id="filters"><button type="button" data-filter="alle">Alle</button><button type="button" data-filter="steigt" hidden>▲ Gestiegen</button><button type="button" data-filter="faellt" hidden>▼ Gefallen</button><button type="button" data-filter="doppelt">Doppelte</button><button type="button" data-filter="offen">Ausführung offen</button><button type="button" data-filter="sprache" hidden>Sprache prüfen</button><button type="button" data-filter="premium" hidden>Premium-Schutz</button><button type="button" data-filter="toploader">Toploader</button><button type="button" data-filter="huelle">Sleeve</button></div>
+    <div id="filters"><button type="button" data-filter="alle">Alle</button><button type="button" data-filter="steigt" hidden>▲ Gestiegen</button><button type="button" data-filter="faellt" hidden>▼ Gefallen</button><button type="button" data-filter="doppelt">Doppelte</button><button type="button" data-filter="schaden" hidden>Beschädigt</button><button type="button" data-filter="offen">Ausführung offen</button><button type="button" data-filter="sprache" hidden>Sprache prüfen</button><button type="button" data-filter="premium" hidden>Premium-Schutz</button><button type="button" data-filter="toploader">Toploader</button><button type="button" data-filter="huelle">Sleeve</button></div>
     <div id="selects"><select id="bySet" aria-label="Set"></select><select id="sort" aria-label="Sortierung"><option value="neu">Neueste</option><option value="wert">Wert</option><option value="name">Name</option><option value="nummer">Set, Nummer</option></select></div>
   </div>
   <div id="line" hidden><span id="sorted"></span><button id="choose" type="button">Auswählen</button></div>
@@ -138,6 +138,16 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
     <button id="limitsReset" type="button" hidden>Auf Standard zurücksetzen</button>
   </div>
   <p class="under" id="noGuard"></p>
+  <h2>Wert bei Gebrauchsspuren</h2>
+  <div class="group">
+    <label class="row"><span>Leichte Spuren<small>EX, Excellent</small></span><span class="amount"><input id="shareEX" type="number" inputmode="numeric" min="0" max="100" step="5"> %</span></label>
+    <label class="row"><span>Deutliche Spuren<small>GD, Good</small></span><span class="amount"><input id="shareGD" type="number" inputmode="numeric" min="0" max="100" step="5"> %</span></label>
+    <label class="row"><span>Bespielt<small>LP, Light Played</small></span><span class="amount"><input id="shareLP" type="number" inputmode="numeric" min="0" max="100" step="5"> %</span></label>
+    <label class="row"><span>Stark bespielt<small>PL, Played</small></span><span class="amount"><input id="sharePL" type="number" inputmode="numeric" min="0" max="100" step="5"> %</span></label>
+    <label class="row"><span>Beschädigt<small>PO, Poor</small></span><span class="amount"><input id="sharePO" type="number" inputmode="numeric" min="0" max="100" step="5"> %</span></label>
+    <button id="sharesReset" type="button" hidden>Auf Standard zurücksetzen</button>
+  </div>
+  <p class="under">So viel vom Marktpreis zählt je nach Zustand. Das ist eine Schätzung, Preise je Zustand gibt Cardmarket nicht heraus. Abgezogen wird erst, wenn du einen Zustand eingetragen hast.</p>
   <h2 id="data">Sammlung sichern</h2>
   <div class="group">
     <button id="export" type="button">Als Datei sichern</button>

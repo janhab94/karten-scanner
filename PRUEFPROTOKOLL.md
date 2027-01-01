@@ -13,7 +13,7 @@ Die Basis läuft immer: `version`, `programm`, `privat`, `start`, `regeln` (zusa
 | Geändert | Dazu geprüft |
 |---|---|
 | Aussehen | `startseite`, `sammlung`, `scanner` |
-| Sammlung, Preise | `startseite`, `sammlung`, `handgriffe`, `doppelte`, `preise`, `sicherung1` bis `3` |
+| Sammlung, Preise | `startseite`, `sammlung`, `handgriffe`, `zustand`, `doppelte`, `preise`, `sicherung1` bis `3` |
 | Scan-Ablauf | `scanner`, `stapel`, `ausschnitt`, `verrutscht`, `glanz`, `testmodus` |
 | Erkennung | `katalog`, `aufnahmen1`, `aufnahmen2`, `scanner`, `lernen` |
 | Schäden | `schaeden`, `sammlung` |
@@ -37,6 +37,7 @@ Fällt ein Schritt durch oder fehlt Prüfmaterial, wird **nicht veröffentlicht*
 | Schwieriger Stapel | `stapel` | eine hängen gebliebene Karte einmal zählt, zwei gleiche zweimal und schnell gelegte Karten nicht verloren gehen |
 | App verlassen | `rueckkehr` | Kamera und Texterkennung nach einer Unterbrechung von selbst weiterlaufen oder ein Knopf zum Neustart da ist |
 | Handgriffe | `handgriffe` | Scan-Zeit, Ausführung ändern und Rückgängig genau das richtige Exemplar treffen |
+| | `zustand` | erst ein eingetragener Zustand den Wert senkt, Zeichen und Filter stimmen und „Nur eine davon“ genau ein Exemplar trifft |
 | | `glanz`, `testmodus`, `lernen` | Reverse und Normal stimmen, der Testmodus nichts in die Sammlung schreibt, Korrekturen gelernt und vergessen werden |
 | | `ausschnitt` | bei absichtlich schlecht eingestelltem Ausschnitt die App von selbst nachstellt und danach auch zwei gleiche Karten hintereinander zählt |
 | | `verrutscht` | nach einem verrutschten Handy die Karte von selbst wiedergefunden wird und weiter richtig zählt |

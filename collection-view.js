@@ -2,9 +2,9 @@
 import { Cards, isGerman, pictureSources } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
-import { assumed, Collection, CONDITIONS, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, shinyOf, stampScan, together, valueOf, variants, worthByDay } from "./lib/collection.js";
+import { assumed, Collection, CONDITIONS, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, SHARES, shinyOf, stampScan, together, valueOf, variants, wearOf, worthByDay, worthOf } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
-import { describe, suggestion } from "./lib/damage.js";
+import { areas, spots, suggestion } from "./lib/damage.js";
 import { shineOf, windowOf } from "./lib/foil.js";
 import { calm, finishOf, RAISED, WHEEL_SURE } from "./lib/shine.js";
 import { key } from "./lib/text.js";
@@ -49,6 +49,8 @@ function marked({ image, mask }) {
   const canvas = element("canvas", { width: W, height: H }); canvas.getContext("2d").putImageData(new ImageData(data, W, H), 0, 0);
   return canvas;
 }
+/** „deutliche Spuren“ statt „Good (deutliche Spuren)“ */
+const gradeWord = g => CONDITIONS.find(c => c[0] === g)[1].match(/\((.+)\)/)[1], big = t => t[0].toUpperCase() + t.slice(1);
 
 export class CollectionView {
   /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
@@ -161,13 +163,13 @@ export class CollectionView {
   /** Preis je Stück für einen Scan in Worten: „ab“ bei offener Ausführung, null, solange die Kartendaten fehlen */
   worth(id, card, at) {
     const e = this.#scanned(id, card, at), info = e && this.cards.info(e.card); if (!info) return null;
-    const { value, exact } = valueOf(info, e); return value == null ? "kein Preis" : `${exact ? "" : "ab "}${euro(value)}`;
+    return this.priceText(this.row(e));
   }
   /** Gesamtwert dieser Scans in Worten oder "", solange noch kein Preis da ist */
   pileWorth(items) {
-    const byID = new Map(this.collection.entries.flatMap(e => [[e.id, e], ...(e.scans ?? []).map(s => [`${e.card}|${s}`, e])])); let sum = 0, any = false, vague = false;
-    for (const i of items) { const e = byID.get(`${i.card}|${stampScan(i.card, Date.parse(i.at))}`) ?? byID.get(i.entry), info = e && e.card === i.card && this.cards.info(e.card); if (!info) continue; const { value, exact } = valueOf(info, e); if (value != null) { sum += value; any = true; vague ||= !exact; } }
-    return any ? `${vague ? "ab " : ""}${euro(sum)}` : "";
+    const byID = new Map(this.collection.entries.flatMap(e => [[e.id, e], ...(e.scans ?? []).map(s => [`${e.card}|${s}`, e])])); let sum = 0, any = false, vague = false, cut = false;
+    for (const i of items) { const e = byID.get(`${i.card}|${stampScan(i.card, Date.parse(i.at))}`) ?? byID.get(i.entry), info = e && e.card === i.card && this.cards.info(e.card); if (!info) continue; const { value, exact } = valueOf(info, e), worth = worthOf(value, e, this.shares()); if (value != null) { sum += worth; any = true; vague ||= !exact; cut ||= worth !== value; } }
+    return any ? `${cut ? "ca. " : vague ? "ab " : ""}${euro(sum)}` : "";
   }
   /** Eintrag zu einem Scan. Die Testkarten sind nach einem Neustart weg, die Liste nicht. */
   #scanned(id, card, at) { const from = this.trial ?? this.collection; return from.holding(id, card, at) ?? from.entries.find(e => e.card === card) ?? (this.trial ? { card, count: 1 } : null); }
@@ -258,8 +260,8 @@ export class CollectionView {
 
   card(id) { return this.matcher.byID.get(id) ?? { id, name: id, local: "", set: { name: "", official: 0, id: "" }, names: {} }; }
   row(entry) {
-    const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry);
-    return { entry, card, info, price, move: moveOf(info, entry), guard: protection(price, this.limits(), shinyOf(info, entry)), options: variants(info), open: !entry.variant && variants(info).length > 1 };
+    const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry), worth = worthOf(price.value, entry, this.shares());
+    return { entry, card, info, price, worth, cut: worth !== price.value, wear: wearOf(entry), move: moveOf(info, entry), guard: protection(price, this.limits(), shinyOf(info, entry)), options: variants(info), open: !entry.variant && variants(info).length > 1 };
   }
   /** Bild mit nachgestelltem Glanz der Ausführung. */
   shiny(entry, info, variant, large = false) {
@@ -286,36 +288,40 @@ export class CollectionView {
   spokenName(e) { return this.languages[e.language] ? this.languages[e.language] + (e.guess ? " (angenommen)" : "") : "Sprache offen"; }
   variantName(r) { return r.entry.variant ? r.options.find(v => v.id === r.entry.variant)?.name ?? "Unbekannt" : r.entry.finish === "stempel" ? "1. Auflage" : r.open ? "Ausführung offen" : null; }
 
+  shares() { return this.limits().shares ?? SHARES; }
+  /** Wert je Stück in Worten: „ca.“ bei einer Schätzung nach Zustand, „ab“ bei offener Ausführung */
+  priceText(r) { return r.worth == null ? "kein Preis" : `${r.cut ? "ca. " : r.price.exact ? "" : "ab "}${euro(r.worth)}`; }
+
   /** Kartenzahl, Gesamtwert und Tageswerte für die Startseite. */
   overview(all) {
-    const count = this.collection.count, without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0);
-    return { count, text: without === count ? "–" : `${all.some(r => r.price.value != null && !r.price.exact) ? "ab " : ""}${euro(total)}`, days: worthByDay(this.collection.entries, id => this.cards.info(id), id => this.cards.known.get(id)?.history) };
+    const count = this.collection.count, without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), total = all.reduce((s, r) => s + (r.worth ?? 0) * r.entry.count, 0);
+    return { count, text: without === count ? "–" : `${all.some(r => r.cut) ? "ca. " : all.some(r => r.price.value != null && !r.price.exact) ? "ab " : ""}${euro(total)}`, days: worthByDay(this.collection.entries, id => this.cards.info(id), id => this.cards.known.get(id)?.history, this.shares()) };
   }
   render() {
     this.changed?.();
     const all = this.collection.entries.map(e => this.row(e)), words = $("find").value.trim().split(/\s+/).map(key).filter(Boolean), needle = words.length > 0, set = $("bySet").value;
-    const total = all.reduce((s, r) => s + (r.price.value ?? 0) * r.entry.count, 0), without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), vague = all.some(r => r.price.value != null && !r.price.exact);
+    const total = all.reduce((s, r) => s + (r.worth ?? 0) * r.entry.count, 0), cut = all.some(r => r.cut), without = all.filter(r => r.price.value == null).reduce((s, r) => s + r.entry.count, 0), vague = all.some(r => r.price.value != null && !r.price.exact);
     const dates = all.map(r => r.info?.pricing?.cardmarket?.updated?.slice(0, 10) ?? r.options.find(v => v.market)?.market.updated?.slice(0, 10)).filter(Boolean).sort();
     const different = new Set(all.map(r => sameKind(r.entry))).size, count = this.collection.count;
     $("summary").textContent = all.length ? [`${different} verschiedene`, dates.length && `Preise vom ${dates[0] === dates.at(-1) ? day(dates[0]) : `${day(dates[0])} bis ${day(dates.at(-1))}`}`].filter(Boolean).join(" · ") : ""; $("welcome").hidden = all.length > 0; $("value").hidden = !all.length;
     $("amount").textContent = count.toLocaleString("de-DE");
-    $("total").textContent = all.length && without === count ? "–" : `${vague ? "ab " : ""}${euro(total)}`;
+    $("total").textContent = all.length && without === count ? "–" : `${cut ? "ca. " : vague ? "ab " : ""}${euro(total)}`;
     const loaded = Math.max(0, ...this.collection.entries.map(e => this.cards.known.get(e.card)?.fetched ?? 0)), when = new Date(loaded).toDateString() === new Date().toDateString() ? "heute" : `am ${new Date(loaded).toLocaleDateString("de-DE")}`;
     const alerts = [this.progress, !this.updating && this.failed ? "Einige Preise konnten nicht geladen werden. Beim nächsten Öffnen wird es erneut versucht." : null].filter(Boolean);
     $("alerts").textContent = alerts.join(" "); $("alerts").hidden = !alerts.length;
-    const notes = [dates.length ? "Es zählt der Cardmarket-Preistrend." : null, loaded ? `Preise zuletzt geladen: ${when} um ${new Date(loaded).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.` : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
+    const notes = [dates.length ? "Es zählt der Cardmarket-Preistrend." : null, loaded ? `Preise zuletzt geladen: ${when} um ${new Date(loaded).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })} Uhr.` : null, vague ? "„ab“: Bei Karten mit offener Ausführung zählt der niedrigste mögliche Preis." : null, cut ? "„ca.“: Bei Karten mit eingetragenen Spuren ist der Wert nach dem Zustand geschätzt." : null, without && !this.updating ? `${without} ${without === 1 ? "Karte" : "Karten"} ohne Cardmarket-Preis, nicht mitgerechnet.` : null].filter(Boolean);
     $("notes").replaceChildren(...notes.map(t => element("p", { textContent: t })));
     $("collectionTools").hidden = $("line").hidden = !all.length; if (!all.length) { $("filterBox").hidden = true; $("filterOpen").setAttribute("aria-expanded", false); }
     const inSet = new Map(); for (const r of all) inSet.set(r.card.set.id, (inSet.get(r.card.set.id) ?? 0) + r.entry.count);
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${inSet.get(s.id)})`, s.id, false, s.id === set)));
     const copies = new Map(); for (const e of this.collection.entries) copies.set(sameKind(e), (copies.get(sameKind(e)) ?? 0) + e.count);
-    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "sprache" ? r.entry.guess || !r.entry.language : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard.level === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", offen: "Ausführung offen", sprache: "Sprache prüfen", premium: "Premium-Schutz", toploader: "Toploader", huelle: "Sleeve" };
-    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "sprache", "premium"].includes(f); }
+    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "sprache" ? r.entry.guess || !r.entry.language : f === "schaden" ? !!r.wear : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard.level === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", schaden: "Beschädigt", offen: "Ausführung offen", sprache: "Sprache prüfen", premium: "Premium-Schutz", toploader: "Toploader", huelle: "Sleeve" };
+    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "sprache", "premium", "schaden"].includes(f); }
     const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && fitsWords(words, [...Object.values(r.card.names), r.card.name, r.card.set.name, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].map(keyOf), r.card.local));
-    const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.price.value ?? -1) - (a.price.value ?? -1), name: (a, b) => byName.compare(a.card.name, b.card.name), nummer: (a, b) => byName.compare(a.card.set.name, b.card.set.name) || byNumber.compare(a.card.local, b.card.local) }[$("sort").value];
+    const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.worth ?? -1) - (a.worth ?? -1), name: (a, b) => byName.compare(a.card.name, b.card.name), nummer: (a, b) => byName.compare(a.card.set.name, b.card.set.name) || byNumber.compare(a.card.local, b.card.local) }[$("sort").value];
     rows.sort(order);
     const assumed = this.filter === "sprache" ? rows.filter(r => r.entry.guess) : [], tongues = [...new Set(assumed.map(r => this.languages[r.entry.language]))];
     $("spoken").hidden = !assumed.length; $("spoken").textContent = tongues.length === 1 ? `Stimmt, alle sind ${tongues[0]}` : `Angenommene Sprachen stimmen (${tongues.join(", ")})`;
@@ -332,11 +338,11 @@ export class CollectionView {
     // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
     $("cards").replaceChildren(...groups.slice(0, this.limit).map(({ rows, count, kind: same }) => {
-      const r = rows[0], ids = rows.map(x => x.entry.id), values = rows.map(x => x.price.value).filter(v => v != null), low = values.length ? Math.min(...values) : null, from = rows.some(x => x.price.value != null && !x.price.exact) || new Set(values).size > 1;
-      const variant = [...new Set(rows.map(x => this.variantName(x)).filter(Boolean))].join(", ") || null, price = `${low != null && from ? "ab " : ""}${low == null ? "kein Preis" : euro(low)}`, picked = this.picking ? ids.every(id => this.picking.has(id)) : null, state = [picked, count, ids, variant, price, r.move?.way && r.move.percent, r.info?.image, r.card.name].join("|");
+      const r = rows[0], ids = rows.map(x => x.entry.id), values = rows.map(x => x.worth).filter(v => v != null), low = values.length ? Math.min(...values) : null, from = rows.some(x => x.price.value != null && !x.price.exact) || new Set(values).size > 1;
+      const variant = [...new Set(rows.map(x => this.variantName(x)).filter(Boolean))].join(", ") || null, wear = rows.some(x => x.wear === "?") ? "?" : Object.keys(SHARES).findLast(c => rows.some(x => x.wear === c)) ?? null, price = `${low == null ? "" : from ? "ab " : r.cut ? "ca. " : ""}${low == null ? "kein Preis" : euro(low)}`, picked = this.picking ? ids.every(id => this.picking.has(id)) : null, state = [picked, count, ids, variant, price, wear, r.move?.way && r.move.percent, r.info?.image, r.card.name].join("|");
       const before = old.get(same);
       if (before?.dataset.state === state) return before;
-      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } for (const id of ids) picked ? this.picking.delete(id) : this.picking.add(id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), count > 1 ? element("span", { className: "times", textContent: `×${count}`, ariaLabel: `${count} Stück` }) : null,
+      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } for (const id of ids) picked ? this.picking.delete(id) : this.picking.add(id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), count > 1 ? element("span", { className: "times", textContent: `×${count}`, ariaLabel: `${count} Stück` }) : null, wear ? element("span", { className: `wear${wear === "?" ? " ask" : ""}`, textContent: wear, ariaLabel: wear === "?" ? "Möglicher Schaden, bitte anschauen" : `Zustand: ${gradeWord(wear)}` }) : null,
         element("strong", { textContent: r.card.name }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, variant ? element("small", { className: rows.some(x => x.open) ? "open" : shineOf(r.info, r.options.find(v => v.id === r.entry.variant)).area ? "foiled" : "plain", textContent: variant }) : null));
       li.dataset.id = same; li.dataset.state = state;
       return li;
@@ -470,19 +476,20 @@ export class CollectionView {
 
   /** Mögliche Schäden aus dem Scan mit markiertem Bild. Der Nutzer entscheidet. */
   harmBox(entry) {
-    const { damage } = entry, grade = suggestion(damage), name = CONDITIONS.find(c => c[0] === grade)[1], figure = element("figure", { className: "harm", hidden: true });
+    const { damage } = entry, grade = suggestion(damage), name = gradeWord(grade), figure = element("figure", { className: "harm", hidden: true });
     if (damage.key) pictureOf(damage.key).then(blob => {
       if (!blob) return;
       const url = URL.createObjectURL(blob), img = element("img", { src: url, alt: "Deine Karte mit markierten Stellen", onload: () => URL.revokeObjectURL(url) });
       const marks = damage.places.map(([, , [a, b, c, d]]) => { const m = element("i"); Object.assign(m.style, { left: `${a * 100}%`, top: `${b * 100}%`, width: `${(c - a) * 100}%`, height: `${(d - b) * 100}%` }); return m; });
       figure.append(img, ...marks); figure.hidden = false;
     });
-    const rows = describe(damage.places).map(([k, v]) => element("div", { className: "fact" }, element("dt", { textContent: k }), element("dd", { textContent: v })));
+    const full = this.row(entry).price.value, after = worthOf(full, { condition: grade }, this.shares());
+    const rows = areas(damage).map(([k, g, list]) => element("div", { className: "fact" }, element("dt", {}, k, element("small", { textContent: [...new Set(list.map(p => spots([p]).replace(/^(Ecke|Rand) /, "")))].join(", ") })), element("dd", { textContent: big(gradeWord(g)) })));
     const done = values => { this.collection.change(entry.id, { ...values, damage: { ...damage, seen: true } }); this.save(); this.renderDetail(); };
-    const actions = damage.seen ? [] : [element("button", { type: "button", textContent: `Zustand „${name}“ eintragen`, onclick: () => done({ condition: grade }) })];
+    const actions = damage.seen ? [] : [element("button", { type: "button", textContent: `„${big(name)}“ eintragen`, onclick: () => done({ condition: grade }) })];
     return [element("h3", { textContent: damage.seen ? "Schäden" : "Mögliche Schäden" }), element("div", { className: "box" }, figure, ...rows, ...actions,
       element("button", { type: "button", textContent: "Stimmt nicht, Hinweis entfernen", onclick: () => { const e = this.collection.unharm(entry.id); if (e) this.open = e.id; this.save(); this.renderDetail(); } })),
-      element("p", { className: "hint", textContent: `${damage.seen ? "" : "Das hat die Kamera beim Scannen gesehen. Schau dir die Stellen an der Karte an. "}Feine Kratzer, Knicke und die Rückseite sieht sie nicht.` })];
+      element("p", { className: "hint", textContent: `${damage.seen ? "" : `Das hat die Kamera beim Scannen gesehen. Schau dir die Stellen an der Karte an. Der schwächste Bereich bestimmt den Vorschlag. ${full ? `Trägst du ihn ein, sinkt der Wert von ${euro(full)} auf etwa ${euro(after)}. ` : ""}`}Feine Kratzer, Knicke und die Rückseite sieht sie nicht.` })];
   }
 
   renderDetail() {
@@ -511,12 +518,13 @@ export class CollectionView {
     // Preis, Verlauf und Schutz in einem Kasten
     const past = Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1), value = [], below = [];
     const trend = (name, text, days = []) => value.push(element("div", { className: "trend" }, element("div", {}, element("p", { className: "sub", textContent: name }), element("p", { className: "worth", textContent: text })), this.step(days)));
+    if (r.cut) trend(`Geschätzt: ${gradeWord(entry.condition)}`, `ca. ${euro(r.worth)}`);
     if (price?.trend != null) { trend(price.listed == null ? "Preistrend Cardmarket" : "Durchschnitt bei Cardmarket", euro(price.trend), past); below.push(price.listed == null ? `Stand ${day(price.updated)}.` : `Stand ${day(price.updated)}. Der Preistrend steht gerade auf ${euro(price.listed)} und passt nicht zu den letzten Verkäufen. Deshalb zählt der Durchschnitt.`); }
     else if (r.price.value != null) { trend("Preistrend Cardmarket", r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value)); value.push(element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." })); }
     else value.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten. Das Bild ist ein Beispiel, der Hintergrund kann je nach Druckjahr etwas anders aussehen." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
     if (r.move?.way) value.push(element("p", { className: `move-note ${r.move.way > 0 ? "up" : "down"}`, textContent: `${r.move.way > 0 ? "▲ Gestiegen" : "▼ Gefallen"}: 7 Tage ${euro(r.move.to)}, 30 Tage ${euro(r.move.from)} (${percent(r.move.percent)})` }));
     if (price) value.push(this.chart(past, "Preis"));
-    if (price?.trend != null && entry.count > 1) value.push(line(`${entry.count} Stück zusammen`, euro(price.trend * entry.count)));
+    if (price?.trend != null && entry.count > 1) value.push(line(`${entry.count} Stück zusammen`, `${r.cut ? "ca. " : ""}${euro(r.worth * entry.count)}`));
     if (r.guard.level) { value.push(line("Schutz", guardText(r.guard), ["toploader", "premium"].includes(r.guard.level) ? "strong" : "")); if (r.guard.more) below.push(`Je nach Ausführung wäre es „${PROTECTION[r.guard.more]}“. Wähle die Ausführung, dann steht der Schutz fest.`); }
     if (price) {
       const rows = [["Günstigstes Angebot", price.low], ["Durchschnitt 30 Tage", price.avg30], ["Durchschnitt 7 Tage", price.avg7], ["Durchschnitt 1 Tag", price.avg1]].filter(([, v]) => v != null).map(([k, v]) => line(k, euro(v)));
@@ -524,6 +532,7 @@ export class CollectionView {
       if (price.product) rows.push(line("Cardmarket-Produktnummer", String(price.product)));
       value.push(...rows.splice(0, 2)); if (rows.length) value.push(element("details", { open: !!this.allPrices, ontoggle: e => { this.allPrices = e.target.open; } }, element("summary", { textContent: "Alle Preise" }), ...rows));
     }
+    if (r.cut) below.push(`Die Schätzung nimmt ${this.shares()[entry.condition].toLocaleString("de-DE")}\u00a0% vom Marktpreis. Den Anteil kannst du in den Einstellungen ändern. Der Schutz richtet sich nach dem vollen Preis.`);
     if (r.price.value != null) below.push("Der Preis gilt für alle Zustände und Sprachen zusammen. Cardmarket gibt ihn nicht getrennt heraus.");
     parts.push(element("h3", { textContent: "Preis" }), element("div", { className: "box" }, ...value)); if (below.length) parts.push(element("p", { className: "hint", textContent: below.join(" ") }));
     const own = options.find(v => v.id === entry.variant), other = own && options.find(v => !v.special && v.type === own.type && v.first !== own.first && v.market?.idProduct && v.market.idProduct === own.market?.idProduct);
@@ -532,7 +541,9 @@ export class CollectionView {
     // Mein Exemplar
     const mine = [];
     if (options.length) mine.push(select("Ausführung", [...(entry.variant ? [] : [["", "Bitte wählen"]]), ...options.map(v => [v.id, v.name])], entry.variant, v => v && this.edit({ variant: v })));
-    mine.push(select("Zustand", CONDITIONS, entry.condition, v => this.edit({ condition: v })));
+    const seen = entry.damage ? { damage: { ...entry.damage, seen: true } } : {};
+    mine.push(select(entry.count > 1 ? `Zustand aller ${entry.count}` : "Zustand", CONDITIONS, entry.condition, v => this.edit({ condition: v, ...seen })));
+    if (entry.count > 1) mine.push(select("Nur eine davon", [["-", "Wählen"], ...CONDITIONS.filter(c => c[0] && c[0] !== entry.condition)], "-", v => { const e = this.collection.split(entry.id, { condition: v }); if (e) { this.open = e.id; this.save(); this.renderDetail(); } }));
     if (entry.check) mine.push(element("p", { className: "hint", textContent: `Geprüft am ${new Date(entry.check.at).toLocaleDateString("de-DE")}: geschätzt ${entry.check.best} bis ${entry.check.worst}.` }));
     mine.push(element("button", { type: "button", textContent: entry.count > 1 ? "Zustand einer Karte prüfen" : entry.check ? "Zustand neu prüfen" : "Zustand prüfen", onclick: () => this.check(entry.id) }));
     const spoken = Object.keys(card.names).filter(l => this.languages[l]);

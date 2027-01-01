@@ -62,7 +62,9 @@ Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/col
 
 ## Schutz
 
-Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Kein Schutz“, „Sleeve“ (ab 1 €), „Sleeve + Toploader“ (ab 10 €) oder „Premium-Schutz“ (ab 100 €). Holo und Reverse Holo bekommen unabhängig vom Preis mindestens ein Sleeve (abschaltbar). Die Grenzen sind einstellbar. Ist die Ausführung noch offen, gilt der niedrigste mögliche Preis mit dem Zusatz „evtl. mehr“. Der Preis berücksichtigt den Zustand der Karte nicht.
+Nach dem Cardmarket-Preistrend je Karte empfiehlt die App „Kein Schutz“, „Sleeve“ (ab 1 €), „Sleeve + Toploader“ (ab 10 €) oder „Premium-Schutz“ (ab 100 €). Holo und Reverse Holo bekommen unabhängig vom Preis mindestens ein Sleeve (abschaltbar). Die Grenzen sind einstellbar. Ist die Ausführung noch offen, gilt der niedrigste mögliche Preis mit dem Zusatz „evtl. mehr“. Der Schutz richtet sich nach dem vollen Preis, auch bei Karten mit Spuren.
+
+**Wert nach Zustand:** Cardmarket gibt Preise nicht getrennt nach Zustand heraus. Hat der Nutzer einen Zustand eingetragen, schätzt die App den Wert als Anteil vom Preistrend (EX 80 %, GD 60 %, LP 45 %, PL 30 %, PO 15 %, einstellbar) und zeigt ihn mit „ca.“. Ein Verdacht der Kamera ändert den Wert nicht. In der Sammlung steht bei einem Verdacht ein gelbes „?“, bei eingetragenen Spuren das Kürzel; der Filter „Beschädigt“ zeigt beide.
 
 ## Kartenständer
 
@@ -130,7 +132,7 @@ Ein weißer Kartenständer ist heller als die Karte, die Kamera nimmt sie dann z
 
 Nach dem Zählen legt ein eigener Hintergrundprozess das Kamerabild genau auf das Originalbild von TCGdex, gleicht Schatten und Farbstich aus und lässt ein kleines Netz (0,8 MB) nach Stellen suchen, die nicht zum Druck gehören. Er wartet, solange eine Karte gelesen wird.
 
-- Gemeldet werden **weiße Stellen und Schmutz am Rand und an den Ecken**, als Hinweis „Mögliche Schäden“ mit markiertem Bild. Den Zustand trägt nur der Nutzer ein, die App schlägt eine Stufe vor.
+- Gemeldet werden **weiße Stellen und Schmutz am Rand und an den Ecken**, als Hinweis „Mögliche Schäden“ mit markiertem Bild. Den Zustand trägt nur der Nutzer ein, die App schlägt eine Stufe vor. Ecken, Kanten und Flecken werden einzeln bewertet, der schwächste Bereich entscheidet.
 - **Findet die App nichts, sagt sie nichts.** Das heißt nicht, dass die Karte fehlerfrei ist: Leichte Spuren übersieht sie oft, die Rückseite sieht sie nie.
 - **Nicht gemeldet** werden Knicke, Kratzer und alles im Inneren der Karte (Spiegelungen, Stempel und andere Schrift sehen dort ähnlich aus) sowie weiße Kanten auf silbernen und weißen Rändern. Dafür gibt es „Zustand prüfen“.
 - Ohne Internet oder ohne Originalbild gibt es keinen Hinweis.

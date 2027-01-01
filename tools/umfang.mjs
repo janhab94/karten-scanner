@@ -5,11 +5,11 @@ const areas = [
   [/^(README|PRUEFPROTOKOLL)\.md$|^tests\/|^tools\/|^version\.js$|^package\.json$|^\.gitignore$|LICENSE|^sw\.js$|^manifest|^icon/, []], // dafür genügt die Basis
   [/^(style\.css|index\.html)$/, ["startseite", "sammlung", "scanner"]],
   [/^home-view\.js$/, ["startseite"]],
-  [/^collection-view\.js$/, ["startseite", "sammlung", "handgriffe", "doppelte", "preise", ...backup]],
+  [/^collection-view\.js$/, ["startseite", "sammlung", "handgriffe", "zustand", "doppelte", "preise", ...backup]],
   [/^lib\/(collection|cards|pictures|unstamp|variant-signs)\.js$/, ["startseite", "sammlung", "doppelte", "preise", ...backup]],
   [/^lib\/cloud\.js$/, backup],
   [/^lib\/(reports|testlog)\.js$/, ["testmodus"]],
-  [/^app\.js$/, ["startseite", "sammlung", "handgriffe", "scanner", "stapel", "rueckkehr", "glanz", "ausschnitt", "verrutscht", "testmodus", "lernen"]],
+  [/^app\.js$/, ["startseite", "sammlung", "handgriffe", "zustand", "scanner", "stapel", "rueckkehr", "glanz", "ausschnitt", "verrutscht", "testmodus", "lernen"]],
   [/^lib\/(engine|framing|light|pile|tones)\.js$/, ["scanner", "stapel", "ausschnitt", "verrutscht", "glanz", "testmodus"]],
   [/^lib\/(foil|shine|wheel|stamp)\.js$/, ["glanz", "scanner"]],
   [/^(training|lib\/learned)\.js$/, ["lernen"]],

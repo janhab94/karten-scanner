@@ -15,7 +15,7 @@ import { summary, TestLog } from "./lib/testlog.js";
 import { findByText, widthOf } from "./lib/locate.js";
 import { brightness, exposureFor, Light, meter } from "./lib/light.js";
 import { Ground } from "./lib/shine.js";
-import { Collection, LIMITS, withLimit } from "./lib/collection.js";
+import { Collection, LIMITS, withLimit, SHARES, withShare } from "./lib/collection.js";
 import { pileOf } from "./lib/pile.js";
 import { FINISHES, Training } from "./training.js";
 import { Reports } from "./lib/reports.js";
@@ -30,7 +30,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, light: "auto", test: false, report: false, lampPhoto: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, shares: { ...SHARES }, light: "auto", test: false, report: false, lampPhoto: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 const pictures = new Pictures();
@@ -182,7 +182,7 @@ async function prepare() {
     matcher.learned = new Learned({ get: () => stored("gelernt", []), set: v => { try { localStorage.setItem("gelernt", JSON.stringify(v)); } catch { /* Speicher voll */ } } }, id => matcher.looks.pictured(id));
     relearn();
     engine = new ScanEngine(matcher, { stand: settings.stand });
-    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium, holo: settings.holoSleeve }), priced, emptied, room });
+    collection = new CollectionView(matcher, languages, id => items.find(i => i.card === id && i.image)?.image ?? null, (text, style, seconds) => { if (tab === "scan") setStatus(text, style, seconds); else alert(text); }, { limits: () => ({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium, holo: settings.holoSleeve, shares: settings.shares }), priced, emptied, room });
     if (settings.test) collection.trial = trial;
     matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); showTrouble(); };
     $("homeTrouble").onclick = $("scanTrouble").onclick = () => collection.showCloud(); showTrouble();
@@ -940,7 +940,7 @@ $("reportNow").onclick = () => reports.send(true);
 
 const markLook = () => { for (const b of document.querySelectorAll("#look button")) b.setAttribute("aria-pressed", b.dataset.look === settings.look); };
 for (const b of document.querySelectorAll("#look button")) b.onclick = () => { settings.look = b.dataset.look; saveSettings(); showLook(); markLook(); };
-const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; showLimits(); $("finish").value = settings.finish; $("lamp").checked = settings.lampPhoto; markLook(); showReports(); };
+const showSettings = () => { $("test").checked = settings.test; $("sound").checked = settings.sound; $("stand").checked = settings.stand; showLimits(); showShares(); $("finish").value = settings.finish; $("lamp").checked = settings.lampPhoto; markLook(); showReports(); };
 // MARK: Ausschnitt einrichten
 
 $("aimOpen").onclick = () => {
@@ -1014,6 +1014,10 @@ function showLimits() {
   for (const [name, id] of Object.entries(limitFields)) $(id).value = settings[name];
   $("noGuard").textContent = `Unter ${settings.sleeve.toLocaleString("de-DE")} €: kein Schutz. Es zählt der Cardmarket-Preis je Karte.`; $("holoSleeve").checked = settings.holoSleeve; $("limitsReset").hidden = settings.holoSleeve && Object.entries(LIMITS).every(([name, v]) => settings[name] === v);
 }
+function showShares() { for (const name of Object.keys(SHARES)) $(`share${name}`).value = settings.shares[name]; $("sharesReset").hidden = Object.entries(SHARES).every(([name, v]) => settings.shares[name] === v); }
+const setShares = shares => { settings.shares = shares; saveSettings(); showShares(); render(); };
+for (const name of Object.keys(SHARES)) $(`share${name}`).onchange = () => setShares(withShare(settings.shares, name, $(`share${name}`).valueAsNumber));
+$("sharesReset").onclick = () => setShares({ ...SHARES });
 const setLimits = limits => { Object.assign(settings, limits); saveSettings(); showLimits(); render(); };
 for (const [name, id] of Object.entries(limitFields)) $(id).onchange = () => setLimits(withLimit({ sleeve: settings.sleeve, toploader: settings.toploader, premium: settings.premium }, name, $(id).valueAsNumber));
 for (const b of document.querySelectorAll("#tones button")) b.onclick = () => { audio ??= new (window.AudioContext ?? window.webkitAudioContext)(); audio.resume?.(); quietFrom = 0; valueTone(b.dataset.tone, true); };

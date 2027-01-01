@@ -1063,11 +1063,14 @@ test("Zeichenkette mit der Texterkennung vergleichen", async () => {
   assert.equal(seen("X12/167"), -99);
 });
 test("Schäden beim Scannen: Fundstellen haben einen Ort, Einzelnes und Schwaches zählt nicht", async () => {
-  const { describe, places, spots, suggestion } = await import("../lib/damage.js"), map = new Float32Array(3 * 60 * 82), mark = (k, x0, y0, x1, y1, p) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) map[k * 4920 + y * 60 + x] = p; };
+  const { places, spots, suggestion } = await import("../lib/damage.js"), map = new Float32Array(3 * 60 * 82), mark = (k, x0, y0, x1, y1, p) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) map[k * 4920 + y * 60 + x] = p; };
   assert.deepEqual(places(map), { places: [], total: 0 });
   mark(0, 55, 2, 58, 5, .95); mark(0, 20, 40, 40, 60, .3); mark(0, 30, 70, 31, 71, .95);
-  const seen = places(map); assert.deepEqual(seen.places.map(p => p.slice(0, 2)), [[0, "or"]]); assert.equal(spots(seen.places), "Ecke oben rechts"); assert.deepEqual(describe(seen.places), [["Weiße Stellen", "Ecke oben rechts"]]);
-  assert.deepEqual([suggestion(seen), suggestion({ total: 4 }), suggestion({ total: 40 })], ["GD", "EX", "LP"]); // nie „fehlerfrei“
+  const seen = places(map); assert.deepEqual(seen.places.map(p => p.slice(0, 2)), [[0, "or"]]); assert.equal(spots(seen.places), "Ecke oben rechts");
+  assert.deepEqual([suggestion(seen), suggestion({ places: seen.places, total: 4 }), suggestion({ places: seen.places, total: 40 })], ["GD", "EX", "LP"]); // nie „fehlerfrei“
+  const { areas } = await import("../lib/damage.js"), box = w => [0, 0, w, .1], spread = { places: [[0, "ol", box(.1)], [0, "or", box(.1)], [0, "u", box(.1)], [1, "l", box(.1)]], total: 12 };
+  assert.deepEqual(areas(spread).map(a => a.slice(0, 2)), [["Ecken", "EX"], ["Kanten", "EX"], ["Flecken", "EX"]]); assert.equal(suggestion(spread), "EX"); // viele kleine Stellen machen keine schlechte Karte
+  const bad = { places: [[0, "ol", box(.1)], [1, "l", box(.9)]], total: 40 }; assert.deepEqual(areas(bad).map(a => a.slice(0, 2)), [["Ecken", "EX"], ["Flecken", "LP"]]); assert.equal(suggestion(bad), "LP"); // der schwächste Bereich zählt
 });
 
 test("Schäden beim Scannen: Schatten und Farbstich gleicht die App aus, eine weiße Stelle bleibt", async () => {
@@ -1227,4 +1230,15 @@ test("Sucht von selbst wieder, wenn das Handy verrutscht ist", async () => {
   assert.deepEqual([p.missed(0), p.due(2, false), p.due(3.1, false), p.missed(3.1), p.missed(9)], [false, false, true, false, true]); assert.equal(p.due(200, false), true, "gibt nicht auf");
   p.reset(); assert.deepEqual([p.due(0, true), p.due(1, true)], [false, true]); p.reset(); p.doubt(); assert.equal(p.due(0, true), true); // ein leeres Fach ist meist nur leer
   const at = (x, y) => [[x - 50, y - 70], [x + 50, y - 70], [x + 50, y + 70], [x - 50, y + 70]], frame = { x: 500, y: 500, w: 120 }; assert.deepEqual([isSlip(at(550, 510), frame), isSlip(at(640, 500), frame)], [true, false]); // der Stapel daneben
+});
+
+test("Wert nach Zustand: erst der eingetragene Zustand senkt ihn, ein Verdacht nicht", async () => {
+  const { SHARES, wearOf, withShare, worthOf, worthByDay, Collection } = await import("../lib/collection.js"), damage = { places: [[0, "ol", [0, 0, .1, .1]]], total: 9, at: 1 };
+  assert.deepEqual(["", "MT", "NM", "EX", "GD", "LP", "PL", "PO", undefined].map(condition => worthOf(20, { condition })), [20, 20, 20, 16, 12, 9, 6, 3, 20]);
+  assert.equal(worthOf(null, { condition: "GD" }), null); assert.equal(worthOf(20, { condition: "", damage }), 20); assert.equal(worthOf(20, { condition: "GD" }, { ...SHARES, GD: 50 }), 10);
+  assert.deepEqual([{ damage }, { damage: { ...damage, seen: true }, condition: "GD" }, { condition: "PO" }, { condition: "NM", damage: { ...damage, seen: true } }, {}].map(wearOf), ["?", "GD", "PO", null, null]);
+  assert.deepEqual(withShare(SHARES, "GD", 90), { EX: 90, GD: 90, LP: 45, PL: 30, PO: 15 }); assert.deepEqual(withShare(SHARES, "GD", 20), { EX: 80, GD: 20, LP: 20, PL: 20, PO: 15 });
+  assert.deepEqual(withShare(SHARES, "GD", NaN), SHARES); assert.deepEqual(withShare(SHARES, "GD", 120), SHARES);
+  assert.deepEqual(worthByDay([{ card: "a", variant: "n", count: 2, condition: "GD" }], () => null, () => ({ "2027-01-01": { n: 10 } })), [["2027-01-01", 12]]);
+  const c = new Collection([{ id: "x", card: "a", language: "de", finish: "", variant: "n", condition: "", count: 3, added: 1 }]), one = c.split("x", { condition: "GD" }); assert.equal(c.count, 3); assert.deepEqual([one.count, one.condition, c.get("x").count], [1, "GD", 2]); // nur eine davon
 });
