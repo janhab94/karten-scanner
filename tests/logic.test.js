@@ -523,12 +523,12 @@ test("Kartenständer: zwei gleiche Karten, die erste zu schnell weitergeschoben:
   const run = (first, middle, [end, last] = [1, glurak]) => {
     const e = new ScanEngine(matcher, { stand: true, fastAccept: true }), out = []; let t = 0;
     const until = v => { for (let i = 0; i < 30; i++) if (e.observe(t += .07, { ...picture(v), moving: false })) return; }, move = vs => { for (const v of vs) e.observe(t += .07, { ...picture(v), moving: true }); };
-    const read = (c, tag) => { const r = e.finishedReading(parse(c.lines), tag); if (r) out.push(r.type); for (let m; (m = e.takeMissed());) out.push(`${m.outcome.type} nachgeholt`); };
+    const read = (c, tag) => { const r = e.finishedReading(parse(c.lines), tag); if (r) out.push(r.type); for (let m; (m = e.takeMissed());) out.push(`${m.outcome.type} nachgeholt${m.outcome.repeats ? " doppelt" : ""}`); };
     until(-1); read(first); move(first === glurak ? [-.2, .4, -.4] : [-.2, .2]); until(1); move([middle[0]]); read(glurak, "Bild"); move(middle.slice(1)); until(end); read(last); return out;
   };
-  assert.deepEqual(run(bisasam, [.4, 0, .4]), ["accepted", "accepted", "accepted nachgeholt"]);
+  assert.deepEqual(run(bisasam, [.4, 0, .4]), ["accepted", "accepted", "accepted nachgeholt doppelt"]);
   assert.deepEqual(run(bisasam, [.5, .6, .8]), ["accepted", "accepted"], "nur verrutscht");
-  assert.deepEqual(run(glurak, [.4, 0], [-.1, bisasam]), ["accepted", "accepted", "accepted nachgeholt"], "die zweite von zwei gleichen wird zu früh weitergeschoben");
+  assert.deepEqual(run(glurak, [.4, 0], [-.1, bisasam]), ["accepted", "accepted", "accepted nachgeholt doppelt"], "die zweite von zwei gleichen wird zu früh weitergeschoben");
 });
 
 test("Kartenständer: nächste Karte hängt auf halber Höhe, die vorige zählt nicht doppelt", () => {
