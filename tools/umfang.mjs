@@ -15,7 +15,7 @@ const areas = [
   [/^lib\/(foil|picture-foil|shine|wheel|stamp)\.js$/, ["glanz", "scanner"]],
   [/^(training|lib\/learned)\.js$/, ["lernen"]],
   [/^(damage-check|damage-worker|check-worker)\.js$|^lib\/(damage|creases|edgenet|condition)\.js$|^data\/(damage|edge|side)\.onnx$/, ["schaeden", "sammlung"]],
-  [/^worker\.js$|^lib\/(vision|locate)\.js$|^(models|vendor)\//, [...recognition, "ausschnitt", "glanz", "lernen", "neueKarten"]],
+  [/^worker\.js$|^lib\/(vision|locate|jubilee)\.js$|^(models|vendor)\//, [...recognition, "ausschnitt", "glanz", "lernen", "neueKarten"]],
   [/^lib\/(fusion|looks|matcher|ocr|setsign|symbol|text|tongue|tongue-data|words)\.js$|^data\//, [...recognition, "lernen", "neueKarten"]],
 ];
 /** @param old veröffentlichte Nummer @param mine neue Nummer @returns "klein" (9.2.1), "mittel" (9.3) oder "gross" (10.0) */
