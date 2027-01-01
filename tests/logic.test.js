@@ -1330,3 +1330,11 @@ test("Live-Ansicht: liegt auf einem eigenen Zweig, die Sammlung bleibt unberühr
   await cloud.live.put("{}"); assert.equal(calls.length, 5 - 1 + 0); calls.length = 0; await cloud.live.put("{}"); await cloud.live.put("{}"); assert.deepEqual(calls, ["PUT /contents/live.json live", "PUT /contents/live.json live"]); // danach je ein Schreibvorgang
   limit = true; await assert.rejects(cloud.live.put("{}"), e => e.kind === "offline"); limit = false; await cloud.live.remove(); assert.equal(calls.at(-1), "DELETE /git/refs/heads/live"); assert.equal(cloud.state, "bereit");
 });
+
+test("FireRed & LeafGreen: Folie im Bild zählt nur, wenn sie klar zu sehen ist", async () => {
+  const { foilPicture } = await import("../lib/picture-foil.js"), { finishOf } = await import("../lib/shine.js"), W = 360, H = 504, back = (x, y) => 90 + 25 * Math.sin(x / 40) * Math.cos(y / 30), card = f => { const data = new Uint8ClampedArray(W * H * 4); for (let i = 0; i < W * H; i++) { data.fill(f(i % W, i / W | 0), i * 4, i * 4 + 3); data[i * 4 + 3] = 255; } return { data, width: W, height: H }; };
+  const target = Float32Array.from({ length: W * H }, (_, i) => back(i % W, i / W | 0)), window = (x, y) => x > 40 && x < 320 && y > 60 && y < 232, info = { set: { id: "ex6" }, category: "Pokémon" };
+  const matt = foilPicture({ card: card((x, y) => back(x, y) * 0.8), target }), foil = foilPicture({ card: card((x, y) => back(x, y) * 0.8 * (window(x, y) ? 1 + 0.45 * Math.sin(x / 1.8) * Math.sin(y / 1.8) : 1)), target }), hard = foilPicture({ card: card((x, y) => back(x, y) * 0.8 * (1 + 0.45 * Math.sin(x / 1.8) * Math.sin(y / 1.8))), target });
+  assert.equal(finishOf({ foil, pattern: null }, info), "reverse"); for (const m of [matt, hard, null]) assert.equal(finishOf({ foil: m, pattern: null }, info), ""); // Kratzer und hartes Licht liegen auch auf dem Textfeld
+  assert.equal(finishOf({ foil, pattern: null }, { ...info, set: { id: "ex4" } }), "");
+});

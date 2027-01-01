@@ -133,7 +133,7 @@ async function judge(item, lamp = null) {
     picture = crop; const shown = live.find(item.id); if (shown) { shown.photo = livePicture(crop.data, crop.width, crop.height); live.touch(); }
     if (settings.finish) return;
     if (lamp) lamp.then(shot => shot && compareLamp(item, crop, place, shot)).catch(e => note("Lampe", `${card}: nicht gemessen (${e.message})`));
-    const found = await collection.judge(item, card, async (reference, logo = null) => { const { result } = await ask({ type: "shine", crop, reference, logo }); return result && { ...result, lit: !!item.lit, light: item.levels?.[0] ?? null, base: ground.level(Date.parse(item.at)) }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
+    const found = await collection.judge(item, card, async (reference, extra = {}) => { const { result } = await ask({ type: "shine", crop, reference, extra }); return result && { ...result, lit: !!item.lit, light: item.levels?.[0] ?? null, base: ground.level(Date.parse(item.at)) }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
     if (!found) return;
     if (found.reading) ground.add(found.reading, found.finish, found.reading.info, Date.parse(item.at)); item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
     if (found.only && item.card === card) item.finish = found.only;

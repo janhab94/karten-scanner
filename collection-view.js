@@ -224,10 +224,10 @@ export class CollectionView {
     const mark = stamped ? await load(`https://assets.tcgdex.net/en/ex/${info.set.id}/logo.webp`) : null; let logo = null;
     if (stamped && !mark?.ok) return { note: "offen, Logo des Sets nicht geladen" };
     if (mark) { const p = await createImageBitmap(await mark.blob()), l = element("canvas", { width: p.width, height: p.height }), y = l.getContext("2d", { willReadFrequently: true }); y.drawImage(p, 0, 0); logo = { data: y.getImageData(0, 0, p.width, p.height).data, width: p.width, height: p.height }; p.close(); l.width = 0; }
-    const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }, logo), sure = finishOf(result, info), measured = /^(sv|me|swsh)\d/.test(card) && !/^(Energie|Energy)$/i.test(info.category ?? "");
+    const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }, { logo, foil: info.set?.id === "ex6" }), sure = finishOf(result, info), measured = /^(sv|me|swsh)\d/.test(card) && !/^(Energie|Energy)$/i.test(info.category ?? "");
     // Wo Reverse-Karten gemessen sind, gilt die Annahme nur im harten Licht und bei kleinem Preisunterschied.
-    const finish = sure || (!stamped && !(info.set?.id === "ex6" && result?.match < 0.8) && calm(result) && (!measured || result.base >= RAISED && assumed(info, language)) ? "annahme" : "");
-    const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)}${stamped ? `, Set-Logo ${number(result?.stamp)}` : ""}${result?.base >= RAISED ? `, Licht hebt alle auf ${number(result.base)}` : ""} → ${finish || "offen"}`;
+    const finish = sure || (!stamped && !(info.set?.id === "ex6" && (result?.match < 0.8 || result?.foil?.left >= 5.8 || result?.foil?.same < 0.8)) && calm(result) && (!measured || result.base >= RAISED && assumed(info, language)) ? "annahme" : "");
+    const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)}${stamped ? `, Set-Logo ${number(result?.stamp)}` : ""}${result?.foil ? `, Folie im Bild ${number(result.foil.left)}/${number(result.foil.same)}/${number(result.foil.text)}` : ""}${result?.base >= RAISED ? `, Licht hebt alle auf ${number(result.base)}` : ""} → ${finish || "offen"}`;
     if (!finish) return { note, reading: { ...result, info } };
     return { ...enter(finish, note, result?.wheel >= WHEEL_SURE), reading: { ...result, info } };
   }
