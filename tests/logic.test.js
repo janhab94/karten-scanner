@@ -1487,6 +1487,9 @@ test("Kartenfotos: erst hochladen, dann vom Gerät nehmen; gelöschte Karten ver
   down = true; await a.send(); assert.equal(a.state, "offline"); assert.equal(kept.size, 3); // ohne Netz bleibt alles auf dem Gerät
   down = false; await work(); assert.equal(kept.size, 0); assert.equal(a.waiting, 0); assert.deepEqual((await cloud.photoNames()).sort(), [...names].sort()); assert.equal(commits.size, 1); // ein Eintrag für alle
   scans = new Set([T]); assert.equal(await a.clean(), 0); now = T + 2 * day; assert.equal(await a.clean(), 1); assert.deepEqual((await cloud.photoNames()).sort(), names.slice(0, 2).sort());
+  // App mittendrin geschlossen: Was schon oben liegt, wird nicht noch einmal geschickt
+  let saved = null; const memo = { get: () => saved, set: v => { saved = JSON.parse(JSON.stringify(v)); } }, again = () => new Archive({ base, cloud, ready: () => true, pause: 1e8, now: () => now, memo }), b1 = again(), more = [photoName(T + 90, false), photoName(T + 90, true), photoName(T + 91, false)];
+  for (const name of more) await b1.add(name, new Blob(["bild"])); const sent = blobs.size; await b1.send(); await b1.send(); b1.stop(); assert.equal(blobs.size, sent + 2); const b2 = again(); await b2.send(); b2.stop(); assert.equal(blobs.size, sent + 3); assert.equal(kept.size, 0); assert.equal((await cloud.photoNames()).length, 5); await cloud.photos([], more);
   scans = new Set(); assert.equal(await a.clean(), 0); scans = null; assert.equal(await a.clean(), 0); assert.equal((await cloud.photoNames()).length, 2); // leere oder unbekannte Sammlung: nichts löschen
   a.stop();
 });
@@ -1566,4 +1569,21 @@ test("Wertvolle Karte: ein Blick genügt nur, wenn Name, Nummer und Bild sie nen
   const c = m.byID.get("base5-20"), look = v => { const l = new Float32Array(m.looks.count); l[m.looks.row.get(c.id)] = v; return l; }, full = { card: c, numberMatches: true, nameSimilarity: 1 };
   assert.equal(m.threefold({ looks: look(.9) }, full), true); assert.equal(m.threefold({ looks: look(.5) }, full), false); assert.equal(m.threefold({}, full), false);
   assert.equal(m.threefold({ looks: look(.9) }, { ...full, numberMatches: false }), false); assert.equal(m.threefold({ looks: look(.9) }, { ...full, nameSimilarity: .8 }), false);
+});
+
+test("Trainer als Jubiläums-Nachdruck: Zeichen, Nummer und Bild genügen, auch ohne KP und ohne lesbaren Namen", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const look = o => { const l = new Float32Array(m.looks.count); for (const [id, v] of Object.entries(o)) l[m.looks.row.get(id)] = v; return l; }, see = (names, jubilee, looks) => { const acc = new Accumulator(); acc.add({ ...parse([...names, L("101/101", .93)]), looks, jubilee }); const r = m.recognize(acc.merged); return [r.kind, r.matches[0]?.card.id]; };
+  const thirty = { score: .89, kind: "30" }, near = look({ "30th-c-021": .65, "30th-139": .59 });
+  assert.deepEqual(see([], thirty, near), ["confident", "30th-c-021"]); assert.deepEqual(see([L("N", .13), L("UNTERSTÜTZER", .06), L("©2012", .93)], thirty, near), ["confident", "30th-c-021"]);
+  assert.notDeepEqual(see([L("N", .13), L("UNTERSTÜTZER", .06), L("©2012", .93)], { score: 0, kind: null }, look({ "bw3-101": .85 })), ["confident", "30th-c-021"]);
+  assert.notEqual(see([], thirty, look({ "sv08-040": .9 }))[0], "confident"); // Bild einer fremden Karte
+});
+
+test("Verlesene Ziffer: zeigt das Bild klar eine andere Karte aus demselben Set, zählt die Nummer nicht allein", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards);
+  const see = (numbers, looks) => { const l = new Float32Array(m.looks.count), acc = new Accumulator(); for (const [id, v] of Object.entries(looks)) l[m.looks.row.get(id)] = v; acc.add({ ...parse([L("Pikachu", .08), L("60", .07), L("BASIS", .07), ...numbers.map(t => L(t, .95))]), looks: l }); const r = m.recognize(acc.merged); return [r.kind, r.matches[0].card.id]; };
+  const six = { "30th-045": .45, "30th-046": .65 };
+  assert.deepEqual(see(["24/30", "045/128"], six), ["confident", "30th-046"]); assert.equal(see(["045/128"], six)[0], "ambiguous");
+  assert.deepEqual(see(["23/30", "045/128"], { "30th-045": .65, "30th-046": .5 }), ["confident", "30th-045"]); assert.deepEqual(see(["24/30", "046/128"], six), ["confident", "30th-046"]);
 });

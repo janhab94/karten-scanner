@@ -53,6 +53,7 @@ const keepsPhotos = () => settings.photos && !settings.test && Boolean(collectio
 const archive = new Archive({
   cloud: { blob: b => collection.cloud.blob(b), photos: (...a) => collection.cloud.photos(...a), photoNames: () => collection.cloud.photoNames(), photo: n => collection.cloud.photo(n) }, ready: () => keepsPhotos() && navigator.onLine !== false, busy: () => engine?.phase === "reading",
   scans: () => collection.readable && collection.cloud.state === "gut" && collection.collection.count ? new Set([...collection.collection.entries.flatMap(e => (e.scans ?? []).map(s => readScan(e.card, s).at)), ...items.map(i => Date.parse(i.at))]) : null, changed: () => showReports(),
+  memo: { get: () => stored("fotosOben", null), set: v => { try { localStorage.setItem("fotosOben", JSON.stringify(v)); } catch { /* Speicher voll: dann lädt es nach dem nächsten Start neu */ } } },
 });
 let reported = []; // Scans im gerade gesendeten Bericht
 const reports = new Reports({ put: (...a) => collection.cloud.put(...a), text: () => { reported = [...items]; return report(runLog); }, sent: () => { for (const i of reported) i.sent = 1; reported = []; }, ready: () => settings.report && Boolean(collection?.cloud.connected), changed: () => showReports() });
