@@ -3,7 +3,7 @@ import { Cards, isGerman, pictureSources } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
 import { useExtraPrices } from "./lib/extra-prints.js";
-import { assumed, Collection, CONDITIONS, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, SHARES, shinyOf, stampScan, together, valueOf, variants, wearOf, worthByDay, worthOf } from "./lib/collection.js";
+import { assumed, Collection, CONDITIONS, dearer, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, SHARES, shinyOf, stampScan, together, valueOf, variants, wearOf, worthByDay, worthOf } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { areas, spots, suggestion } from "./lib/damage.js";
 import { shineOf, windowOf } from "./lib/foil.js";
@@ -281,7 +281,7 @@ export class CollectionView {
   card(id) { return this.matcher.byID.get(id) ?? { id, name: id, local: "", set: { name: "", official: 0, id: "" }, names: {} }; }
   row(entry) {
     const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry), worth = worthOf(price.value, entry, this.shares());
-    return { entry, card, info, price, worth, cut: worth !== price.value, wear: wearOf(entry), move: moveOf(info, entry), guard: protection(price, this.limits(), shinyOf(info, entry)), options: variants(info), open: !entry.variant && variants(info).filter(v => !v.extra).length > 1 };
+    return { entry, card, info, price, worth, cut: worth !== price.value, wear: wearOf(entry), move: moveOf(info, entry), guard: protection(price, this.limits(), shinyOf(info, entry)), options: variants(info), dearer: dearer(info, entry), open: !entry.variant && variants(info).filter(v => !v.extra).length > 1 };
   }
   /** Bild mit nachgestelltem Glanz der Ausführung. */
   shiny(entry, info, variant, large = false) {
@@ -336,8 +336,8 @@ export class CollectionView {
     const sets = [...new Map(all.map(r => [r.card.set.id, r.card.set])).values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0) || a.name.localeCompare(b.name));
     $("bySet").replaceChildren(new Option("Alle Sets", ""), ...sets.map(s => new Option(`${s.name} (${inSet.get(s.id)})`, s.id, false, s.id === set)));
     const copies = new Map(); for (const e of this.collection.entries) copies.set(sameKind(e), (copies.get(sameKind(e)) ?? 0) + e.count);
-    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "sprache" ? r.entry.guess || !r.entry.language : f === "schaden" ? !!r.wear : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard.level === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", schaden: "Beschädigt", offen: "Ausführung offen", sprache: "Sprache prüfen", premium: "Premium-Schutz", toploader: "Toploader", huelle: "Sleeve" };
-    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "sprache", "premium", "schaden"].includes(f); }
+    const fits = (r, f) => f === "alle" || (f === "doppelt" ? copies.get(sameKind(r.entry)) > 1 : f === "offen" ? r.open : f === "pruefen" ? !!r.dearer : f === "ohnepreis" ? r.price.value == null && !!r.info : f === "sprache" ? r.entry.guess || !r.entry.language : f === "schaden" ? !!r.wear : f === "steigt" ? r.move?.way === 1 : f === "faellt" ? r.move?.way === -1 : r.guard.level === f), names = { alle: "Alle", steigt: "▲ Gestiegen", faellt: "▼ Gefallen", doppelt: "Doppelte", schaden: "Beschädigt", offen: "Ausführung offen", pruefen: "Ausführung prüfen", ohnepreis: "Ohne Preis", sprache: "Sprache prüfen", premium: "Premium-Schutz", toploader: "Toploader", huelle: "Sleeve" };
+    for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "pruefen", "ohnepreis", "sprache", "premium", "schaden"].includes(f); }
     const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
       && fitsWords(words, [...Object.values(r.card.names), r.card.name, r.card.set.name, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? "", variants(r.info).find(v => v.id === r.entry.variant)?.inPicture ? "Reverse Holo" : ""].map(keyOf), r.card.local));
@@ -555,7 +555,7 @@ export class CollectionView {
     const past = Object.entries(this.cards.known.get(entry.card)?.history ?? {}).map(([d, v]) => [d, v[entry.variant]]).filter(([, v]) => v != null).sort((a, b) => a[0] < b[0] ? -1 : 1), value = [], below = [];
     const trend = (name, text, days = []) => value.push(element("div", { className: "trend" }, element("div", {}, element("p", { className: "sub", textContent: name }), element("p", { className: "worth", textContent: text })), this.step(days)));
     if (r.cut) trend(`Geschätzt: ${gradeWord(entry.condition)}`, `ca. ${euro(r.worth)}`);
-    if (price?.trend != null) { trend(price.listed == null ? "Preistrend Cardmarket" : "Durchschnitt bei Cardmarket", euro(price.trend), past); below.push(price.listed == null ? `Stand ${day(price.updated)}.` : `Stand ${day(price.updated)}. Der Preistrend steht gerade auf ${euro(price.listed)}. Einzelne Verkäufe können ihn verziehen, deshalb zählt der mittlere Wert aus Trend, 7 und 30 Tagen.`); if (price.editions) below.push("Cardmarket trennt hier nicht nach Auflage. Der Preis gilt für beide, eine 1. Auflage ist oft mehr wert."); }
+    if (price?.trend != null) { trend(price.listed == null ? "Preistrend Cardmarket" : "Durchschnitt bei Cardmarket", euro(price.trend), past); below.push(price.listed == null ? `Stand ${day(price.updated)}.` : `Stand ${day(price.updated)}. Der Preistrend steht gerade auf ${euro(price.listed)}. Einzelne Verkäufe können ihn verziehen, deshalb zählt der mittlere Wert aus Trend, 7 und 30 Tagen.`); }
     else if (r.price.value != null) { trend("Preistrend Cardmarket", r.price.top > r.price.value ? `${euro(r.price.value)} bis ${euro(r.price.top)}` : euro(r.price.value)); value.push(element("p", { className: "sub", textContent: "Wähle unten die Ausführung, dann steht hier der genaue Preis." })); }
     else value.push(element("p", { className: "sub", textContent: info ? "Für diese Ausführung gibt es keinen Cardmarket-Preis." : entry.card.startsWith("energie-") ? "Für Basis-Energien ohne Kartennummer gibt es keine Preise und Kartendaten. Das Bild ist ein Beispiel, der Hintergrund kann je nach Druckjahr etwas anders aussehen." : "Kartendaten sind noch nicht geladen. Dafür brauchst du Internet." }));
     if (r.move?.way) value.push(element("p", { className: `move-note ${r.move.way > 0 ? "up" : "down"}`, textContent: `${r.move.way > 0 ? "▲ Gestiegen" : "▼ Gefallen"}: 7 Tage ${euro(r.move.to)}, 30 Tage ${euro(r.move.from)} (${percent(r.move.percent)})` }));
@@ -576,7 +576,8 @@ export class CollectionView {
 
     // Mein Exemplar
     const mine = [];
-    if (options.length) mine.push(select("Ausführung", [...(entry.variant ? [] : [["", "Bitte wählen"]]), ...options.map(v => [v.id, v.name])], entry.variant, v => v && this.edit({ variant: v })));
+    if (options.length) mine.push(select("Ausführung", [...(entry.variant ? [] : [["", "Bitte wählen"]]), ...options.map(v => [v.id, v.name])], entry.variant, v => v && this.edit({ variant: v, sure: true })));
+    if (r.dearer) mine.push(element("p", { className: "sub", textContent: `Könnte auch „${r.dearer.name}“ sein, dann rund ${euro(r.dearer.price)}. Die Kamera konnte das nicht ausschließen.` }), element("button", { type: "button", textContent: "Ausführung stimmt", onclick: () => this.edit({ sure: true }) }));
     const seen = entry.damage ? { damage: { ...entry.damage, seen: true } } : {};
     mine.push(select(entry.count > 1 ? `Zustand aller ${entry.count}` : "Zustand", CONDITIONS, entry.condition, v => this.edit({ condition: v, ...seen })));
     if (entry.count > 1) mine.push(select("Nur eine davon", [["-", "Wählen"], ...CONDITIONS.filter(c => c[0] && c[0] !== entry.condition)], "-", v => { const e = this.collection.split(entry.id, { condition: v }); if (e) { this.open = e.id; this.save(); this.renderDetail(); } }));

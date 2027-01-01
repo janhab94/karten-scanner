@@ -1457,7 +1457,7 @@ test("Preise: Fällt die Datenbank aus, gilt der letzte Preis weiter", async () 
 test("Preise: eine Auflage nennt das Produkt, nur das Glanzfeld ist gefüllt, Ballmuster sind vertauscht", () => {
   const cm = (idProduct, x) => ({ cardmarket: { idProduct, ...x } }), of = (info, id) => priceOf(info, id);
   const gym = { id: "gym2-30", variants_detailed: [{ type: "normal", variantId: "n", subtype: "unlimited" }, { type: "normal", variantId: "e", stamp: ["1st-edition"], pricing: cm(1, { trend: 8 }) }] };
-  assert.deepEqual([of(gym, "n").trend, of(gym, "n").editions, of(gym, "e").trend], [8, true, 8]);
+  assert.deepEqual([of(gym, "n").trend, of(gym, "e").trend], [8, 8]);
   const two = { id: "x-1", variants_detailed: [{ type: "normal", variantId: "n", subtype: "copyright 1999-2000" }, { type: "normal", variantId: "a", subtype: "unlimited", pricing: cm(1, { trend: 2 }) }, { type: "normal", variantId: "b", subtype: "shadowless", pricing: cm(2, { trend: 30 }) }] };
   assert.equal(of(two, "n").trend, 2); // späte Drucke der unbegrenzten Auflage, nicht der schattenlosen
   assert.equal(of({ id: "x-2", variants_detailed: [{ type: "holo", variantId: "h", pricing: cm(3, { trend: null, "trend-holo": 5 }) }] }, "h").trend, 5);
