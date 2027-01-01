@@ -5,6 +5,7 @@ self.APP_NEWS = [
   "Sind mehrere Karten hintereinander unscharf, geht das Licht von selbst an und bleibt für den Stapel an. Damit liest die App viel öfter schon beim ersten Blick.",
   "Alte Trainer-Karten wie Windhauch: Die App liest jetzt auch den Namen unter dem Wort „TRAINER“.",
   "Mit Licht bleibt seltener offen, ob eine Karte Normal oder Reverse Holo ist.",
+  "Liegt schon die nächste Karte da, hält sich die App nicht mehr mit der vorigen auf. So geht bei schnellem Auflegen keine Karte verloren.",
   "Zwei gleiche Karten hintereinander: Der Doppel-Ton kommt jetzt auch, wenn du sehr schnell weiterlegst.",
   "Beim Ausrichten startet die Texterkennung nicht mehr grundlos neu.",
 ];

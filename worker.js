@@ -70,7 +70,10 @@ async function init({ threads, sizes }) {
   reader = new CardReader(ort, await ort.InferenceSession.create(det, options), await ort.InferenceSession.create(rec, options), characters.split("\n"));
 }
 
+let hurry = 0; // diese Aufnahme soll sich kurz fassen, die nächste Karte wartet schon
+const breather = () => new Promise(resolve => setTimeout(resolve)); // lässt so eine Nachricht durch
 onmessage = async ({ data }) => {
+  if (data.type === "hurry") { hurry = data.id; return; }
   try {
     if (data.type === "init") { await init(data); postMessage({ type: "ready" }); return; }
     if (data.type === "crop") { // Ausschnitt der zuletzt gelesenen Karte für den Vergleich mit dem Originalbild
@@ -137,27 +140,28 @@ onmessage = async ({ data }) => {
       if (!fitted && r.score >= 0.75) { fitted = r.score; quad = r.quad.map(p => p.map(v => v / f)); }
     }
     // Kanten genau bestimmen. Ist die Lage sicher, wird genau dort gelesen, und nur dann zählt auch das Set-Symbol; sonst bleibt es bei der bisherigen Lage.
-    const edges = moved ?? await edge?.find(image, small, [quad, ...data.places.filter(p => p !== quad)].slice(0, 3)).catch(() => null), exactly = edges?.doubt < 1;
+    const late = async () => data.attempt > 0 && (await breather(), hurry === data.id);
+    const edges = moved ?? (await late() ? null : await edge?.find(image, small, [quad, ...data.places.filter(p => p !== quad)].slice(0, 3)).catch(() => null)), exactly = edges?.doubt < 1;
     if (exactly) { quad = edges.quad; }
     const setSigns = exactly ? await sign?.read(image, quad).catch(() => null) ?? null : null;
     last = { image, quad, small };
     const light = meter(image, quad), mark = looks.mark(small, quad.map(p => p.map(v => v * small.width / image.width)));
     const loose = data.loose && !fitted && !exactly && !(moved && data.attempt % 2 === 0), lines = await (loose ? reader.readLoose(image, data.quad) : reader.read(image, quad)), thumb = warp(image, homography(quad), [0, 0, 1, 1], 189, 264);
     // Nummer nicht lesbar, oder die vorige Aufnahme führte zu nichts: noch einmal vergrößert hinsehen.
-    const closer = lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0, data.side) : [];
+    const closer = !await late() && lines.length && (data.attempt > 0 || !parse(lines).numbers.length) ? await reader.closer(image, quad, data.attempt ?? 0, data.side) : [];
     lines.push(...closer);
     // Welche der möglichen Karten passt zur Nummer? Steht eine davon genau so da, gilt sie als gelesen.
     let proof = null;
-    if (data.check && data.side) {
+    if (data.check && data.side && !await late()) {
       const texts = data.check, scores = await reader.check(image, quad, texts, data.side, data.attempt); proof = { texts, scores };
       const [a, b] = [...texts.keys()].sort((x, y) => scores[y] - scores[x]);
       if (scores[a] >= -1 && !(scores[b] > scores[a] - 4) && !parse(lines).numbers.some(n => `${n.number}/${n.total}` === parse([{ text: texts[a], y: 0.95 }]).numbers.map(n => `${n.number}/${n.total}`)[0])) lines.push({ text: texts[a], confidence: 1, x: data.side === "left" ? 0.15 : 0.8, y: 0.95, height: 0.02 });
     }
     const said = parse(lines);
-    if (said.modern && !said.numbers.length) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
+    if (said.modern && !said.numbers.length && !await late()) { const code = await reader.energyCode(image, quad); lines.push(...code); closer.push(...code); }
     if (said.energy && !said.modern && !said.year && !said.numbers.length && edges?.doubt < 4) lines.push(...await reader.foot(image, quad, data.attempt ?? 0));
     // Ab dem zweiten Bild, also nur bei noch unklaren Karten, hilft der Text der Karte.
-    const bodyStart = performance.now(), body = data.attempt > 0 && !said.modern && !said.energy ? await reader.body(image, quad) : [], bodyMs = Math.round(performance.now() - bodyStart);
+    const bodyStart = performance.now(), body = data.attempt > 0 && !said.modern && !said.energy && !await late() ? await reader.body(image, quad) : [], bodyMs = Math.round(performance.now() - bodyStart);
     postMessage({ type: "lines", id: data.id, light, lines, body, bodyMs, signs: setSigns, doubt: edges?.doubt ?? null, spot: edges?.doubt < 1 || moved && certainty({ scores, types }) >= 0.8 ? quad : null, moved: !!moved, place, mark, proof, looks: scores, types, size: Math.hypot(quad[1][0] - quad[0][0], quad[1][1] - quad[0][1]), loose: !!loose, fitted, fits, closer: closer.map(l => l.text), ms: Math.round(performance.now() - start), thumb: thumb.data.buffer }, [thumb.data.buffer, scores.buffer]);
   } catch (error) { postMessage({ type: "error", id: data.id, message: String(error?.message ?? error) }); }
 };

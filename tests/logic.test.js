@@ -531,6 +531,14 @@ test("Kartenständer: zwei gleiche Karten, die erste zu schnell weitergeschoben:
   assert.deepEqual(run(glurak, [.4, 0], [-.1, bisasam]), ["accepted", "accepted", "accepted nachgeholt doppelt"], "die zweite von zwei gleichen wird zu früh weitergeschoben");
 });
 
+test("Kartenständer: wird die vorige Karte noch gelesen, während die nächste schon liegt, merkt es die App", () => {
+  const picture = v => ({ x: .5, y: .5, area: 1, hash: [0, 0], cells: Array.from({ length: 72 }, (_, i) => (i % 2 ? 1 : -1) * v) }), e = new ScanEngine(matcher, { stand: true, fastAccept: true }); let t = 0;
+  const rest = v => { let asked = false; for (let i = 0; i < 12; i++) asked = e.observe(t += .07, { ...picture(v), moving: false }) || asked; return asked; };
+  assert.ok(rest(1)); assert.equal(e.overtaken, false); e.observe(t += .07, { ...picture(-1), moving: true });
+  assert.equal(rest(-1), false, "die nächste muss warten"); assert.equal(e.overtaken, true);
+  e.finishedReading(parse(glurak.lines)); assert.equal(e.overtaken, false); assert.ok(rest(-1), "jetzt ist sie dran");
+});
+
 test("Kartenständer: nächste Karte hängt auf halber Höhe, die vorige zählt nicht doppelt", () => {
   const card = matcher.byID.get("sv03-048"), other = matcher.byID.get("sv03-059"), fake = { recognize: e => ({ kind: "confident", settled: true, margin: 1, matches: [{ card: e.names[0] === "Schligdri" ? other : card, nameSimilarity: 1 }] }) };
   const read = (name, n) => ({ numbers: n ? [{ number: n, total: "197" }] : [], names: [name], codes: [], languageHints: [] }), picture = v => ({ x: .5, y: .5, area: 1, hash: [0, 0], cells: Array.from({ length: 72 }, (_, i) => (i % 2 ? 1 : -1) * v) });

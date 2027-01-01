@@ -87,9 +87,16 @@ function startWorker(count) {
   });
 }
 
+let readID = 0, hurried = false, lateSince = 0;
+/** Wird noch die vorige Karte nachgelesen, während die nächste schon eine Weile liegt, soll der zweite Blick sich kurz fassen. Sonst ist auch die nächste weg, bevor sie drankommt. */
+function hurryUp() {
+  if (!settings.stand || !engine.overtaken) { lateSince = 0; return; }
+  lateSince ||= performance.now(); if (hurried || performance.now() - lateSince < 800) return;
+  hurried = true; worker.postMessage({ type: "hurry", id: readID }); note("Lesen", "nächste Karte wartet, zweiter Blick wird abgekürzt");
+}
 function read(shot) {
   return new Promise((resolve, reject) => {
-    const id = nextID++;
+    const id = readID = nextID++; hurried = false;
     waiting.set(id, { resolve: r => resolve({ ...r, size: r.size / shot.scale }), reject });
     worker.postMessage({ type: "read", id, buffer: shot.image.data.buffer, width: shot.image.width, height: shot.image.height, quad: shot.quad, places: shot.places, loose: !!shot.loose, exact: !!shot.exact, guess: !!shot.guess, attempt: shot.attempt ?? 0, rows: shot.rows ?? null, side: shot.side ?? null, check: shot.check ?? null }, [shot.image.data.buffer]);
   });
@@ -128,7 +135,7 @@ async function judge(item, lamp = null) {
 }
 
 /** Schäden sucht ein eigener Hintergrundprozess, wenn gerade nichts gelesen wird. Er trägt nur einen Hinweis ein, nie einen Zustand. */
-const damageCheck = new DamageCheck(() => engine.phase === "reading" || isManual || flashing);
+const damageCheck = new DamageCheck(() => ["settling", "reading"].includes(engine.phase) || isManual || flashing);
 function seekDamage(item, crop) {
   const { card, language } = item, start = performance.now();
   damageCheck.add({ crop, original: () => collection.originalOf(card, language), done: (damage, seen) => {
@@ -462,7 +469,7 @@ function loop() {
   if (engine.phase !== "reading") started = 0;
   if (engine.phase !== "empty") draw(card && (exact ?? found?.quad), outcomeStyle); else draw(null);
   if (shouldRead) isManual || !isReady ? engine.abortReading() : recognize(shotFor(found, engine.attempts), !!found);
-  lastCard = card;
+  lastCard = card; hurryUp();
   if (performance.now() > statusUntil && !isManual) {
     const text = { searching: "Karte in den Rahmen legen", settling: settings.stand ? "Karte in den Rahmen legen" : "Kurz stillhalten", reading: "Wird erkannt …", waiting: engine.blind >= 2 ? "Ausschnitt passt nicht: neu ausrichten, sonst zählen gleiche Karten nur einmal" : "Passt. Nächste Karte", empty: "Karte in den Rahmen legen" }[engine.phase];
     if ($("status").textContent !== text) setStatus(text);

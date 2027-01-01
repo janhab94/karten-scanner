@@ -34,7 +34,7 @@ Fällt ein Schritt durch oder fehlt Prüfmaterial, wird **nicht veröffentlicht*
 | | `aufnahmen1`, `aufnahmen2` | 4.000 frühere Testkarten: **0 falsch**, höchstens 1 % weniger gezählt als beim besten Stand |
 | | `neueKarten` | 100 noch nie benutzte Karten: **0 falsch**, mindestens 84 gezählt |
 | Scanner | `scanner` | im Film des Kartenständers alle Karten stimmen und zwei gleiche hintereinander zweimal zählen |
-| Schwieriger Stapel | `stapel` | eine hängen gebliebene Karte einmal zählt, zwei gleiche zweimal und schnell gelegte Karten nicht verloren gehen |
+| Schwieriger Stapel | `stapel` | eine hängen gebliebene Karte einmal zählt, zwei gleiche zweimal und schnell gelegte Karten nicht verloren gehen (höchstens eine davon darf zur Prüfung kommen) |
 | App verlassen | `rueckkehr` | Kamera und Texterkennung nach einer Unterbrechung von selbst weiterlaufen oder ein Knopf zum Neustart da ist |
 | Handgriffe | `handgriffe` | Scan-Zeit, Ausführung ändern und Rückgängig genau das richtige Exemplar treffen |
 | | `zustand` | erst ein eingetragener Zustand den Wert senkt, Zeichen und Filter stimmen und „Nur eine davon“ genau ein Exemplar trifft, und mehrere gewählte Karten zusammen umgestellt und zurückgenommen werden |
