@@ -216,14 +216,18 @@ export class CollectionView {
     if (!info.image && types.has("reverse") && types.size > 1) return without("kein Vergleichsbild vorhanden");
     if (!info.image || !types.has("reverse") || types.size < 2) return null;
     // Das Originalbild muss dieselbe Sprache haben, sonst gilt der andere Text als Muster.
-    const url = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`), response = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) }).catch(() => null); // ein fehlendes Bild meldet der Server als Ladefehler
+    const stamped = types.has("reverse") && /^ex([7-9]|1[0-6])$/.test(info.set?.id ?? "") && usual.some(v => v.inPicture); // hier zählt nur das Logo im Bild, das ist in jeder Sprache gleich
+    const url = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`), load = address => fetch(address, { signal: AbortSignal.timeout(15000) }).catch(() => null), english = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, "$1en"); let response = await load(`${url}/high.webp`); if (stamped && !response?.ok && english !== url) response = await load(`${english}/high.webp`); // ein fehlendes Bild meldet der Server als Ladefehler
     if (!response?.ok) return response ? without(`kein Vergleichsbild in dieser Sprache (${language ?? "de"}) geladen`) : { note: "offen, Vergleichsbild nicht geladen" };
     const picture = await createImageBitmap(await response.blob()), c = element("canvas", { width: 600, height: 825 }), x = c.getContext("2d", { willReadFrequently: true });
     x.drawImage(picture, 0, 0, 600, 825); picture.close();
-    const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }), sure = finishOf(result, info), measured = /^(sv|me|swsh)\d/.test(card) && !/^(Energie|Energy)$/i.test(info.category ?? "");
+    const mark = stamped ? await load(`https://assets.tcgdex.net/en/ex/${info.set.id}/logo.webp`) : null; let logo = null;
+    if (stamped && !mark?.ok) return { note: "offen, Logo des Sets nicht geladen" };
+    if (mark) { const p = await createImageBitmap(await mark.blob()), l = element("canvas", { width: p.width, height: p.height }), y = l.getContext("2d", { willReadFrequently: true }); y.drawImage(p, 0, 0); logo = { data: y.getImageData(0, 0, p.width, p.height).data, width: p.width, height: p.height }; p.close(); l.width = 0; }
+    const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }, logo), sure = finishOf(result, info), measured = /^(sv|me|swsh)\d/.test(card) && !/^(Energie|Energy)$/i.test(info.category ?? "");
     // Wo Reverse-Karten gemessen sind, gilt die Annahme nur im harten Licht und bei kleinem Preisunterschied.
-    const finish = sure || (calm(result) && (!measured || result.base >= RAISED && assumed(info, language)) ? "annahme" : "");
-    const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)}${result?.base >= RAISED ? `, Licht hebt alle auf ${number(result.base)}` : ""} → ${finish || "offen"}`;
+    const finish = sure || (!stamped && !(info.set?.id === "ex6" && result?.match < 0.8) && calm(result) && (!measured || result.base >= RAISED && assumed(info, language)) ? "annahme" : "");
+    const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)}${stamped ? `, Set-Logo ${number(result?.stamp)}` : ""}${result?.base >= RAISED ? `, Licht hebt alle auf ${number(result.base)}` : ""} → ${finish || "offen"}`;
     if (!finish) return { note, reading: { ...result, info } };
     return { ...enter(finish, note, result?.wheel >= WHEEL_SURE), reading: { ...result, info } };
   }

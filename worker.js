@@ -88,7 +88,7 @@ onmessage = async ({ data }) => {
       postMessage({ type: "crop", id: data.id, crop: c, quad: exact, place: last?.quad ?? null, thumb, fit, stamp }, c ? [c.data.buffer] : []); return;
     }
     if (data.type === "learn") { looks.learn(data.list); postMessage({ type: "learn", id: data.id }); return; }
-    if (data.type === "shine") { const result = measure(data.crop, data.reference); if (result) delete result.print; postMessage({ type: "shine", id: data.id, result }); return; }
+    if (data.type === "shine") { const result = measure(data.crop, data.reference, data.logo); if (result) delete result.print; postMessage({ type: "shine", id: data.id, result }); return; }
     if (data.type === "lamp") { // zweite Aufnahme mit (oder ohne) Lampe, an derselben Stelle ausgeschnitten
       const second = warp({ data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, homography(data.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
       postMessage({ type: "lamp", id: data.id, result: data.swap ? glitter(second, data.crop) : glitter(data.crop, second), second }, [second.data.buffer]); return;

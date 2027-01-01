@@ -237,7 +237,7 @@ test("Glanz: Bereich und Muster je Ausführung", () => {
     ["/", "bild/", "rahmen/pokeball", "rahmen/meisterball", "ganz/", "ganz/gold", "/"]);
 });
 
-const { finishOf, wheelOf, glitter } = await import("../lib/shine.js"), { WHEEL, WHEEL_SIZE } = await import("../lib/wheel.js");
+const { finishOf, wheelOf, glitter, stampOf } = await import("../lib/shine.js"), { WHEEL, WHEEL_SIZE } = await import("../lib/wheel.js");
 test("Ausführung aus der Messung", () => {
   const sv = { set: { id: "sv03" }, category: "Pokémon", variants_detailed: common.variants_detailed }, m = (pattern, match = .92, sharp = .6, wheel = .05) => ({ pattern, match, sharp, wheel });
   assert.deepEqual([4.8, 8, 2.1, 3.5].map(p => finishOf(m(p), sv)), ["flach", "flach", "flach", "flach"]); // ohne Zahnrad ist es nur Licht
@@ -1291,4 +1291,14 @@ test("EX-Serie: Reverse Holo mit Set-Logo ist eine gewöhnliche Ausführung, kei
     const c = new Collection([]), e = c.add({ card: "ex8-52", language: "de", at: 1 }); assert.deepEqual(c.markAll([e.id], "holo", () => info), { changed: 1, left: 0 }); assert.equal(c.get(e.id)?.variant ?? c.entries[0].variant, "r"); // in der App heißt sie Holo
     assert.equal(assumed(info), null, "20 € Unterschied: nachfragen"); assert.equal(priceOf(info, "r").trend, 20.76); assert.equal(priceOf(info, "n").trend, .43);
   }
+});
+
+test("EX-Serie: Das Set-Logo im Bild entscheidet über die Ausführung", () => {
+  const W = 360, H = 504, flat = f => { const data = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = f(x, y), i = (y * W + x) * 4; data[i] = data[i + 1] = data[i + 2] = v; data[i + 3] = 255; } return { data, width: W, height: H }; };
+  const back = (x, y) => 130 + 50 * Math.sin(x / 9) * Math.cos(y / 7), ink = (x, y) => (x >> 3) % 3 && (y >> 2) % 4 ? 220 : 10, logo = { ...flat(() => 0), width: 100, height: 30 }; logo.data = new Uint8ClampedArray(100 * 30 * 4);
+  for (let y = 0; y < 30; y++) for (let x = 0; x < 100; x++) { const i = (y * 100 + x) * 4; logo.data[i] = logo.data[i + 1] = logo.data[i + 2] = ink(x, y); logo.data[i + 3] = 255; }
+  const target = Float32Array.from({ length: W * H }, (_, i) => back(i % W, i / W | 0)), plain = flat(back), printed = flat((x, y) => x >= 220 && x < 320 && y >= 200 && y < 230 ? ink(x - 220, y - 200) * 0.6 + 40 : back(x, y)), info = { set: { id: "ex11" }, category: "Pokémon" };
+  const a = stampOf({ card: printed, target }, logo), b = stampOf({ card: plain, target }, logo);
+  assert.ok(a.over > 0.8, `mit Logo ${a.over}`); assert.ok(b.over < 0.15, `ohne Logo ${b.over}`);
+  assert.deepEqual([a.over, 0.28, b.over, null].map(stamp => finishOf({ stamp, pattern: 9, wheel: 0, match: 0.9 }, info)), ["reverse", "", "flach", ""]); // unklar bleibt offen, das Muster zählt hier nicht
 });
