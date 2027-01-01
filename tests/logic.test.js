@@ -1547,3 +1547,10 @@ test("Ein Exemplar berichtigen: andere Karte, Scan und Zustand bleiben", () => {
   e = c.correct("a", T + 9000, { language: "en" }); assert.deepEqual([e.card, e.language, e.variant], ["swsh1-138", "en", "generated"]);
   assert.equal(read(write([{ ...one(), proof: "+-?+++", sure: true }]))[0].proof, "+-?+++"); assert.equal(read(write([{ ...one(), proof: "böse" }]))[0].proof, undefined);
 });
+
+test("Widerspruch: Nummer passt zu zwei Karten, das Bild klar zur anderen – dann fragt die App", () => {
+  const file = readFileSync(new URL("../data/looks.bin", import.meta.url)), m = new Matcher(catalog); m.looks = new Looks(file.buffer.slice(file.byteOffset, file.byteOffset + file.length), m.cards); const looks = m.looks;
+  const pair = (() => { const seen = new Map(); for (const c of m.cards) { if (c.energy || c.set.region !== "intl" || !c.set.official || looks.row.get(c.id) == null) continue; const k = `${c.number}/${c.set.official}`, o = seen.get(k); if (o && o.keys[0]?.key !== c.keys[0]?.key && o.hp) return [o, c]; if (!o) seen.set(k, c); } })(), [a, b] = pair;
+  const see = (x, y) => { const l = new Float32Array(looks.count); l[looks.row.get(a.id)] = x; l[looks.row.get(b.id)] = y; const acc = new Accumulator(); for (let i = 0; i < 2; i++) acc.add({ ...parse([L(a.names.de ?? a.name, .05), L(`${a.hp} KP`, .05), L(`${a.number}/${a.set.official}`, .95)]), looks: l }); const r = m.recognize(acc.merged); return [r.kind, r.matches[0].card.id]; };
+  assert.deepEqual(see(.8, .3), ["confident", a.id]); assert.equal(see(.5, .9)[0], "ambiguous");
+});
