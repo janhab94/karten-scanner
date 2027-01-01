@@ -97,6 +97,8 @@ export class CollectionView {
     $("filterOpen").onclick = () => { const open = $("filterBox").hidden; $("filterBox").hidden = !open; $("filterOpen").setAttribute("aria-expanded", open); };
     $("choose").onclick = () => pick(!this.picking); $("chosenDone").onclick = () => pick(false);
     $("chosenAll").onclick = () => { const all = this.shown.every(id => this.picking.has(id)); this.picking = new Set(all ? [] : this.shown); this.render(); };
+    for (const b of document.querySelectorAll("#chosenKinds button")) b.onclick = () => this.markAll([...this.picking], b.dataset.kind, b.textContent);
+    $("plain").onclick = () => this.markAll(this.collection.entries.filter(e => this.row(e).open).map(e => e.id), "normal", "Normal");
     $("chosenDelete").onclick = () => this.discardChosen();
     $("wipeOpen").onclick = () => this.askWipe(); $("wipeSave").onclick = () => this.export();
     const daily = () => this.updatePrices().catch(() => {}); // ohne Internet beim nächsten Mal
@@ -325,7 +327,7 @@ export class CollectionView {
     rows.sort(order);
     const assumed = this.filter === "sprache" ? rows.filter(r => r.entry.guess) : [], tongues = [...new Set(assumed.map(r => this.languages[r.entry.language]))];
     $("spoken").hidden = !assumed.length; $("spoken").textContent = tongues.length === 1 ? `Stimmt, alle sind ${tongues[0]}` : `Angenommene Sprachen stimmen (${tongues.join(", ")})`;
-    $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0;
+    $("plain").hidden = $("shiny").hidden = this.filter !== "offen" || !rows.length; $("nothing").hidden = !all.length || rows.length > 0;
     const limits = [this.filter !== "alle" && names[this.filter], $("bySet").value && sets.find(s => s.id === $("bySet").value)?.name, needle && `„${$("find").value.trim()}“`].filter(Boolean);
     const chosenFilters = limits.length - (needle ? 1 : 0); $("filterOpen").textContent = chosenFilters ? `Filter (${chosenFilters})` : "Filter"; $("filterOpen").classList.toggle("set", !!chosenFilters);
     $("sorted").textContent = { neu: "Neueste zuerst", wert: "Wertvollste zuerst", name: "Nach Name", nummer: "Nach Set und Nummer" }[$("sort").value]; $("nothing").textContent = needle ? `Keine Karte zu „${$("find").value.trim()}“ gefunden.` : "Keine Karte passt zum Filter.";
@@ -334,7 +336,7 @@ export class CollectionView {
     this.shown = rows.map(r => r.entry.id);
     if (this.picking) for (const id of this.picking) if (!this.collection.get(id)) this.picking.delete(id);
     const chosen = this.picking ? this.collection.entries.filter(e => this.picking.has(e.id)).reduce((n, e) => n + e.count, 0) : 0;
-    document.body.classList.toggle("choosing", !!this.picking); $("choose").hidden = !!this.picking; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen;
+    document.body.classList.toggle("choosing", !!this.picking); $("choose").hidden = !!this.picking; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen; for (const b of document.querySelectorAll("#chosenKinds button")) b.disabled = !chosen;
     // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
     $("cards").replaceChildren(...groups.slice(0, this.limit).map(({ rows, count, kind: same }) => {
@@ -450,6 +452,15 @@ export class CollectionView {
     clearTimeout(this.undoTimer); $("undoText").textContent = text; $("undo").hidden = false; place.append($("undo"));
     const hide = () => { $("undo").hidden = true; }; this.undoTimer = setTimeout(hide, seconds * 1000);
     $("undoButton").onclick = () => { clearTimeout(this.undoTimer); hide(); restore(); this.save(); if ($("detail").open) this.renderDetail(); this.render(); };
+  }
+  /** Ausführung für viele Karten auf einmal */
+  markAll(ids, kind, name) {
+    const many = n => n === 1 ? "1 Karte" : `${n.toLocaleString("de-DE")} Karten`, n = this.collection.entries.filter(e => ids.includes(e.id)).reduce((s, e) => s + e.count, 0);
+    if (!n || !confirm(`${many(n)} auf „${name}“ stellen?`)) return;
+    const before = structuredClone(this.collection.entries), { changed, left } = this.collection.markAll(ids, kind, id => this.cards.info(id)), total = this.collection.count;
+    this.picking = null; if (changed) this.save(); this.render();
+    if (left) alert(`${many(changed)} auf „${name}“ gestellt. Bei ${left === 1 ? "einer" : left} geht das nicht, weil es diese Ausführung nicht oder mehrfach gibt. ${left === 1 ? "Sie bleibt" : "Sie bleiben"}, wie ${left === 1 ? "sie ist" : "sie sind"}.`);
+    if (changed) this.offerUndo(`${many(changed)}: ${name}`, () => { if (this.collection.count === total) this.collection.entries = before; else alert("Inzwischen sind Karten dazugekommen. Das lässt sich nicht mehr zurücknehmen."); });
   }
   discardChosen() {
     const gone = this.collection.entries.filter(e => this.picking.has(e.id)).map(e => structuredClone(e)), n = gone.reduce((s, e) => s + e.count, 0), text = n === 1 ? "1 Karte" : `${n} Karten`;

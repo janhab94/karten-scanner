@@ -50,7 +50,7 @@ const steps = {
   lernen: () => page("p_lernen.mjs", ["auto"], t => /Schon einmal verwechselt|schon einmal verwechselt/.test(t) && /Noch keine gemerkt/.test(t)),
   ausschnitt: () => page("p_schief.mjs", ["auto"], t => { const c = [...t.matchAll(/^(\S+) \|/gm)].map(m => m[1]).reverse().join(); return /base5-20,base5-20,sv06-035,sv06-035/.test(c) && /neo4-39,sv01-198/.test(c); }),
   verrutscht: () => page("p_rutsch.mjs", ["stand", "55", "film_ruhig", "0.16", "26"], t => { const c = [...t.matchAll(/^  (\S+) \d+x \d+ms/gm)].map(m => m[1]), x = +t.match(/shiftX\\?":(-?[\d.]+)/)?.[1]; return c.length >= 3 && Math.abs(x + 0.25) < 0.03 && c.every(k => ["sv01-198", "base5-20", "sv06-035", "neo4-39"].includes(k)) && c.indexOf("neo4-39") > 0; }),
-  zustand: () => page("p_zustand.mjs", [], t => (t.match(/^✓/gm) ?? []).length === 7 && !/✗/.test(t)),
+  zustand: () => page("p_zustand.mjs", [], t => (t.match(/^✓/gm) ?? []).length === 10 && !/✗/.test(t)),
   preise: () => page("p_preise.mjs", ["f3", "8399"], t => /Preise von gestern, neu geöffnet: [1-9]/.test(t) && /noch einmal geöffnet: 0 Abrufe/.test(t)),
   sicherung1: cloud("neuinstallation,speicherweg,geloescht,leeresGeraet,netz"), sicherung2: cloud("schliessen,zwei,dateien"), sicherung3: cloud("kaputt,voll"),
 };

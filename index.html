@@ -109,6 +109,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
   </div>
   <div id="line" hidden><span id="sorted"></span><button id="choose" type="button">Auswählen</button></div>
   <div id="active" hidden><span id="activeText" role="status"></span><button id="showAll" type="button">Alle zeigen</button></div>
+  <button id="plain" type="button" hidden>Alle offenen sind Normal</button>
   <button id="shiny" type="button" hidden>Alle offenen sind Holo oder Reverse Holo</button>
   <button id="spoken" type="button" hidden></button>
   <ul id="cards"></ul>
@@ -182,7 +183,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
   <small id="version"></small>
 </section>
 
-<div id="chosen" role="status" hidden><strong id="chosenText"></strong><button id="chosenAll" type="button">Alle</button><button id="chosenDelete" type="button" class="danger">Löschen</button><button id="chosenDone" type="button">Fertig</button></div>
+<div id="chosen" role="status" hidden><strong id="chosenText"></strong><button id="chosenAll" type="button">Alle</button><button id="chosenDelete" type="button" class="danger">Löschen</button><button id="chosenDone" type="button">Fertig</button><div id="chosenKinds" role="group" aria-label="Ausführung der gewählten Karten"><button type="button" data-kind="normal">Normal</button><button type="button" data-kind="holo">Holo</button><button type="button" data-kind="reverse">Reverse Holo</button></div></div>
 
 <nav id="tabs" aria-label="Bereiche"><button type="button" data-tab="home" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Start</button><button type="button" data-tab="scan"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg>Scannen</button><button type="button" data-tab="collection"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="10" height="14" rx="1.5"/><path d="M9 6V4.500a1 1 0 0 1 1.200-1l9 1.800a1 1 0 0 1 .8 1.200l-2.200 11a1 1 0 0 1-1.200.8l-3-.6"/></svg>Sammlung</button><button type="button" data-tab="settings" id="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Einstellungen</button></nav>
 

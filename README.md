@@ -56,7 +56,7 @@ Jeder sicher erkannte Scan legt ein Exemplar in die Sammlung. Regeln in `lib/col
 
 - `sammlung.json` enthält die Karten, `verlauf/<Monat>.json` die Tagespreise für den Wertverlauf (`keepPrices`, höchstens alle sechs Stunden). Beides kommt auf einem neuen Gerät nach dem Verbinden von selbst zurück.
 - Ein leeres Gerät überschreibt nie eine volle Sicherung, auch dann nicht, wenn nur der Speicher der Sammlung verloren ging und die Verbindung noch besteht (`lost`). Absichtlich gelöscht wird dagegen übertragen; der Stand davor bleibt im Verlauf.
-- Haben zwei Geräte verschiedene Stände, entscheidet der Nutzer. „Beide zusammenlegen“ (`merge`) zählt auf beiden Seiten nur die Änderungen seit dem letzten gemeinsamen Stand.
+- Haben zwei Geräte verschiedene Stände, legt die App sie von selbst zusammen (`merge`): Auf beiden Seiten zählen nur die Änderungen seit dem letzten gemeinsamen Stand, auch an verschiedenen Angaben derselben Karte. Ist dieser Stand unbekannt oder ist eine Seite leer, entscheidet der Nutzer.
 - Eine beschädigte Datei auf GitHub wird nicht ungefragt ersetzt; ältere Stände lassen sich trotzdem zurückholen.
 - Ist der Gerätespeicher voll, weichen zuerst die Bilder der Scan-Liste.
 

@@ -355,9 +355,10 @@ test("GitHub: sichern, Verlauf, Funkloch und zwei Geräte ohne Verlust", async (
   h.fail = "antwort"; await one.cloud.sync(); assert.equal(h.commits.length, 2); await one.cloud.sync(); assert.deepEqual([one.cloud.state, h.commits.length, one.cloud.conflict], ["gut", 2, null], "verlorene Antwort ist kein Streit");
   await two.cloud.sync(); assert.equal(two.collection.count, 3, "unverändertes Gerät zieht nach");
 
-  one.collection.add(card("sv1-1", 6)); await one.cloud.sync(); two.collection.add(card("sv1-2", 7)); assert.equal(await two.cloud.sync(), false);
-  assert.deepEqual([two.cloud.state, two.cloud.conflict.count, two.collection.count, h.commits.length], ["streit", 4, 4, 3], "beide geändert: nichts überschrieben");
-  assert.equal(await two.cloud.decide("github"), true); assert.ok(two.collection.entries.some(e => e.card === "sv1-1")); assert.ok(h.commits.some(c => c.text.includes("sv1-2")), "eigener Stand bleibt im Verlauf");
+  one.collection.add(card("sv1-1", 6)); await one.cloud.sync(); two.collection.add(card("sv1-2", 7)); assert.equal(await two.cloud.sync(), true);
+  assert.deepEqual([two.cloud.state, two.cloud.conflict, two.collection.count, h.commits.length], ["gut", null, 5, 4], "beide geändert: von selbst zusammengelegt"); assert.ok(["sv1-1", "sv1-2"].every(c => h.commits.at(-1).text.includes(c)));
+  one.collection.add(card("sv1-3", 8)); await one.cloud.sync(); two.collection = new Collection(); assert.equal(await two.cloud.sync(), false); assert.deepEqual([two.cloud.state, two.cloud.conflict.count], ["streit", 6], "hier geleert, dort geändert: nachfragen");
+  assert.equal(await two.cloud.decide("github"), true); assert.equal(two.collection.count, 6);
 
   const versions = await two.cloud.history(); assert.equal(versions.length, h.commits.length); await two.cloud.restore(await two.cloud.version(versions.at(-1).sha)); assert.equal(two.collection.count, 2); assert.equal(h.commits.at(-1).text, h.commits[0].text);
   for (const d of [one, two]) d.cloud.disconnect(); assert.equal(one.cloud.connected, false);
@@ -421,8 +422,7 @@ test("GitHub: Zwei Geräte zusammenlegen verliert und verdoppelt nichts", async 
   const h = hub(), one = device(h, [{ id: "a", card: "base1-4", language: "de", count: 2, added: 1 }, { id: "b", card: "base1-5", count: 1, added: 1 }, { id: "c", card: "base1-6", count: 1, added: 1 }]), two = device(h);
   await one.cloud.connect("a/b", "github_pat_x"); await two.cloud.connect("a/b", "github_pat_x");
   one.collection.setCount("a", 3); one.collection.setCount("b", 0); one.collection.add({ card: "neu-1" }); await one.cloud.sync();
-  two.collection.setCount("a", 5); two.collection.change("c", { condition: "NM" }); two.collection.add({ card: "neu-2" }); await two.cloud.sync(); assert.equal(two.cloud.state, "streit");
-  assert.equal(await two.cloud.decide("beide"), true); const now = Object.fromEntries(two.collection.entries.map(e => [e.card, `${e.count}${e.condition}`]));
+  two.collection.setCount("a", 5); two.collection.change("c", { condition: "NM" }); two.collection.add({ card: "neu-2" }); assert.equal(await two.cloud.sync(), true); const now = Object.fromEntries(two.collection.entries.map(e => [e.card, `${e.count}${e.condition}`]));
   assert.deepEqual(now, { "base1-4": "6", "base1-6": "1NM", "neu-1": "1", "neu-2": "1" }, "2 + 1 + 3 Exemplare, b bleibt gelöscht");
   assert.equal(await one.cloud.sync(), true); assert.equal(one.collection.count, 9);
   // Neues Gerät, auf dem vor dem Verbinden schon gescannt wurde: kein gemeinsamer Stand
@@ -1241,4 +1241,17 @@ test("Wert nach Zustand: erst der eingetragene Zustand senkt ihn, ein Verdacht n
   assert.deepEqual(withShare(SHARES, "GD", NaN), SHARES); assert.deepEqual(withShare(SHARES, "GD", 120), SHARES);
   assert.deepEqual(worthByDay([{ card: "a", variant: "n", count: 2, condition: "GD" }], () => null, () => ({ "2027-01-01": { n: 10 } })), [["2027-01-01", 12]]);
   const c = new Collection([{ id: "x", card: "a", language: "de", finish: "", variant: "n", condition: "", count: 3, added: 1 }]), one = c.split("x", { condition: "GD" }); assert.equal(c.count, 3); assert.deepEqual([one.count, one.condition, c.get("x").count], [1, "GD", 2]); // nur eine davon
+});
+
+test("Viele Karten auf einmal: Normal, Holo oder Reverse, nur wo es sie gibt", () => {
+  const info = { x: { variants: { normal: true, reverse: true } }, y: { variants: { holo: true, reverse: true } } }, entry = (id, card, variant, more = {}) => ({ id, card, language: "de", finish: "", variant, condition: "", count: 1, added: 1, ...more });
+  const c = new Collection([entry("a", "x", null, { count: 2 }), entry("b", "x", "normal"), entry("c", "y", null), entry("d", "x", "reverse")]);
+  assert.deepEqual(c.markAll(["a", "b", "c", "weg"], "normal", id => info[id]), { changed: 2, left: 1 });
+  assert.deepEqual(c.entries.map(e => [e.card, e.variant, e.count]).sort(), [["x", "normal", 3], ["x", "reverse", 1], ["y", null, 1]]);
+  assert.deepEqual(c.markAll(["c"], "holo", id => info[id]), { changed: 1, left: 0 }); assert.equal(c.count, 5);
+});
+test("Zusammenlegen: Änderungen an verschiedenen Feldern derselben Karte bleiben beide", () => {
+  const e = { id: "a", card: "x", language: "de", finish: "", variant: null, condition: "", count: 1, added: 1 };
+  assert.deepEqual(merge([{ ...e, condition: "GD" }], [{ ...e, variant: "n" }], [e]).map(e => [e.variant, e.condition, e.count]), [["n", "GD", 1]]);
+  assert.equal(merge([{ ...e, variant: "r" }], [{ ...e, variant: "n" }], [e])[0].variant, "r", "gleiches Feld: dieses Gerät");
 });
