@@ -1390,3 +1390,14 @@ test("Fehlende und falsche Preise der Datenbank: Der Preis der richtigen Karte g
   assert.equal(trend(list("sma-SV62", {})), gap.trend); assert.equal(trend(list("sma-SV62", {}), "s"), null); // ein Sonderdruck bekommt nicht den Preis der normalen Karte
   assert.equal(trend(list("sma-SV62", { cardmarket: { idProduct: 1, trend: 5 } })), 5); assert.equal(trend(list("gibt-es-nicht", {})), null);
 });
+test("Trading Card Game Classic und verdeckter Name: Nummer und Kartentext nennen dieselbe Karte", async () => {
+  const { Words, wordsOf } = await import("../lib/words.js"), { Cards } = await import("../lib/cards.js"), { variants, priceOf } = await import("../lib/collection.js");
+  const m = new Matcher(catalog), b = readFileSync(new URL("../data/words.bin", import.meta.url)); m.words = new Words(b.buffer.slice(b.byteOffset, b.byteOffset + b.length), m.cards);
+  const barrier = wordsOf("Psychic Does 20 more damage for each Energy attached to your opponent's Active Pokémon. Barrier During your opponent's next turn, prevent all damage from and effects of attacks done to this Pokémon.");
+  const see = (names, number, total, words = barrier) => { const r = m.recognize({ names, words, numbers: [{ number, total }], codes: [], languageHints: [], hp: null, year: null }); return r.kind === "confident" ? r.matches[0].card.id : null; };
+  assert.equal(see([], "14", "34"), "clb-014"); assert.equal(see(["two"], "14", "34"), "clb-014"); // Aufkleber über dem Namen
+  assert.equal(see(["Charizard"], "14", "34"), null, "ein anderer Name widerspricht"); assert.equal(see([], "13", "34"), null, "Text passt nicht zur Nummer"); assert.equal(see([], "14", "34", new Set()), null, "ohne Text keine Entscheidung");
+  const part = (names, hp, seen) => { const r = m.recognize({ names, words: new Set(), numbers: [{ number: "14", total: "34", seen }], codes: [], languageHints: [], hp, year: null }); return r.kind === "confident" ? r.matches[0].card.id : null; };
+  assert.deepEqual([part(["264 two"], 130, 2), part(["264 two"], 130, 1), part(["264 two"], 70, 2), part(["264 kel"], 130, 2)], ["clb-014", null, null, null]); // gelesen wie auf dem echten Foto
+  const cards = new Cards(m.byID); for (const id of ["clv", "clc", "clb"].flatMap(s => Array.from({ length: 34 }, (_, i) => `${s}-${String(i + 1).padStart(3, "0")}`))) { const info = await cards.load(id), list = variants(info); assert.ok(list.length === 1 && list[0].name === "Holo" && priceOf(info, list[0].id)?.trend > 0, id); }
+});

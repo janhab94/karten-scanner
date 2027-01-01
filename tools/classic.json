@@ -1,0 +1,818 @@
+[
+{
+"set": "clv",
+"no": 1,
+"name": "Bulbasaur",
+"energy": false,
+"hp": null,
+"text": "[GG] Leech Seed (20) Heal 10 damage from this Pokémon."
+},
+{
+"set": "clv",
+"no": 2,
+"name": "Ivysaur",
+"energy": false,
+"hp": null,
+"text": "[2G] Vine Whip (30) [GGG] Poisonpowder (20) Your opponent's Active Pokémon is now Poisoned."
+},
+{
+"set": "clv",
+"no": 3,
+"name": "Venusaur",
+"energy": false,
+"hp": null,
+"text": "[GGGG] Solar Beam (60)"
+},
+{
+"set": "clv",
+"no": 4,
+"name": "Paras",
+"energy": false,
+"hp": null,
+"text": "[1] Call for Family Search your deck for up to 2 Basic Pokemon and put them onto your Bench. Then, shuffle your deck. [G] Toxic Sport (10) Flip a coin. If heads, the Defending Pokemon is now Poisoned."
+},
+{
+"set": "clv",
+"no": 5,
+"name": "Parasect",
+"energy": false,
+"hp": null,
+"text": "[1] Nutritional Support Search your deck for up to 2 G Energy cards and attach them to your Pokémon in any way you like. Then, shuffle your deck. [1GG] Hibernation Spore (40) Your opponent's Active Pokémon is now Asleep. During Pokémon Checkup, your opponent flips 2 coins instead of 1. If either of them is tails, that Pokémon is still Asleep."
+},
+{
+"set": "clv",
+"no": 6,
+"name": "Scyther",
+"energy": false,
+"hp": null,
+"text": "[G] Swords Dance During your next turn, this Pokémon's Slash attack does 30 more damage (before applying Weakness and Resistance) . [3] Slash (30)"
+},
+{
+"set": "clv",
+"no": 7,
+"name": "Pinsir",
+"energy": false,
+"hp": null,
+"text": "[2] Roof Fling Flip a coin. If heads, return your opponent's Active Pokemon and attached all cards into your opponent's hand. [GG] Guillotine (50)"
+},
+{
+"set": "clv",
+"no": 8,
+"name": "Sandshrew",
+"energy": false,
+"hp": null,
+"text": "[1] Collect Draw a card. [2F] Rolling Tackle (30)"
+},
+{
+"set": "clv",
+"no": 9,
+"name": "Sandslash",
+"energy": false,
+"hp": null,
+"text": "[1] Continuous Scratch (30x) Flip 4 coins. This attack does 30 damage for each heads. [2F] Sand Tomb (90) During your opponent's next turn, the Defending Pokémon can't retreat."
+},
+{
+"set": "clv",
+"no": 10,
+"name": "Onix",
+"energy": false,
+"hp": null,
+"text": "[4] Land Crush (120)"
+},
+{
+"set": "clv",
+"no": 11,
+"name": "Hitmonlee",
+"energy": false,
+"hp": null,
+"text": "[2] Low Sweep (40) [1FF] Link Attack (80+) If Hitmonchan is on your Bench, this attack does 80 more damage."
+},
+{
+"set": "clv",
+"no": 12,
+"name": "Hitmonchan",
+"energy": false,
+"hp": null,
+"text": "[F] Coordinated Beatdown (20+) If Hitmonlee is on your Bench, this attack does 20 more damage. [FF] Mach Cross (60)"
+},
+{
+"set": "clv",
+"no": 13,
+"name": "Doduo",
+"energy": false,
+"hp": null,
+"text": "[1] Double Stab (10x) Flip 2 coins. This attack does 10 damage times the number of heads. [2] Doduo Delivery Draw 2 cards."
+},
+{
+"set": "clv",
+"no": 14,
+"name": "Dodrio",
+"energy": false,
+"hp": null,
+"text": "[2] Incessant Peck (20+) Flip a coin until you get tails. This attack does 20 damage plus 20 more damage for each heads."
+},
+{
+"set": "clv",
+"no": 15,
+"name": "Chansey",
+"energy": false,
+"hp": null,
+"text": "[2] Scrunch Flip a coin. If heads, during your opponent's next turn, prevent all damage done to this Pokémon by attacks. [4] Double-edge (80) This Pokémon also does 80 damage to itself."
+},
+{
+"set": "clv",
+"no": 16,
+"name": "Snorlax",
+"energy": false,
+"hp": null,
+"text": "[1] Collect Draw 2 cards. [3] Collapse (120) This Pokemon is now Asleep."
+},
+{
+"set": "clv",
+"no": 17,
+"name": "Lugia ex",
+"energy": false,
+"hp": null,
+"text": "[2] Rising Wind (30) Search your deck for a Basic Energy card and attach it to this Pokemon. Then, shuffle your deck. [4] Aero Break (200) This Pokemon also does 30 damage to itself."
+},
+{
+"set": "clv",
+"no": 18,
+"name": "Bill",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 19,
+"name": "Boss's Orders",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 20,
+"name": "Computer Search",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 21,
+"name": "Poké Ball",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 22,
+"name": "Pokémon Fan Club",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 23,
+"name": "Pokémon Nurse",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 24,
+"name": "Professor Oak",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 25,
+"name": "Rare Candy",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 26,
+"name": "Rocket's Admin.",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 27,
+"name": "Sun Seed",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 28,
+"name": "Super Rod",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 29,
+"name": "Switch",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 30,
+"name": "Ultra Ball",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 33,
+"name": "Basic Grass Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 34,
+"name": "Basic Fighting Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 32,
+"name": "Double Colorless Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 1,
+"name": "Charmander",
+"energy": false,
+"hp": null,
+"text": "[1] Scratch (10) [1R] Ember (30) Discard 1 Fire Energy card attached to Charmander in order to use this attack."
+},
+{
+"set": "clc",
+"no": 2,
+"name": "Charmeleon",
+"energy": false,
+"hp": null,
+"text": "[3] Slash (30) [1RR] Flamethrower (50) Discard 1 Fire Energy card attached to Charmeleon in order to use this attack."
+},
+{
+"set": "clc",
+"no": 3,
+"name": "Charizard",
+"energy": false,
+"hp": null,
+"text": "[RRRR] Fire Spin (100) Discard 2 Energy from this Pokémon."
+},
+{
+"set": "clc",
+"no": 4,
+"name": "Ponyta",
+"energy": false,
+"hp": null,
+"text": "[R] Flame Tail (20)"
+},
+{
+"set": "clc",
+"no": 5,
+"name": "Rapidash",
+"energy": false,
+"hp": null,
+"text": "[R] Combustion (30) [1R] Ring of Fire (50) Your opponent's Active Pokémon is now Burned. It can't retreat during your opponent's next turn."
+},
+{
+"set": "clc",
+"no": 6,
+"name": "Magmar",
+"energy": false,
+"hp": null,
+"text": "[R] Smokescreen (10) If the Defending Pokémon tries to attack during your opponent's next turn, your opponent flips a coin. If tails, that attack does nothing. [RR] Smog (20) Flip a coin. If heads, the Defending Pokémon is now Poisoned."
+},
+{
+"set": "clc",
+"no": 7,
+"name": "Ho-Oh ex",
+"energy": false,
+"hp": null,
+"text": "[R] Phoenix Breath Attach up to 2 Basic Energy cards from your discard pile to your Pokemon in any way you like. [2RR] Eternal Blaze (180) During your next turn, this Pokemon can't attack."
+},
+{
+"set": "clc",
+"no": 8,
+"name": "Pikachu",
+"energy": false,
+"hp": null,
+"text": "[1] Gnaw (10) [1L] Thunder Jolt (30) Flip a coin. If tails, this Pokémon does 10 damage to itself."
+},
+{
+"set": "clc",
+"no": 9,
+"name": "Raichu",
+"energy": false,
+"hp": null,
+"text": "[1] Pain-full Punch (40) [1LL] Mach Bolt (120)"
+},
+{
+"set": "clc",
+"no": 10,
+"name": "Voltorb",
+"energy": false,
+"hp": null,
+"text": "[1] Tackle (10)"
+},
+{
+"set": "clc",
+"no": 11,
+"name": "Electrode",
+"energy": false,
+"hp": null,
+"text": "[LLL] Electric Shock (50) Flip a coin. If tails, this Pokémon does 10 damage to itself."
+},
+{
+"set": "clc",
+"no": 12,
+"name": "Zapdos",
+"energy": false,
+"hp": null,
+"text": "[L] Thunder Shock (20) Flip a coin. If heads, your opponent's Active Pokémon is now Paralyzed. [4] Drill Peck (120)"
+},
+{
+"set": "clc",
+"no": 13,
+"name": "Clefairy",
+"energy": false,
+"hp": null,
+"text": "[1] Sing Flip a coin. If heads, your opponent's Active Pokémon is now Asleep. [3] Metronome Choose 1 of your opponent's Active Pokémon's attacks and use it as this attack."
+},
+{
+"set": "clc",
+"no": 14,
+"name": "Clefable",
+"energy": false,
+"hp": null,
+"text": "[1] Metronome Choose 1 of your opponent's Active Pokémon's attacks and use it as this attack. [2] Minimize During your opponent's next turn, this Pokémon takes 20 less damage from attacks (after applying Weakness and Resistance)."
+},
+{
+"set": "clc",
+"no": 16,
+"name": "Stantler",
+"energy": false,
+"hp": null,
+"text": "[0] Lead Search your deck for a Supporter card, reveal it, and put it into your hand. Then, shuffle your deck. [2] Frighten Horn (20) If your opponent's Active Pokémon is a Basic Pokémon, it is now Confused."
+},
+{
+"set": "clc",
+"no": 17,
+"name": "Miltank",
+"energy": false,
+"hp": null,
+"text": "[0] Healing Milk Choose 1 of your Pokémon, and then flip 2 coins. For each heads, heal 30 damage from that Pokémon. [2] Continuous Tumble (20x) Flip a coin until you get tails. This attack does 20 damage for each heads."
+},
+{
+"set": "clc",
+"no": 15,
+"name": "Dunsparce",
+"energy": false,
+"hp": null,
+"text": "[1] Strike and Run Search your deck for up to 3 Basic Pokemon and put them onto your Bench. Then, shuffle your deck. If you put any Pokémon onto your Bench in this way, you may switch this Pokémon with 1 of your Benched Pokémon. [1] Sudden Flash (10) Flip a coin. If heads, your opponent's Active Pokémon is now Paralyzed."
+},
+{
+"set": "clc",
+"no": 18,
+"name": "Bill",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 19,
+"name": "Boss's Orders",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 20,
+"name": "Computer Search",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 21,
+"name": "Poké Ball",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 22,
+"name": "Pokémon Fan Club",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 23,
+"name": "Professor Oak",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 24,
+"name": "Rare Candy",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 25,
+"name": "Rocket's Admin.",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 27,
+"name": "Super Rod",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 29,
+"name": "Switch",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 30,
+"name": "Ultra Ball",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 26,
+"name": "Scorching Charcoal",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 32,
+"name": "Double Colorless Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 33,
+"name": "Basic Fire Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 34,
+"name": "Basic Lightning Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 1,
+"name": "Squirtle",
+"energy": false,
+"hp": null,
+"text": "[W] Bubble (10) Flip a coin. If heads, your opponent's Active Pokémon is now Paralyzed. [1W] Withdraw Flip a coin. If heads, during your opponent's next turn, prevent all damage done to this Pokémon by attacks."
+},
+{
+"set": "clb",
+"no": 2,
+"name": "Wartortle",
+"energy": false,
+"hp": null,
+"text": "[1W] WIthdraw Flip a coin. If heads, during your opponent's next turn, prevent all damage done to this Pokémon by attacks. [2W] Bite (40)"
+},
+{
+"set": "clb",
+"no": 3,
+"name": "Blastoise",
+"energy": false,
+"hp": null,
+"text": "[WWW] Hydro Pump (40+) This attack does 10 more damage for each extra Water Energy attached to this Pokémon (in addition this attack's cost) . You can't add more than 20 damage in this way."
+},
+{
+"set": "clb",
+"no": 4,
+"name": "Staryu",
+"energy": false,
+"hp": null,
+"text": "[1] Recover Discard an Energy from this Pokémon and heal all damage from it. [W] Water Gun (10)"
+},
+{
+"set": "clb",
+"no": 5,
+"name": "Starmie",
+"energy": false,
+"hp": null,
+"text": "[1] Confuse Ray Your opponent's Active Pokémon is now Confused. [W] Swift (50) This attack's damage isn't affected by Weakness or Resistance, or by any effects on your opponent's Active Pokémon."
+},
+{
+"set": "clb",
+"no": 6,
+"name": "Magikarp",
+"energy": false,
+"hp": null,
+"text": "[1] Splash (10)"
+},
+{
+"set": "clb",
+"no": 7,
+"name": "Gyarados",
+"energy": false,
+"hp": null,
+"text": "[2W] Hydro Splash (50) [2WW] Hyper Beam (80) Discard an Energy card from your opponent's Active Pokémon."
+},
+{
+"set": "clb",
+"no": 8,
+"name": "Lapras",
+"energy": false,
+"hp": null,
+"text": "[2] Ice Beam (20) Flip a coin. If heads, your opponent's Active Pokémon is now Paralyzed. [WW] Ice Blade This attack does 30 damage to 1 of your opponent's Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)"
+},
+{
+"set": "clb",
+"no": 9,
+"name": "Articuno",
+"energy": false,
+"hp": null,
+"text": "[WWW] Freeze Dry (30) Flip a coin. If heads, your opponent's Active Pokémon is now Paralyzed. [WWWW] Blizzard (50) Flip a coin. If heads, this attack also does 10 damage to each of your opponent's Benched Pokémon. If tails, this attack also does 10 damage to each of your own Benched Pokémon. (Don't apply Weakness and Resistance for Benched Pokémon.)"
+},
+{
+"set": "clb",
+"no": 10,
+"name": "Suicune ex",
+"energy": false,
+"hp": null,
+"text": "[3] Crystal Blast (60+) This attack does 30 more damage for each W Energy attached to this Pokemon."
+},
+{
+"set": "clb",
+"no": 11,
+"name": "Drowzee",
+"energy": false,
+"hp": null,
+"text": "[P] Psychic Boom (10x) This attack does 10 damage times the amount of Energy attached to your opponent's Active Pokemon. [2] Headbutt (20)"
+},
+{
+"set": "clb",
+"no": 12,
+"name": "Hypno",
+"energy": false,
+"hp": null,
+"text": "[2] Meditate (20+) This attack does 10 more damage for each damage counter on your opponent's Active Pokemon. [2P] Hypnoblast (70) Your opponent's Active Pokemon is now Asleep."
+},
+{
+"set": "clb",
+"no": 14,
+"name": "Mewtwo",
+"energy": false,
+"hp": 130,
+"text": "[1P] Psychic (20+) Does 20 more damage for each Energy attached to your opponent's Active Pokémon. [PP] Barrier During your opponent's next turn, prevent all damage from and effects of attacks done to this Pokémon. If 1 of your Pokémon used Barrier during your last turn, this attack can't be used."
+},
+{
+"set": "clb",
+"no": 15,
+"name": "Lt. Surge's Rattata",
+"energy": false,
+"hp": null,
+"text": "[1] Focus Energy During your next turn, this Pokémon's Gnaw attack does 20 more damage (before applying Weakness and Resistance) . [2] Gnaw (20)"
+},
+{
+"set": "clb",
+"no": 16,
+"name": "Lt. Surge's Raticate",
+"energy": false,
+"hp": null,
+"text": "[1] Super Fang Put damage counters on your opponent's Active Pokémon until its remaining HP is halved, rounded down. (If your opponent's Active Pokémon has 30 HP remaining, put 2 damage counters on it.)"
+},
+{
+"set": "clb",
+"no": 17,
+"name": "Kangaskhan",
+"energy": false,
+"hp": null,
+"text": "[1] Call for Family - Search your deck for 2 Basic Pokemon and put them onto your Bench. Shuffle your deck afterward. [2] Comet Punch (20x) Flip 4 coins. This attack does 20 damage times the number of heads."
+},
+{
+"set": "clb",
+"no": 18,
+"name": "Bill",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 19,
+"name": "Boss's Orders",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 20,
+"name": "Computer Search",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 32,
+"name": "Double Colorless Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 23,
+"name": "Poké Ball",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 24,
+"name": "Pokémon Fan Club",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 25,
+"name": "Professor Oak",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 26,
+"name": "Rare Candy",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 27,
+"name": "Rocket's Admin.",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 28,
+"name": "Super Rod",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 29,
+"name": "Switch",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 30,
+"name": "Ultra Ball",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 21,
+"name": "Drops in the Ocean",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 22,
+"name": "Fisherman",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 28,
+"name": "Super Scoop Up",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 13,
+"name": "Mr. Mime",
+"energy": false,
+"hp": null,
+"text": "[1P] Juggling (10x) Flip 4 coins. This attack does 10 damage for each heads."
+},
+{
+"set": "clb",
+"no": 31,
+"name": "VS Seeker",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 33,
+"name": "Basic Water Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clb",
+"no": 34,
+"name": "Basic Psychic Energy",
+"energy": true,
+"hp": null,
+"text": ""
+},
+{
+"set": "clc",
+"no": 31,
+"name": "VS Seeker",
+"energy": false,
+"hp": null,
+"text": ""
+},
+{
+"set": "clv",
+"no": 31,
+"name": "VS Seeker",
+"energy": false,
+"hp": null,
+"text": ""
+}
+]
