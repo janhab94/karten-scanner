@@ -1114,7 +1114,7 @@ test("Ausschnitt stellt sich von selbst nach, springt aber nicht", () => {
 test("Wartet kurz, solange die Kamera scharfstellt", () => {
   const picture = (soft, light) => { const width = 60, data = new Uint8ClampedArray(width * width * 4); for (let i = 0; i < width * width; i++) data[i * 4 + 1] = light * (128 + 90 * Math.max(-1, Math.min(1, Math.sin(i % width * .9) / soft))); return { data, width, height: width }; };
   const s = sharpness(picture(.1, 1)); assert.ok(s > sharpness(picture(1, 1)) * 1.1); assert.ok(Math.abs(sharpness(picture(.1, .6)) / s - 1) < .05);
-  const f = new Focus(); assert.equal(f.rising(0, 1), false); assert.equal(f.rising(.1, 1.05), false); assert.equal(f.rising(.2, 1.3), true); assert.equal(f.rising(.6, 1.3), false);
+  const f = new Focus(); assert.equal(f.rising(0, 1), false); assert.equal(f.rising(.1, 1.05), false); assert.equal(f.rising(.2, 1.3), true); assert.equal(f.rising(.6, 1.3), false); assert.equal(f.blurred(), false); for (let i = 0; i < 3; i++) f.good(); f.reset(); f.rising(5, .4); assert.equal(f.blurred(), true); f.rising(6, .8); assert.equal(f.blurred(), false);
   const wait = focusing => { const e = new ScanEngine(matcher, { stand: true }); let t = 0; while (!e.observe(t += .07, { x: .5, y: .5, area: 1, hash: [1, 2], focusing }) && t < 3); return t; };
   assert.ok(wait(false) < .5); assert.ok(wait(true) > 1 && wait(true) < 1.3);
 });
@@ -1198,4 +1198,33 @@ test("Stapelzähler: Pause, von Hand neu, unsichere zählen mit", () => {
   assert.deepEqual([pileOf([]), pileOf(at(0)), pileOf(at(0, 4, 8, 100)), pileOf(at(0, 4, 130, 134)), pileOf(at(0, 119, 238))], [0, 1, 4, 2, 3]);
   assert.equal(pileOf(at(0, 4, 8), at(6)[0].at), 2); assert.equal(pileOf(at(0, 4), at(0)[0].at), 0);
   assert.equal(pileOf(at(...Array.from({ length: 10000 }, (_, i) => i * 4))), 10000);
+});
+test("Hartes Licht: Normale Karten bleiben normal, weil der Stapel davor die Grenzen nachzieht (Protokoll 1.1.)", async () => {
+  const { finishOf, calm, Ground } = await import("../lib/shine.js"), f = (id, pattern, match, sharp, wheel, light, base = null) => finishOf({ pattern, match, sharp, wheel, light, base }, { set: { id }, category: "Pokemon" });
+  assert.deepEqual([f("swsh12", 5.91, .71, .59, .06, 196), f("swsh9", 4.89, .53, .57, .04, 202), f("sv04", 5.59, .71, .49, .02, 233), f("sv04", 4.64, .75, .51, .07, 235)], ["flach", "flach", "flach", "flach"]);
+  assert.deepEqual([f("swsh12", 7.67, .81, .52, 0, 160, 5.3), f("swsh12", 10.57, .66, .42, -.02, 206, 6.1), f("swsh12", 6.45, .87, .53, -.16, 151, 5.4)], ["flach", "", "flach"]); // die ersten beiden galten als Reverse und waren normal
+  assert.deepEqual([f("swsh9", 10.21, .72, .62, .06, 223, 2), f("swsh12", 14.2, .63, .5, .05, 150, 5.5), f("swsh4.5", 7.75, .79, .4, .05, 140, 1.6), f("sv04", 8.09, .87, .5, .8, 230, 5.5)], ["reverse", "reverse", "reverse", "reverse"]);
+  assert.deepEqual([f("swsh4.5", 6.12, .78, .43, .04, 140, 1.6), f("sv06", 4.65, .77, .47, -.14, 141, 2.2)], ["", ""]); // echte Reverse bei ruhigem Licht: lieber offen
+  assert.deepEqual([f("sv01", 13.68, .77, .39, .14, 203, 9), f("sv01", 11.92, .69, .34, 0, 185, 8), f("sv01", 12, .7, .4, .8, 185, 8)], ["flach", "flach", "reverse"]); // ohne Zahnrad nur Licht
+  const g = new Ground(); assert.equal(g.level(0), null); for (const [i, p] of [5, 5.4, 5.2, 6, 10.6].entries()) g.add({ pattern: p }, "flach", { set: { id: "swsh12" } }, i); assert.equal(g.level(5), 5.4); assert.equal(g.level(21 * 60e3), null);
+  for (let i = 0; i < 9; i++) g.add({ pattern: 12 }, "reverse", { set: { id: "swsh12" } }, i); assert.equal(g.level(9), 5.4, "ein Stapel Reverse hebt die Grenze nicht");
+  assert.ok(calm({ pattern: 2.1, match: .9, sharp: .6, wheel: .02 }) && !calm({ pattern: 5, match: .9, sharp: .6, wheel: 0, light: 130 }) && calm({ pattern: 4.8, match: .8, sharp: .5, wheel: 0, light: 220 }));
+});
+test("Ohne Vergleichsbild: Normal wird angenommen, wenn ein Irrtum wenig ausmacht", async () => {
+  const { assumed } = await import("../lib/collection.js"), v = (type, trend, foil, id = type + (foil ?? "")) => ({ type, foil, variantId: id, pricing: { cardmarket: { idProduct: id, trend } } });
+  assert.equal(assumed({ category: "Pokemon", variants_detailed: [v("Normal", .1), v("Reverse", 1.1)] }), "Normal");
+  assert.equal(assumed({ category: "Pokemon", variants_detailed: [v("Normal", 8), v("Reverse", 120)] }), null); // da lohnt die Nachfrage
+  assert.equal(assumed({ category: "Pokemon", variants_detailed: [v("Normal", .1), v("Reverse", 0)] }), null); // Preis fehlt
+  assert.equal(assumed({ category: "Energie", variants_detailed: [v("Normal", .02), v("Reverse", .48, "Kosmos"), v("Reverse", 0, "Pokéball")] }), "Normal");
+  const c = new Collection(), a = c.add({ card: "x" }), info = { category: "Energie", variants_detailed: [v("Normal", .02), v("Reverse", .48)] };
+  assert.deepEqual([c.judge(a.id, "x", "annahme", info).variant, Collection.parse(c.export())[0].finish], ["Normal", "annahme"]);
+});
+test("Setkürzel SVE in der Sonne als SYE gelesen", () => {
+  const e = parse([L("Basis-Energie", .08), L("Basis--Energie", .13), L("SYED 001", .92)]); assert.deepEqual([e.codes, e.numbers.map(n => n.number)], [["SVE"], ["1"]]);
+});
+test("Sucht von selbst wieder, wenn das Handy verrutscht ist", async () => {
+  const { Patience, isSlip } = await import("../lib/framing.js"), p = new Patience(); assert.equal(p.due(0, false), true);
+  assert.deepEqual([p.missed(0), p.due(2, false), p.due(3.1, false), p.missed(3.1), p.missed(9)], [false, false, true, false, true]); assert.equal(p.due(200, false), true, "gibt nicht auf");
+  p.reset(); assert.deepEqual([p.due(0, true), p.due(1, true)], [false, true]); p.reset(); p.doubt(); assert.equal(p.due(0, true), true); // ein leeres Fach ist meist nur leer
+  const at = (x, y) => [[x - 50, y - 70], [x + 50, y - 70], [x + 50, y + 70], [x - 50, y + 70]], frame = { x: 500, y: 500, w: 120 }; assert.deepEqual([isSlip(at(550, 510), frame), isSlip(at(640, 500), frame)], [true, false]); // der Stapel daneben
 });

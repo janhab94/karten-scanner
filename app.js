@@ -1,6 +1,6 @@
 /* global APP_VERSION, APP_NEWS: aus version.js, showLook: aus index.html */
 import { play } from "./lib/tones.js";
-import { FILL, Focus, Framing, readFreely, sharpness } from "./lib/framing.js";
+import { FILL, Focus, Framing, isSlip, Patience, readFreely, sharpness } from "./lib/framing.js";
 import { STAMPED, stampFinish } from "./lib/stamp.js";
 import { ENERGY, Looks } from "./lib/looks.js";
 import { Words, wordsOf } from "./lib/words.js";
@@ -14,6 +14,7 @@ import { spots } from "./lib/damage.js";
 import { summary, TestLog } from "./lib/testlog.js";
 import { findByText, widthOf } from "./lib/locate.js";
 import { brightness, exposureFor, Light, meter } from "./lib/light.js";
+import { Ground } from "./lib/shine.js";
 import { Collection, LIMITS, withLimit } from "./lib/collection.js";
 import { pileOf } from "./lib/pile.js";
 import { FINISHES, Training } from "./training.js";
@@ -97,12 +98,15 @@ function read(shot) {
 const ask = message => new Promise((resolve, reject) => { const id = nextID++; waiting.set(id, { resolve, reject }); worker.postMessage({ ...message, id }); });
 
 /** Bestimmt nach dem Scan im Hintergrund, ob die Karte Reverse Holo ist. Bleibt es unklar oder fehlt Internet, ist die Ausführung offen. */
+const ground = new Ground(); // wie stark das Licht gerade alle Karten verändert
 const judging = new WeakSet(); // Karten, deren Ausführung gerade geprüft wird. Preis und Schutz stehen erst danach fest.
 async function judge(item, lamp = null) {
   judging.add(item);
   const card = item.card; let picture = null;
   try {
     const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, place, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
+    // In 97 Scans im Ständer passte jede Karte zu mindestens 0,5. Darunter liegt der Rahmen neben der Karte.
+    if (fit?.[1] < 0.4 && engine.phase === "waiting" && item === items[0]) { patience.doubt(); searchAround().catch(() => {}); }
     if (fit?.[1] >= 0.75) lying = { quad: quad ?? place, from: { cut, scale } };
     if (quad && cut) { // Umriss und Bild zeigen jetzt genau die erkannte Karte, nicht den Stapel darunter
       const px = SMALL / view.region.w; if (engine.phase === "waiting") exact = quad.map(([x, y]) => [(cut.x + x / scale - view.region.x) * px, (cut.y + y / scale - view.region.y) * px]);
@@ -113,9 +117,9 @@ async function judge(item, lamp = null) {
     picture = crop;
     if (settings.finish) return;
     if (lamp) lamp.then(shot => shot && compareLamp(item, crop, place, shot)).catch(e => note("Lampe", `${card}: nicht gemessen (${e.message})`));
-    const found = await collection.judge(item, card, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
+    const found = await collection.judge(item, card, async reference => { const { result } = await ask({ type: "shine", crop, reference }); return result && { ...result, lit: !!item.lit, light: item.levels?.[0] ?? null, base: ground.level(Date.parse(item.at)) }; }, stamp && { ...stamp, finish: stampFinish(stamp, fit?.[1] ?? 0) });
     if (!found) return;
-    item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
+    if (found.reading) ground.add(found.reading, found.finish, found.reading.info, Date.parse(item.at)); item.shine = found.note; note("Ausführung", `${card}: ${found.note}`);
     if (found.only && item.card === card) item.finish = found.only;
     if (item.card === card && item.booked === card) { const done = found.apply?.(); if (done) { item.entry = done.entry; item.finish = done.name; } }
     save(); render();
@@ -240,7 +244,7 @@ async function openCamera() {
   video.srcObject = stream;
   await video.play();
   // Die ersten Bilder sind oft schwarz oder falsch belichtet. Sonst gilt die liegende Karte als entfernt und zählt noch einmal.
-  engine.pause(performance.now() / 1000 + 0.9); lastCells = null;
+  engine.pause(performance.now() / 1000 + 0.9); lastCells = null; framing.reset(); patience.reset(); lying = null; // vielleicht steht das Handy jetzt anders
   const cameras = devices.filter(d => d.kind === "videoinput"), current = track.getSettings().deviceId;
   $("camera").replaceChildren(...cameras.map((c, i) => new Option(c.label || `Kamera ${i + 1}`, c.deviceId, false, c.deviceId === current)));
   layout();
@@ -465,7 +469,7 @@ let lying = null; // Lage der zuletzt gezählten Karte im Kamerabild
 const framing = new Framing(), focus = new Focus(), focusContext = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
 /** Schärfe an der Kartenmitte, in voller Auflösung. */
 function focusing() {
-  const { region: r } = view, w = Math.min(200, r.w); return focus.rising(performance.now() / 1000, sharpness(grab(focusContext, 200, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - w) / 2, w, h: w })));
+  const { region: r } = view, w = Math.min(200, r.w), rising = focus.rising(performance.now() / 1000, sharpness(grab(focusContext, 200, { x: r.x + (r.w - w) / 2, y: r.y + (r.h - w) / 2, w, h: w }))); return rising || focus.blurred();
 }
 /** Aussehen der liegenden Karte im jetzigen Ausschnitt, in der Form, die `engine` vergleicht */
 function cellsNow() { const { cells, contrast } = fingerprint(grab(smallContext, SMALL), corners(guideIn(SMALL))), mean = cells.reduce((a, b) => a + b, 0) / cells.length; return cells.map(v => (v - mean) / Math.max(8, contrast)); }
@@ -475,15 +479,18 @@ function keepFramed(quad, { cut, scale }) {
   const { region: r, guide, k } = view, to = framing.add(quad.map(([x, y]) => [cut.x + x / scale, cut.y + y / scale]), { x: r.x + r.w / 2, y: r.y + r.h / 2, w: guide.w / k });
   if (to) setFrame(to);
 }
-let searches = 0;
-/** Noch keine Karte gesehen und das Fach scheint leer: Vielleicht liegt sie nur neben dem Rahmen. Dann rückt der Ausschnitt gleich dorthin. */
+const patience = new Patience();
+/** Das Fach scheint leer: Vielleicht liegt die Karte nur neben dem Rahmen, oder das Handy ist verrutscht. Dann rückt der Ausschnitt von selbst dorthin. */
 async function searchAround() {
-  if (!settings.stand || framing.known || searches >= 2 || !view || !$("aim").hidden) return false;
-  searches++; const wide = { x: 0, y: 0, w: view.vw, h: view.vh }, image = grab(largeContext, Math.min(1400, view.vw), wide), f = image.width / view.vw, { width, height } = image, { region: r, guide, k } = view, w = guide.w / k, h = guide.h / k, x = r.x + (r.w - w) / 2, y = r.y + (r.h - h) / 2;
+  if (!settings.stand || !view || !$("aim").hidden || !patience.due(performance.now() / 1000, framing.known)) return false;
+  const wide = { x: 0, y: 0, w: view.vw, h: view.vh }, image = grab(largeContext, Math.min(1400, view.vw), wide), f = image.width / view.vw, { width, height } = image, { region: r, guide, k } = view, w = guide.w / k, h = guide.h / k, x = r.x + (r.w - w) / 2, y = r.y + (r.h - h) / 2, frame = { x: r.x + r.w / 2, y: r.y + r.h / 2, w }, known = framing.known;
   const { quad, sure } = await ask({ type: "search", buffer: image.data.buffer, width, height, quad: corners({ x: x * f, y: y * f, w: w * f, h: h * f }) }, [image.data.buffer]);
-  note("Suche", quad ? `Karte neben dem Rahmen gefunden, Sicherheit ${sure.toFixed(2)}` : "auch neben dem Rahmen keine Karte");
-  if (quad && view && $("aim").hidden) { const to = framing.add(quad.map(p => p.map(v => v / f)), { x: r.x + r.w / 2, y: r.y + r.h / 2, w }); if (to) { setFrame(to); engine.hold(); return true; } }
-  return false;
+  let found = quad?.map(p => p.map(v => v / f)) ?? null; note("Suche", found ? `Karte neben dem Rahmen gefunden, Sicherheit ${sure.toFixed(2)}` : "auch neben dem Rahmen keine Karte");
+  if (!found) { if (!patience.missed(performance.now() / 1000) || known || !view) return false; quietUntil = Infinity; try { found = (await locateCard())?.quad ?? null; } finally { quietUntil = 0; } if (!found) return false; }
+  if (known && !isSlip(found, frame)) { note("Suche", "zu weit weg vom Fach, nichts verstellt"); patience.missed(performance.now() / 1000); return false; }
+  if (!view || !$("aim").hidden) return false;
+  framing.reset(); const to = framing.add(found, frame); if (!to) { patience.missed(performance.now() / 1000); return false; }
+  setFrame(to); patience.reset(); engine.hold(); return true;
 }
 /** Rückt den Rahmen auf die Karte. */
 function setFrame(to) {
@@ -526,6 +533,7 @@ async function recognize(shot, hasEdges) {
 
 function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels }, total, late = false) {
   note("Ergebnis", () => `${{ accepted: "gezählt", same: "dieselbe Karte, nicht noch einmal gezählt", review: "zur Prüfung" }[outcome.type]}: ${outcome.matches[0] ? `${outcome.matches[0].card.id} ${outcome.matches[0].card.name}` : "–"}${outcome.reason ? ` [${outcome.reason}]` : ""}, ${outcome.attempts} Aufnahmen, ${Math.round(total)} ms`);
+  if (outcome.matches.length) patience.reset(); if (outcome.type === "accepted") focus.good();
   if (outcome.type === "same") { outcomeStyle = "good"; return; }
   if (!late && spot && lastShot) lying = { quad: spot, from: { cut: lastShot.cut, scale: lastShot.scale } }; // auch eine unsichere Karte zeigt, wo das Fach liegt
   if (!outcome.matches.length && !outcome.evidence.numbers.length && !outcome.evidence.names.length && !outcome.evidence.energy) {
@@ -948,22 +956,27 @@ function moveTo(x, y) {
 }
 const middle = () => [view.screen.x + view.screen.w / 2 - view.vw / 2, view.screen.y + view.screen.h / 2 - view.vh / 2];
 for (const b of document.querySelectorAll("[data-move]")) b.onclick = () => { const [x, y] = b.dataset.move.split(",").map(Number), [mx, my] = middle(), step = view.guide.w / view.k * 0.06; moveTo(mx - x * step, my - y * step); saveSettings(); };
+/** Gründliche Suche: liest das ganze Kamerabild und nimmt nur eine sicher erkannte Karte. @returns { name, quad } im Kamerabild oder null */
+async function locateCard() {
+  const image = grab(largeContext, Math.min(1800, view.vw), { x: 0, y: 0, w: view.vw, h: view.vh }), g = image.width / view.vw, { width, height } = image, { region } = view;
+  await ask({ type: "locate", buffer: image.data.buffer, width, height }, [image.data.buffer]);
+  const card = await findByText({ width, height, first: { x: region.x * g, y: region.y * g, w: region.w * g, h: region.h * g } }, {
+    probe: async (quad, exact) => { const r = await ask({ type: "probe", quad, exact }); note("Ausrichten", () => `${exact ? "Gegenprobe" : "Suche"} bei ${quad[0].map(Math.round)} Breite ${Math.round(quad[1][0] - quad[0][0])}: ${r.lines.map(l => l.text).join(" | ")}`); return r; },
+    align: async (quad, rows) => { const r = await ask({ type: "align", quad, rows }); note("Ausrichten", () => `${rows.length} Karten mit diesem Namen, beste ${matcher.looks.cardAt(r.row).id}, Ähnlichkeit ${r.score.toFixed(2)}, Breite ${Math.round(widthOf(r.quad))}`); return r; }, rows: lines => matcher.rowsByName(parse(lines)),
+    card: row => matcher.looks.cardAt(row), recognize: lines => { const r = matcher.recognize(parse(lines)); return r.kind === "confident" ? r.matches[0].card : null; },
+  });
+  note("Ausrichten", card ? `gefunden: ${card.name}` : "keine Karte sicher erkannt, nichts verstellt");
+  return card ? { name: card.name, quad: card.quad.map(p => p.map(v => v / g)) } : null;
+}
 /** Sucht die Karte im ganzen Kamerabild und stellt Lage und Größe danach ein. */
 $("aimAuto").onclick = async () => {
   if (!view) return;
   $("aimAuto").disabled = true; setStatus("Karte wird gesucht …", "", 1e6); await new Promise(r => setTimeout(r, 60));
   try {
     if (settings.light === "auto" && !lit && !$("torch").hidden && lastBright < 110 && await setLight(true)) { light.on = true; await new Promise(r => setTimeout(r, 1000)); }
-    const image = grab(largeContext, Math.min(1800, view.vw), { x: 0, y: 0, w: view.vw, h: view.vh }), g = image.width / view.vw, { width, height } = image, { region } = view;
-    await ask({ type: "locate", buffer: image.data.buffer, width, height }, [image.data.buffer]);
-    const card = await findByText({ width, height, first: { x: region.x * g, y: region.y * g, w: region.w * g, h: region.h * g } }, {
-      probe: async (quad, exact) => { const r = await ask({ type: "probe", quad, exact }); note("Ausrichten", () => `${exact ? "Gegenprobe" : "Suche"} bei ${quad[0].map(Math.round)} Breite ${Math.round(quad[1][0] - quad[0][0])}: ${r.lines.map(l => l.text).join(" | ")}`); return r; },
-      align: async (quad, rows) => { const r = await ask({ type: "align", quad, rows }); note("Ausrichten", () => `${rows.length} Karten mit diesem Namen, beste ${matcher.looks.cardAt(r.row).id}, Ähnlichkeit ${r.score.toFixed(2)}, Breite ${Math.round(widthOf(r.quad))}`); return r; }, rows: lines => matcher.rowsByName(parse(lines)),
-      card: row => matcher.looks.cardAt(row), recognize: lines => { const r = matcher.recognize(parse(lines)); return r.kind === "confident" ? r.matches[0].card : null; },
-    });
-    note("Ausrichten", card ? `gefunden: ${card.name}` : "keine Karte sicher erkannt, nichts verstellt");
+    const card = await locateCard();
     if (!card) throw new Error();
-    const q = card.quad.map(p => p.map(v => v / g)), w = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2, base = view.k / settings.zoom;
+    const q = card.quad, w = (Math.hypot(q[1][0] - q[0][0], q[1][1] - q[0][1]) + Math.hypot(q[2][0] - q[3][0], q[2][1] - q[3][1])) / 2, base = view.k / settings.zoom;
     settings.zoom = Math.min(5, Math.max(1, Math.round(view.guide.w * 0.86 / w / base * 10) / 10)); $("aimZoom").value = settings.zoom; layout();
     moveTo(q.reduce((s, p) => s + p[0], 0) / 4 - view.vw / 2, q.reduce((s, p) => s + p[1], 0) / 4 - view.vh / 2); saveSettings();
     settings.stand = engine.options.stand = true; saveSettings(); // Wer ein Fach einrichtet, scannt im Ständer. Ohne das zählen zwei gleiche Karten nacheinander nur einmal.

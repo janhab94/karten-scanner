@@ -2,11 +2,11 @@
 import { Cards, isGerman, pictureSources } from "./lib/cards.js";
 import { pictureOf, tidy } from "./damage-check.js";
 import { Cloud, checksum, write } from "./lib/cloud.js";
-import { Collection, CONDITIONS, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, shinyOf, stampScan, together, valueOf, variants, worthByDay } from "./lib/collection.js";
+import { assumed, Collection, CONDITIONS, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, shinyOf, stampScan, together, valueOf, variants, worthByDay } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { describe, suggestion } from "./lib/damage.js";
 import { shineOf, windowOf } from "./lib/foil.js";
-import { finishOf, WHEEL_SURE } from "./lib/shine.js";
+import { calm, finishOf, RAISED, WHEEL_SURE } from "./lib/shine.js";
 import { key } from "./lib/text.js";
 import { repair, repairOf } from "./lib/unstamp.js";
 import { logoReverse, signsOf } from "./lib/variant-signs.js";
@@ -199,22 +199,27 @@ export class CollectionView {
     }
     // Alte Karten: Holo oder nicht steht durch die Nummer fest, offen ist nur, ob es die 1. Auflage ist.
     if (usual.length > 1 && types.size === 1) { const name = `${usual[0].name.split(" · ")[0]}, Auflage offen`; return { note: `${name} (Stempel der 1. Auflage wird noch nicht geprüft)`, only: name }; }
-    if (!info.image && types.has("reverse") && types.size > 1) return { note: "offen, kein Vergleichsbild vorhanden" };
-    if (!info.image || !types.has("reverse") || types.size < 2) return null;
-    // Das Originalbild muss dieselbe Sprache haben, sonst gilt der andere Text als Muster.
-    const url = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`), response = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) }).catch(() => null); // ein fehlendes Bild meldet der Server als Ladefehler
-    if (!response?.ok) return { note: `offen, kein Vergleichsbild in dieser Sprache (${language ?? "de"}) geladen` };
-    const picture = await createImageBitmap(await response.blob()), c = element("canvas", { width: 600, height: 825 }), x = c.getContext("2d", { willReadFrequently: true });
-    x.drawImage(picture, 0, 0, 600, 825); picture.close();
-    const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }), finish = finishOf(result, info);
-    const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)} → ${finish || "offen"}`;
-    if (!finish) return { note };
-    return { note, finish, apply: () => {
-      const e = into.judge(id, card, finish, info, result?.wheel >= WHEEL_SURE, at);
+    const enter = (finish, note, wheel = false) => ({ note, finish, apply: () => {
+      const e = into.judge(id, card, finish, info, wheel, at);
       if (!e) return null;
       if (real) this.save(); if (this.visible) this.render();
       return { entry: e.id, name: variants(info).find(v => v.id === e.variant)?.name ?? null };
-    } };
+    } });
+    // Glanz lässt sich ohne Vergleichsbild nicht messen. Bei kleinem Preisunterschied gilt die gewöhnliche Ausführung, sonst bleibt sie offen.
+    const without = why => assumed(info, language) ? enter("annahme", `${why}, ${variants(info).find(v => v.id === assumed(info, language)).name} angenommen`) : { note: `offen, ${why}` };
+    if (!info.image && types.has("reverse") && types.size > 1) return without("kein Vergleichsbild vorhanden");
+    if (!info.image || !types.has("reverse") || types.size < 2) return null;
+    // Das Originalbild muss dieselbe Sprache haben, sonst gilt der andere Text als Muster.
+    const url = info.image.replace(/^(https:\/\/assets\.tcgdex\.net\/)[^/]+/, `$1${language ?? "de"}`), response = await fetch(`${url}/high.webp`, { signal: AbortSignal.timeout(15000) }).catch(() => null); // ein fehlendes Bild meldet der Server als Ladefehler
+    if (!response?.ok) return response ? without(`kein Vergleichsbild in dieser Sprache (${language ?? "de"}) geladen`) : { note: "offen, Vergleichsbild nicht geladen" };
+    const picture = await createImageBitmap(await response.blob()), c = element("canvas", { width: 600, height: 825 }), x = c.getContext("2d", { willReadFrequently: true });
+    x.drawImage(picture, 0, 0, 600, 825); picture.close();
+    const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }), sure = finishOf(result, info), measured = /^(sv|me|swsh)\d/.test(card) && !/^(Energie|Energy)$/i.test(info.category ?? "");
+    // Wo Reverse-Karten gemessen sind, gilt die Annahme nur im harten Licht und bei kleinem Preisunterschied.
+    const finish = sure || (calm(result) && (!measured || result.base >= RAISED && assumed(info, language)) ? "annahme" : "");
+    const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)}${result?.base >= RAISED ? `, Licht hebt alle auf ${number(result.base)}` : ""} → ${finish || "offen"}`;
+    if (!finish) return { note, reading: { ...result, info } };
+    return { ...enter(finish, note, result?.wheel >= WHEEL_SURE), reading: { ...result, info } };
   }
 
   /** Lädt das Originalbild, möglichst in der Sprache der Karte. text: Schrift ist dieselbe */
@@ -361,7 +366,7 @@ export class CollectionView {
     const entry = this.collection.get(id); if (!entry) return;
     const run = this.checking = {}, info = this.cards.info(entry.card), dialog = $("check"), body = $("checkBody"), alive = () => this.checking === run && dialog.open;
     const intro = element("p", { className: "hint", textContent: "Nimm die Karte aus der Hülle. Lege sie allein auf eine dunkle, einfarbige Fläche. Fotografiere gerade von oben, ohne Blitz. Die Karte soll das Bild fast ausfüllen." }), result = {}, reply = element("div", { id: "checkResult" });
-    const variant = variants(info).find(v => v.id === entry.variant), shiny = variant ? variant.type !== "normal" : entry.finish !== "normal" && entry.finish !== "flach";
+    const variant = variants(info).find(v => v.id === entry.variant), shiny = variant ? variant.type !== "normal" : !["normal", "flach", "annahme"].includes(entry.finish);
     let original = null;
     const reference = async () => { // möglichst in der Sprache der Karte, sonst ohne Vergleich der Schrift
       return original ??= await this.original(info, entry.language);
@@ -544,6 +549,7 @@ export class CollectionView {
       parts.push(element("h3", { textContent: "Gescannt" }), element("div", { className: "box" }, ...rows.splice(0, 4), ...(rows.length ? [element("details", {}, element("summary", { textContent: "Alle anzeigen" }), ...rows)] : [])), element("p", { className: "hint", textContent: "Der Prüfcode gehört zu Karte und Zeitpunkt. Damit zählt derselbe Scan nie zweimal." }));
     }
     parts.push(element("div", { className: "delete" }, ...(entry.count > 1 ? [[1, "Eine löschen"], [entry.count, `${copies.length > 1 ? "Diese" : "Alle"} ${entry.count} löschen`]] : [[1, copies.length > 1 ? "Dieses Exemplar löschen" : "Karte löschen"]]).map(([n, textContent]) => element("button", { type: "button", className: "danger", textContent, onclick: () => this.discard(entry, n) }))));
+    if (entry.finish === "annahme" && entry.variant && entry.variant === settledVariant(info, "annahme", entry.guess ? null : entry.language)) parts.push(element("p", { className: "hint", textContent: "Ausführung angenommen: Die Kamera hat keinen Glanz gesehen oder konnte ihn nicht vergleichen. Stimmt sie nicht, ändere sie oben." }));
     if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.guess ? null : entry.language, true)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
 
     const german = isGerman(pictureSources(entry.card, info, false, entry.language).find(u => !gone.has(u)) ?? "");
