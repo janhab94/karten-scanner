@@ -73,6 +73,15 @@ async function init({ threads, sizes }) {
 
 let hurry = 0; // diese Aufnahme soll sich kurz fassen, die nächste Karte wartet schon
 const breather = () => new Promise(resolve => setTimeout(resolve)); // lässt so eine Nachricht durch
+/** Kartenfoto fürs Archiv: etwas größer als die Karte, damit Rand und Ecken drauf sind, und so fein, dass Nummer und Jahr lesbar bleiben. */
+const PHOTO = [1000, 1380], AROUND = 0.03;
+async function picture(name, image, quad) {
+  try {
+    const w = warp(image, homography(quad), [-AROUND, -AROUND, 1 + AROUND, 1 + AROUND], ...PHOTO), c = new OffscreenCanvas(...PHOTO); c.getContext("2d").putImageData(new ImageData(w.data, ...PHOTO), 0, 0);
+    postMessage({ type: "photo", id: -1, name, blob: await c.convertToBlob({ type: "image/jpeg", quality: 0.72 }) });
+  } catch { /* ältere Geräte: dann ohne Foto */ }
+}
+
 onmessage = async ({ data }) => {
   if (data.type === "hurry") { hurry = data.id; return; }
   try {
@@ -86,13 +95,15 @@ onmessage = async ({ data }) => {
       }
       const c = last && warp(last.image, homography(last.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
       const stamp = last && data.stamp ? stampOf(last.image, last.quad, data.stamp) : null; // Stempel der 1. Auflage, in voller Auflösung
-      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, place: last?.quad ?? null, thumb, fit, stamp }, c ? [c.data.buffer] : []); return;
+      postMessage({ type: "crop", id: data.id, crop: c, quad: exact, place: last?.quad ?? null, thumb, fit, stamp }, c ? [c.data.buffer] : []);
+      if (last && data.photo) await picture(data.photo, last.image, last.quad); return;
     }
     if (data.type === "learn") { looks.learn(data.list); postMessage({ type: "learn", id: data.id }); return; }
     if (data.type === "shine") { const result = measure(data.crop, data.reference, data.extra); if (result) delete result.print; postMessage({ type: "shine", id: data.id, result }); return; }
     if (data.type === "lamp") { // zweite Aufnahme mit (oder ohne) Lampe, an derselben Stelle ausgeschnitten
       const second = warp({ data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, homography(data.quad), [-EDGE, -EDGE, 1 + EDGE, 1 + EDGE], ...CROP);
-      postMessage({ type: "lamp", id: data.id, result: data.swap ? glitter(second, data.crop) : glitter(data.crop, second), second }, [second.data.buffer]); return;
+      postMessage({ type: "lamp", id: data.id, result: data.swap ? glitter(second, data.crop) : glitter(data.crop, second), second }, [second.data.buffer]);
+      if (data.photo) await picture(data.photo, { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height }, data.quad); return;
     }
     if (data.type === "locate") { // Karte im ganzen Kamerabild suchen: erst das Bild merken …
       scene = { data: new Uint8ClampedArray(data.buffer), width: data.width, height: data.height };

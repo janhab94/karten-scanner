@@ -15,13 +15,14 @@ import { summary, TestLog } from "./lib/testlog.js";
 import { findByText, widthOf } from "./lib/locate.js";
 import { brightness, exposureFor, Light, meter } from "./lib/light.js";
 import { Ground } from "./lib/shine.js";
-import { Collection, LIMITS, withLimit, SHARES, withShare } from "./lib/collection.js";
+import { Collection, LIMITS, readScan, withLimit, SHARES, withShare } from "./lib/collection.js";
 import { pileOf } from "./lib/pile.js";
 import { FINISHES, Training } from "./training.js";
 import { catalogPicture } from "./lib/cards.js";
 import { Reports } from "./lib/reports.js";
 import { Live, steps } from "./lib/live.js";
 import { offer } from "./lib/peer.js";
+import { Archive, photoName } from "./lib/archive.js";
 import { Pictures, lighten } from "./lib/pictures.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
@@ -33,7 +34,7 @@ const modelSizes = { det: 9929594, rec: 21234383 };
 // MARK: Speicher
 
 const stored = (name, fallback) => { try { return JSON.parse(localStorage.getItem(name)) ?? fallback; } catch { return fallback; } };
-const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, shares: { ...SHARES }, light: "auto", test: false, report: false, live: false, lampPhoto: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
+const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, shiftY: 0, stand: false, ...LIMITS, holoSleeve: true, shares: { ...SHARES }, light: "auto", test: false, photos: true, report: false, live: false, lampPhoto: false, look: "auto", pileFrom: "", ...stored("einstellungen", {}) };
 /** Im Testmodus gibt es eine eigene Liste. Die echten Scans und die Sammlung bleiben unberührt. */
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 const pictures = new Pictures();
@@ -47,6 +48,11 @@ const note = (kind, text) => {
   if (settings.test) testLog.add(kind, line);
   if (settings.report) runLog.add(kind, line);
 };
+const keepsPhotos = () => settings.photos && !settings.test && Boolean(collection?.cloud.connected);
+const archive = new Archive({
+  cloud: { blob: b => collection.cloud.blob(b), photos: (...a) => collection.cloud.photos(...a), photoNames: () => collection.cloud.photoNames() }, ready: () => keepsPhotos() && navigator.onLine !== false, busy: () => engine?.phase === "reading",
+  scans: () => collection.readable && collection.cloud.state === "gut" && collection.collection.count ? new Set([...collection.collection.entries.flatMap(e => (e.scans ?? []).map(s => readScan(e.card, s).at)), ...items.map(i => Date.parse(i.at))]) : null, changed: () => showReports(),
+});
 let reported = []; // Scans im gerade gesendeten Bericht
 const reports = new Reports({ put: (...a) => collection.cloud.put(...a), text: () => { reported = [...items]; return report(runLog); }, sent: () => { for (const i of reported) i.sent = 1; reported = []; }, ready: () => settings.report && Boolean(collection?.cloud.connected), changed: () => showReports() });
 const live = new Live({
@@ -91,6 +97,7 @@ function startWorker(count) {
     worker.onmessage = ({ data }) => {
       if (data.type === "progress") { $("progress").value = data.value; if (data.value === 1) $("loadinfo").textContent = "Texterkennung wird gestartet …"; }
       else if (data.type === "ready") { running = true; resolve(); }
+      else if (data.type === "photo") archive.add(data.name, data.blob);
       else if (data.id == null) reject(new Error(data.message));
       else { stuck = 0; const w = waiting.get(data.id); waiting.delete(data.id); data.type === "error" ? w?.reject(new Error(data.message)) : w?.resolve(data); }
     };
@@ -122,7 +129,7 @@ async function judge(item, lamp = null) {
   judging.add(item);
   const card = item.card; let picture = null;
   try {
-    const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, place, thumb, fit, stamp } = await ask({ type: "crop", row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
+    const { cut, scale } = lastShot ?? {}, known = matcher.byID.get(card), { crop, quad, place, thumb, fit, stamp } = await ask({ type: "crop", photo: keepsPhotos() ? photoName(Date.parse(item.at), !!item.lit) : null, row: matcher.looks.row.get(card) ?? null, stamp: STAMPED.test(known?.set.id ?? "") ? known.hp ? "Pokémon" : known.energy ? "Energie" : "Trainer" : null }); // sofort, bevor die nächste Karte gelesen wird
     // In 97 Scans im Ständer passte jede Karte zu mindestens 0,5. Darunter liegt der Rahmen neben der Karte.
     if (fit?.[1] < 0.4 && engine.phase === "waiting" && item === items[0]) { patience.doubt(); searchAround().catch(() => {}); }
     if (fit?.[1] >= 0.75) lying = { quad: quad ?? place, from: { cut, scale } };
@@ -210,7 +217,7 @@ async function prepare() {
     note("Start", () => `Version ${APP_VERSION.number}, ${settings.test ? "Testmodus" : "echte Scans"}, Kartenständer ${settings.stand ? "an" : "aus"}`);
     render();
     isReady = true;
-    navigator.storage?.persist?.();
+    navigator.storage?.persist?.(); archive.start();
     loadImages().then(() => pictures.clean([...items, ...stored("ergebnisse", []), ...stored("testergebnisse", [])].map(i => i.id)));
     $("start").disabled = false; $("progress").hidden = true;
     $("loadinfo").textContent = "Safari fragt gleich nach der Kamera. Tippe auf „Erlauben“.";
@@ -579,7 +586,7 @@ function conclude(outcome, { lines, thumb, ms, loose, size, spot, light: levels,
   const flash = ok && !late && wantsLamp(best.card);
   // Von selbst lernen: Name und Nummer sind sicher gelesen, also gehören auch die unklaren Aufnahmen davor zu dieser Karte.
   if (ok && !loose && best.nameSimilarity >= 0.9 && best.numberMatches) teach(items[0], true);
-  if (ok) { unheard.add(items[0]); book(items[0]); if (!late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) takeProof(items[0].id, items.length);
+  if (ok) { unheard.add(items[0]); book(items[0]); if (!late) judge(items[0], flash ? lampShot(ok && outcome.repeats) : null); } else if (!late) { takeProof(items[0].id, items.length); if (keepsPhotos()) ask({ type: "crop", row: null, stamp: null, photo: photoName(at, withLamp) }).catch(() => {}); }
   save(); render(); pictures.keep([items[0]]);
   setStatus(ok ? price(items[0]) ? headline(items[0]) : `${best.card.name} · ${best.card.local}` : `Bitte prüfen: ${outcome.reason}`, ok ? "good" : "warn", 2.5);
   if (flash) setStatus(`${best.card.name}: liegen lassen, Glanz wird geprüft …`, "good", 6); else beep(ok ? (outcome.repeats ? "double" : "high") : "low");
@@ -958,11 +965,13 @@ $("placed").oninput = () => { const v = $("placed").valueAsNumber; testLog.place
 
 function showReports() {
   $("live").checked = settings.live; $("liveState").textContent = !settings.live ? "Aus. Es wird nichts gesendet." : !collection?.cloud.connected ? "Dafür muss oben „Automatisch sichern“ verbunden sein." : { bereit: "An. Beginnt mit dem nächsten Scan.", gut: `✓ Zuletzt gesendet: ${new Date(live.at).toLocaleTimeString("de-DE")}`, offline: "Keine Verbindung. Wird gleich wieder versucht.", fehler: `Senden klappt nicht: ${live.error}` }[live.state]; if (settings.live && live.direct) $("liveState").textContent = "✓ Direkt mit dem Notebook verbunden";
+  $("photos").checked = settings.photos; $("photoState").textContent = !settings.photos ? "Aus. Von neuen Scans wird kein Foto aufgehoben." : !collection?.cloud.connected ? "Dafür muss oben „Automatisch sichern“ verbunden sein." : archive.state === "voll" ? "Auf dem Gerät ist kein Platz für weitere Fotos." : archive.state === "fehler" ? `Hochladen klappt nicht: ${archive.error}` : archive.waiting ? `${archive.waiting} ${archive.waiting === 1 ? "Foto wartet" : "Fotos warten"} auf das Hochladen${archive.state === "offline" ? ", gerade keine Verbindung" : ""}.` : "An. Alle Fotos sind hochgeladen.";
   const cloud = collection?.cloud, on = settings.report, linked = Boolean(cloud?.connected), time = reports.at && new Date(reports.at).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
   $("report").checked = on; $("reportNow").hidden = !on || !linked; $("reportNow").disabled = reports.state === "sendet";
   $("reportState").textContent = !linked ? on ? "Es wird nichts gesendet: Verbinde zuerst oben „Automatisch sichern“." : "Dafür muss oben „Automatisch sichern“ verbunden sein." : !on ? "Aus. Es wird nichts gesendet." : { bereit: "An. Der erste Bericht kommt nach dem nächsten Scan.", sendet: "Sendet …", gut: `✓ Zuletzt gesendet: ${time} Uhr`, offline: "Keine Verbindung. Wird später gesendet.", fehler: `Senden klappt nicht: ${reports.error}` }[reports.state];
 }
 $("report").onchange = () => { settings.report = $("report").checked; saveSettings(); note("Start", `Fehlerberichte an, Version ${APP_VERSION.number}`); showReports(); if (settings.report) { for (const p of proofs.filter(p => items.some(i => i.id === p.id))) reports.add(`scan-${[...items].reverse().findIndex(i => i.id === p.id) + 1}.jpg`, p.blob); reports.send(true); } };
+$("photos").onchange = () => { settings.photos = $("photos").checked; saveSettings(); if (settings.photos) archive.start(); showReports(); };
 $("live").onchange = () => { settings.live = $("live").checked; saveSettings(); if (!settings.live) live.stop(); else live.touch(); showReports(); };
 $("reportNow").onclick = () => reports.send(true);
 
@@ -1132,7 +1141,7 @@ async function lampShot(double) {
 }
 /** Vorerst wird nur gemessen und mitgeschrieben. Grenzwerte gibt es erst, wenn echte Karten sie belegen. */
 async function compareLamp(item, crop, quad, { image, on, off, was }) {
-  const { width, height } = image, { result: r, second } = await ask({ type: "lamp", swap: was, buffer: image.data.buffer, width, height, quad, crop }), n = v => v == null ? "überstrahlt" : v.toFixed(1);
+  const { width, height } = image, { result: r, second } = await ask({ type: "lamp", photo: keepsPhotos() ? photoName(Date.parse(item.at), !was) : null, swap: was, buffer: image.data.buffer, width, height, quad, crop }), n = v => v == null ? "überstrahlt" : v.toFixed(1);
   item.lamp = r ? `Glitzern Textfeld ${n(r.text)}, Bild ${n(r.picture)}, Deckung ${r.same.toFixed(2)}, Helligkeit ${Math.round(r.before)} → ${Math.round(r.after)}, überstrahlt ${Math.round(r.blown * 100)} %, Zeit ${on}+${off} ms` : `Karte bewegt, nicht messbar, Zeit ${on}+${off} ms`;
   note("Lampe", `${item.card}: ${item.lamp}`); save(); render();
   if (!settings.test) return;

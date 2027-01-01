@@ -154,7 +154,9 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
     <button id="export" type="button">Als Datei sichern</button>
     <button id="import" type="button">Datei laden</button><input id="importFile" type="file" accept=".json,application/json" hidden>
     <button id="cloudButton" type="button"></button>
+    <label class="row"><span>Kartenfotos aufheben<small id="photoState" role="status"></small></span><input id="photos" type="checkbox"></label>
   </div>
+  <p class="under">Von jedem neuen Scan liegt dann ein Foto der Karte in deinem privaten Bereich auf GitHub. So lässt sich eine Karte später noch einmal prüfen.</p>
   <h2>Löschen</h2>
   <div class="group">
     <button type="button" id="clear" class="danger">Scan-Liste leeren</button>

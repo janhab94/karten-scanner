@@ -490,7 +490,7 @@ test("Scans: Zwei Geräte zusammenlegen zählt denselben Scan nur einmal", () =>
   assert.deepEqual(merge([], other, base).map(e => [e.count, e.scans]), [[1, [stampScan(id, T + 9)]]], "hier gelöscht, dort dazu");
 });
 test("Preis: Ausreißer im Trend zählen nicht, normale Schwankungen bleiben", () => {
-  assert.deepEqual([[.02, .52, 1.97], [.02, 39.26, 110.06], [24.83, 23.85, 21.37], [3, 2, 9], [40, 2, 3], [.02, .3, .4], [5, null, 1], [null, 2, 2]].map(v => plausible(...v)), [.52, 39.26, 24.83, 3, 3, .02, 5, null]);
+  assert.deepEqual([[.02, .52, 1.97], [.02, 39.26, 110.06], [24.83, 23.85, 21.37], [3, 2, 9], [40, 2, 3], [.02, .3, .4], [5, null, 1], [null, 2, 2]].map(v => plausible(...v)), [.52, 39.26, 23.85, 3, 3, .02, 5, null]);
 });
 test("Sammlungssuche: mehrere Wörter dürfen an verschiedenen Stellen passen", () => {
   const f = ["knogga", "dschungel", "4264", "normal"]; const fit = (...w) => fitsWords(w, f, "42");
@@ -1452,4 +1452,46 @@ test("Sammlung: Ein Zeitpunkt gehört zu einem Exemplar, und Entfernen trifft ke
 test("Preise: Fällt die Datenbank aus, gilt der letzte Preis weiter", async () => {
   const { rememberPrices } = await import("../lib/cards.js"), info = trend => ({ variants_detailed: [{ type: "normal", variantId: "n", pricing: trend ? { cardmarket: { trend, idProduct: 1, updated: "2026-12-31" } } : null }] });
   const now = info(null); rememberPrices(now, info(3)); assert.deepEqual([priceOf(now, "n").trend, priceOf(now, "n").updated], [3, "2026-12-31"]); const fresh = info(4); rememberPrices(fresh, info(3)); assert.equal(priceOf(fresh, "n").trend, 4);
+});
+
+test("Preise: eine Auflage nennt das Produkt, nur das Glanzfeld ist gefüllt, Ballmuster sind vertauscht", () => {
+  const cm = (idProduct, x) => ({ cardmarket: { idProduct, ...x } }), of = (info, id) => priceOf(info, id);
+  const gym = { id: "gym2-30", variants_detailed: [{ type: "normal", variantId: "n", subtype: "unlimited" }, { type: "normal", variantId: "e", stamp: ["1st-edition"], pricing: cm(1, { trend: 8 }) }] };
+  assert.deepEqual([of(gym, "n").trend, of(gym, "n").editions, of(gym, "e").trend], [8, true, 8]);
+  const two = { id: "x-1", variants_detailed: [{ type: "normal", variantId: "n", subtype: "copyright 1999-2000" }, { type: "normal", variantId: "a", subtype: "unlimited", pricing: cm(1, { trend: 2 }) }, { type: "normal", variantId: "b", subtype: "shadowless", pricing: cm(2, { trend: 30 }) }] };
+  assert.equal(of(two, "n").trend, 2); // späte Drucke der unbegrenzten Auflage, nicht der schattenlosen
+  assert.equal(of({ id: "x-2", variants_detailed: [{ type: "holo", variantId: "h", pricing: cm(3, { trend: null, "trend-holo": 5 }) }] }, "h").trend, 5);
+  const ball = (p, m) => ({ id: "x-3", variants_detailed: [{ type: "normal", variantId: "n", pricing: cm(4, { trend: .1 }) }, { type: "reverse", foil: "pokeball", variantId: "p", pricing: cm(5, { trend: p }) }, { type: "reverse", foil: "masterball", variantId: "m", pricing: cm(6, { trend: m }) }] });
+  assert.deepEqual(["p", "m"].map(id => of(ball(15, .85), id).trend), [.85, 15]); assert.deepEqual(["p", "m"].map(id => of(ball(1, 9), id).trend), [1, 9]);
+});
+
+test("Kartenfotos: erst hochladen, dann vom Gerät nehmen; gelöschte Karten verlieren ihr Foto", async () => {
+  const { Archive, photoName, photoTime } = await import("../lib/archive.js"), { Cloud } = await import("../lib/cloud.js"), T = 1798830248466, day = 86400000;
+  assert.equal(photoTime(photoName(T, true)), T); assert.equal(photoTime("fremd.jpg"), null);
+  const blobs = new Map(), trees = new Map(), commits = new Map(); let head = null, down = false, n = 0; const reply = (body, status = 200) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body, text: async () => "" });
+  const cloud = new Cloud({ store: { get: () => ({ key: "k", repo: "a/b" }), set() {} }, entries: () => [], replace: () => true, name: x => x, request: async (url, o) => {
+    const path = url.split("/repos/a/b")[1], b = o.body && JSON.parse(o.body), id = `s${++n}`; if (down) throw new Error("weg");
+    if (path === "/git/blobs") { blobs.set(id, b.content); return reply({ sha: id }); }
+    if (path === "/git/trees") { const t = new Map(b.base_tree ? trees.get(b.base_tree) : []); for (const e of b.tree) e.sha ? t.set(e.path, e.sha) : t.delete(e.path); trees.set(id, t); return reply({ sha: id }); }
+    if (path === "/git/commits") { commits.set(id, b); return reply({ sha: id }); }
+    if (path.startsWith("/git/commits/")) return reply({ tree: { sha: commits.get(path.split("/").pop()).tree } });
+    if (path === "/git/ref/heads/fotos") return head ? reply({ object: { sha: head } }) : reply({}, 404);
+    if (path === "/git/refs" || path === "/git/refs/heads/fotos") { head = b.sha; return reply({}); }
+    if (path.startsWith("/git/trees/fotos")) return head ? reply({ tree: [...trees.get(commits.get(head).tree).keys()].map(path => ({ path, type: "blob" })) }) : reply({}, 404);
+    throw new Error(path);
+  } });
+  const kept = new Map(), base = { set: async (k, v) => void kept.set(k, v), names: async () => [...kept.keys()], get: async k => kept.get(k), remove: async k => void kept.delete(k) };
+  let now = T + 1000, scans = new Set([T, T + 50]); const a = new Archive({ base, cloud, ready: () => true, scans: () => scans, pause: 1e8, now: () => now }), work = async () => { for (let i = 0; i < 9 && kept.size; i++) await a.send(); };
+  const names = [photoName(T, false), photoName(T, true), photoName(T + 50, false)]; for (const name of names) await a.add(name, new Blob(["bild"]));
+  down = true; await a.send(); assert.equal(a.state, "offline"); assert.equal(kept.size, 3); // ohne Netz bleibt alles auf dem Gerät
+  down = false; await work(); assert.equal(kept.size, 0); assert.equal(a.waiting, 0); assert.deepEqual((await cloud.photoNames()).sort(), [...names].sort()); assert.equal(commits.size, 1); // ein Eintrag für alle
+  scans = new Set([T]); assert.equal(await a.clean(), 0); now = T + 2 * day; assert.equal(await a.clean(), 1); assert.deepEqual((await cloud.photoNames()).sort(), names.slice(0, 2).sort());
+  scans = new Set(); assert.equal(await a.clean(), 0); scans = null; assert.equal(await a.clean(), 0); assert.equal((await cloud.photoNames()).length, 2); // leere oder unbekannte Sammlung: nichts löschen
+  a.stop();
+});
+
+test("Iksbat G vom 1.1.2027: 30er-Nachdruck mit Nummer und Jahr des Originals von 2009", () => {
+  const see = jubilee => { const a = new Accumulator(); for (const name of ["Iksbat @ 1.44", "Iksbat Q 17.44"]) a.add({ ...parse([L(name, .05), L("80 KP", .05), L("©2009 Pokémon/Nintendo", .95), L("47/127", .95)]), jubilee }); const r = matcher.recognize(a.merged); return [r.kind, r.matches[0].card.id]; };
+  assert.deepEqual(see({ score: .88, kind: null, sure: true }), ["confident", "30th-c-011"]); // Zeichen gefunden, Zahl auf den Wangen nicht lesbar: Es gibt nur diesen Nachdruck
+  assert.deepEqual(see({ score: .4, kind: null, sure: true }), ["confident", "pl1-47"]); assert.equal(see({ score: .4, kind: null, sure: false })[0], "ambiguous");
 });
