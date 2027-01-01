@@ -1349,3 +1349,10 @@ test("EX-Serie: Set-Logo mit durchsichtigen Ecken wird gefunden, bei Energien bl
   const info = { id: "ex6-3", set: { id: "ex6" }, variants_detailed: [{ type: "normal", variantId: "n" }, { type: "holo", foil: "energy", variantId: "r" }] }, v = variants(info).find(v => v.id === "r"); assert.ok(v.inPicture && v.type === "reverse"); // die Datenbank führt sie als „holo“
   for (const type of ["holo", "reverse"]) { const c = new Collection([]), e = c.add({ card: "ex6-3", language: "de", at: 1 }); assert.deepEqual(c.markAll([e.id], type, () => info), { changed: 1, left: 0 }); }
 });
+
+test("Ein Aufdruck, den jede Ausführung trägt, ist kein Sonderdruck: 30er-Karten und Promos bekommen ihren Preis", async () => {
+  const { Collection, variants, priceOf } = await import("../lib/collection.js"), price = trend => ({ cardmarket: { trend, unit: "EUR" } }), settled = info => { const c = new Collection([]); c.add({ card: info.id, language: "de", at: 1 }); c.settle(info.id, info); const v = c.entries[0].variant; return [variants(info).find(x => x.id === v)?.name ?? null, v ? priceOf(info, v)?.trend : null]; };
+  assert.deepEqual(settled({ id: "30th-001", set: { id: "30th" }, variants_detailed: [{ type: "Normal", size: "Standard", stamp: ["30th-anniversary"], variantId: "a", pricing: price(0.04) }] }), ["Normal", 0.04]);
+  assert.deepEqual(settled({ id: "mep-001", set: { id: "mep" }, variants_detailed: [{ type: "holo", stamp: ["set-logo"], variantId: "a", pricing: price(23) }, { type: "holo", stamp: ["set-logo", "staff"], variantId: "b", pricing: price(90) }] }), ["Holo", 23]);
+  assert.deepEqual(settled({ id: "sv01-001", set: { id: "sv01" }, variants_detailed: [{ type: "normal", variantId: "a", pricing: price(1) }, { type: "normal", stamp: ["staff"], variantId: "b", pricing: price(50) }] }), ["Normal", 1]); // gibt es sie auch ohne, bleibt der Aufdruck etwas Besonderes
+});
