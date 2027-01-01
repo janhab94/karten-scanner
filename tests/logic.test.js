@@ -189,7 +189,7 @@ test("spätes Ergebnis der vorigen Karte wird verworfen", () => {
 });
 
 // MARK: Sammlung
-const { Collection, addDay, fitsWords, plausible, readScan, stampScan, facts, moveOf, worthByDay, guardText, LIMITS, shinyOf, priceOf, protection, settledVariant, valueOf, variants, withLimit } = await import("../lib/collection.js");
+const { Collection, assumed, addDay, fitsWords, plausible, readScan, stampScan, facts, moveOf, worthByDay, guardText, LIMITS, shinyOf, priceOf, protection, settledVariant, valueOf, variants, withLimit } = await import("../lib/collection.js");
 const M = (idProduct, trend, holo = 0) => ({ cardmarket: { updated: "2026-12-26T14:33:54.121Z", idProduct, trend, "trend-holo": holo, low: .02 } });
 const common = { variants_detailed: [{ type: "Normal", variantId: "n", pricing: M(1, .04, .11) }, { type: "Reverse", variantId: "r", pricing: M(1, .04, .11) }] };
 const elfun = { variants_detailed: [{ type: "Reverse", variantId: "r", pricing: M(1, .06, .07) }, { type: "Holo", variantId: "h", pricing: M(1, .06, .07) }, { type: "Reverse", foil: "Pokéball", variantId: "p", pricing: M(2, .68, .31) }] };
@@ -1280,4 +1280,13 @@ test("Name unter „TRAINER“ und Kartentext: eine Karte mit Name, Nummer und B
   const run = (own, other) => { const v = new Float32Array(x.looks.count).fill(.3); v[x.looks.row.get("ex11-95")] = own; v[x.looks.row.get("ecard3-98")] = other; x.words = { weigh: () => ({ total: 30, score: new Map([[0, 30]]), share: c => c.id === "ex11-95" ? 0 : 1 }), alike: () => false };
     return x.recognize({ ...parse([L("TRAINER", .06), L("Holon-Forscher", .12), L("95/113", .96)]), looks: v, words: new Set(["forscher"]) }).kind; };
   assert.equal(run(.81, .54), "confident"); assert.equal(run(.81, .7), "ambiguous"); assert.equal(run(.6, .3), "ambiguous");
+});
+test("EX-Serie: Reverse Holo mit Set-Logo ist eine gewöhnliche Ausführung, kein Sonderdruck", () => {
+  const market = { idProduct: 276455, trend: .43, avg7: .35, avg30: .3, "trend-holo": 20.76, "avg7-holo": 21.44, "avg30-holo": 14.17 };
+  for (const type of ["Reverse", "Normal"]) { // die Datenbank nennt sie je nach Set verschieden
+    const info = { id: "ex8-52", category: "Pokémon", set: { id: "ex8" }, variants_detailed: [{ type: "Normal", variantId: "n", pricing: { cardmarket: market } }, { type, stamp: ["Set-Logo"], variantId: "r", pricing: { cardmarket: market } }, { type: "Normal", stamp: ["Pre-Release"], variantId: "p", pricing: { cardmarket: market } }] };
+    assert.deepEqual(variants(info).map(v => [v.type, v.special]), [["normal", false], ["reverse", false], ["normal", true]]);
+    assert.equal(settledVariant(info, "reverse"), "r"); assert.equal(settledVariant(info, "flach"), "n"); assert.equal(settledVariant(info), null, "nicht einfach Normal");
+    assert.equal(assumed(info), null, "20 € Unterschied: nachfragen"); assert.equal(priceOf(info, "r").trend, 20.76); assert.equal(priceOf(info, "n").trend, .43);
+  }
 });
