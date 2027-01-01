@@ -189,7 +189,8 @@ test("spätes Ergebnis der vorigen Karte wird verworfen", () => {
 });
 
 // MARK: Sammlung
-const { Collection, assumed, addDay, fitsWords, plausible, readScan, stampScan, facts, moveOf, worthByDay, guardText, LIMITS, shinyOf, priceOf, protection, settledVariant, valueOf, variants, withLimit } = await import("../lib/collection.js");
+const { pictureSources } = await import("../lib/cards.js");
+const { Collection, assumed, addDay, dearer, fitsWords, plausible, readScan, stampScan, facts, moveOf, worthByDay, guardText, LIMITS, shinyOf, priceOf, protection, settledVariant, valueOf, variants, withLimit } = await import("../lib/collection.js");
 const M = (idProduct, trend, holo = 0) => ({ cardmarket: { updated: "2026-12-26T14:33:54.121Z", idProduct, trend, "trend-holo": holo, low: .02 } });
 const common = { variants_detailed: [{ type: "Normal", variantId: "n", pricing: M(1, .04, .11) }, { type: "Reverse", variantId: "r", pricing: M(1, .04, .11) }] };
 const elfun = { variants_detailed: [{ type: "Reverse", variantId: "r", pricing: M(1, .06, .07) }, { type: "Holo", variantId: "h", pricing: M(1, .06, .07) }, { type: "Reverse", foil: "Pokéball", variantId: "p", pricing: M(2, .68, .31) }] };
@@ -1191,14 +1192,14 @@ test("Energie ohne Nummer wird nicht angelernt, gelesene Nummern stehen beim Aus
   assert.deepEqual(matcher.numberedEnergies(["©2022 Pokémon"]), []);
 });
 test("Kartenbilder der Energien: Katalog, zweite Quelle, sonst das eigene Foto", async () => {
-  const src = readFileSync(new URL("../lib/cards.js", import.meta.url), "utf8"), [catalogPicture, pictureSources, isGerman] = new Function(`${src.slice(src.indexOf("const PLAIN"), src.indexOf("export class")).replaceAll("export ", "")}; return [catalogPicture, pictureSources, isGerman];`)();
+  const { catalogPicture, isGerman } = await import("../lib/cards.js");
   assert.equal(catalogPicture("energie-metall", null), "https://assets.tcgdex.net/de/swsh/swsh12.5/159/low.webp"); assert.equal(catalogPicture("energie-fee", null), null);
   assert.equal(catalogPicture("sve-002", { image: undefined }), "https://images.scrydex.com/pokemon/sve-2/small"); assert.equal(catalogPicture("sve-016", null, true), "https://images.scrydex.com/pokemon/sve-16/large");
-  assert.equal(catalogPicture("neo1-107", { image: "https://x/neo1/107" }, true), "https://x/neo1/107/high.webp"); assert.equal(catalogPicture("SV7-098", null), null);
+  assert.equal(catalogPicture("neo1-107", { image: "https://x/neo1/107" }, true), "https://x/neo1/107/high.webp"); assert.equal(catalogPicture("SC1a-098", null), null);
   const at = (l, p) => `https://assets.tcgdex.net/${l}/${p}`, fossil = { image: at("en", "base/base3/54") }, of = (...a) => pictureSources(...a).map(u => u.slice(26));
   assert.deepEqual(of("base3-54", fossil, false, "de"), ["de/base/base3/54/low.webp", "en/base/base3/54/low.webp"]); assert.deepEqual(of("base3-54", fossil, false, "en"), ["en/base/base3/54/low.webp"]);
   assert.deepEqual(of("base1-58", { image: at("en", "base/base1/58") }, false, "de"), ["en/base/base1/58/low.webp"], "vom Grundset gibt es kein deutsches Bild");
-  assert.deepEqual(of("sv04-022", { image: at("de", "sv/sv04/022") }, false, "de"), ["de/sv/sv04/022/low.webp", "en/sv/sv04/022/low.webp"]); assert.deepEqual(pictureSources("SV7-098", null), []);
+  assert.deepEqual(of("sv04-022", { image: at("de", "sv/sv04/022") }, false, "de"), ["de/sv/sv04/022/low.webp", "en/sv/sv04/022/low.webp"]); assert.deepEqual(pictureSources("SC1a-098", null), []);
   assert.ok(isGerman(at("de", "base/base3/54/low.webp")) && !isGerman(at("en", "base/base3/54/low.webp")) && !isGerman(at("de", "sv/sv04/022/low.webp")));
 });
 
@@ -1490,8 +1491,42 @@ test("Kartenfotos: erst hochladen, dann vom Gerät nehmen; gelöschte Karten ver
   a.stop();
 });
 
+test("Sprache: ein genau gelesenes Wort zählt mehr als die Gewohnheit", () => {
+  const say = (id, lines) => { const r = tongue(parse(lines.map(([text, y]) => ({ text, y, confidence: 1 }))), matcher.byID.get(id), { de: 900, en: 30 }); return r.language + (r.guessed ? "?" : ""); };
+  assert.equal(say("hgss2-41", [["Tauros", .1], ["BASIC", .14], ["41/95", .95]]), "en"); assert.equal(say("hgss2-41", [["Tauros", .1], ["BASIS", .14], ["41/95", .95]]), "de");
+  assert.equal(say("ex6-88", [["TRAINER", .06], ["Celio's Network", .12], ["88/112", .96]]), "en"); assert.equal(say("ex6-88", [["Celios Netzwerk", .12], ["88/112", .96]]), "de");
+});
+
+test("Bilder: japanische Karten und Trainer-Kits haben eine geprüfte Adresse, falsche Nummern keine", () => {
+  const of = (id, info = null, l = "ja", large = false) => pictureSources(id, info, large, l);
+  assert.deepEqual(of("M1S-074"), ["https://images.scrydex.com/pokemon/m1s_ja-74/small"]); assert.deepEqual(of("PMCG5-003"), ["https://images.scrydex.com/pokemon/gym1_ja-3/small"]);
+  assert.equal(of("S6a-047", { image: "https://assets.tcgdex.net/zh-tw/S/S6a/047" })[0], "https://assets.tcgdex.net/ja/S/S6a/047/low.webp");
+  for (const id of ["SI-001", "S4a-312", "ja-neo2-049", "SC1a-001", "SV4a-FIR"]) assert.deepEqual(of(id), []);
+  assert.deepEqual(of("tk-bw-e-3", {}, "de", true), ["https://assets.tcgdex.net/de/tk/tk-bw-e/3/low.webp", "https://images.scrydex.com/pokemon/tk5b-3/large"]);
+});
+
+test("Ausführungen: Regeln je Set berichtigen Lücken der Datenbank", () => {
+  const info = (id, list) => ({ id, set: { id: id.split("-")[0] }, variants_detailed: list.map(([type, stamp], i) => ({ type, size: "standard", variantId: `v${i}`, ...(stamp ? { stamp: [stamp] } : {}) })) }), names = (...a) => variants(info(...a)).filter(v => !v.special).map(v => v.name);
+  assert.deepEqual(names("base2-61", [["normal", "1st-edition"], ["reverse"]]).sort(), ["Normal", "Normal · 1. Auflage"]); // vor 2002 kein Reverse
+  assert.deepEqual(names("gym2-75", [["normal"]]).sort(), ["Normal", "Normal · 1. Auflage"]); assert.deepEqual(names("hgss2-81", [["normal"]]), ["Normal", "Reverse Holo"]); assert.deepEqual(names("swsh9tg-TG24", [["holo"], ["reverse"]]), ["Holo"]);
+  const i = { id: "sv03.5-094", set: { id: "sv03.5" }, variants_detailed: [{ type: "holo", size: "standard", variantId: "h", pricing: { cardmarket: { trend: 2 } } }, { type: "holo", size: "standard", foil: "galaxy", variantId: "g", pricing: { cardmarket: { trend: 46 } } }] };
+  assert.equal(dearer(i, { finish: "flach", variant: "h" })?.price, 46); assert.equal(dearer(i, { finish: "flach", variant: "h", sure: true }), null); assert.equal(dearer(i, { finish: "", variant: "h" }), null);
+});
+
 test("Iksbat G vom 1.1.2027: 30er-Nachdruck mit Nummer und Jahr des Originals von 2009", () => {
   const see = jubilee => { const a = new Accumulator(); for (const name of ["Iksbat @ 1.44", "Iksbat Q 17.44"]) a.add({ ...parse([L(name, .05), L("80 KP", .05), L("©2009 Pokémon/Nintendo", .95), L("47/127", .95)]), jubilee }); const r = matcher.recognize(a.merged); return [r.kind, r.matches[0].card.id]; };
   assert.deepEqual(see({ score: .88, kind: null, sure: true }), ["confident", "30th-c-011"]); // Zeichen gefunden, Zahl auf den Wangen nicht lesbar: Es gibt nur diesen Nachdruck
   assert.deepEqual(see({ score: .4, kind: null, sure: true }), ["confident", "pl1-47"]); assert.equal(see({ score: .4, kind: null, sure: false })[0], "ambiguous");
+});
+
+test("Neue Version: bricht das Laden ab, bleibt die alte vollständig; sonst ist die neue sofort ohne Netz da", async () => {
+  const vm = await import("node:vm"), src = readFileSync(new URL("../sw.js", import.meta.url), "utf8").replace(/importScripts\(.*\n/, "\n"), stores = new Map(); let fails = () => false, version = "1.0.0";
+  const path = k => new URL(k.url ?? k, "https://x").pathname, caches = { keys: async () => [...stores.keys()], delete: async n => stores.delete(n), open: async n => { if (!stores.has(n)) stores.set(n, new Map()); const m = stores.get(n); return { match: async k => m.get(path(k))?.clone(), put: async (k, r) => void m.set(path(k), r), keys: async () => [...m.keys()].map(k => ({ url: `https://x${k}` })) }; } };
+  const fetch = async r => { const p = path(r); if (fails(p)) throw new TypeError("offline"); if (p === "/alt.js" && version !== "1.0.0") return new Response("", { status: 404 }); return new Response(p === "/app.js" && version !== "1.0.0" ? `import { neu } from "./lib/neu.js";\n// ${version}` : `${p} ${version}`); };
+  const start = v => { const on = {}, self = { APP_VERSION: { number: v }, addEventListener: (t, f) => { on[t] = f; }, skipWaiting: async () => {}, clients: { claim: async () => {} } }; vm.runInNewContext(src, { self, caches, location: { origin: "https://x" }, URL, Headers, Response, fetch }); return on; };
+  const run = (on, type) => { let work = null; on[type]({ waitUntil: p => { work = p; } }); return work; }, get = async (on, p) => { let r; const later = []; on.fetch({ request: { url: `https://x${p}`, method: "GET", mode: "cors" }, respondWith: x => { r = x; }, waitUntil: x => later.push(x) }); const text = await (await r).text(); await Promise.all(later); return text; };
+  const old = start("1.0.0"); await run(old, "install"); await run(old, "activate"); for (const p of ["/", "/app.js", "/alt.js"]) await get(old, p);
+  version = "1.1.0"; fails = p => p === "/lib/neu.js"; await assert.rejects(run(start("1.1.0"), "install")); fails = () => true; assert.equal(await get(old, "/app.js"), "/app.js 1.0.0");
+  fails = () => false; const next = start("1.1.0"); await run(next, "install"); await run(next, "activate"); fails = () => true;
+  assert.match(await get(next, "/app.js"), /1\.1\.0/); assert.equal(await get(next, "/lib/neu.js"), "/lib/neu.js 1.1.0"); assert.deepEqual([...stores.keys()], ["v1.1.0"]);
 });

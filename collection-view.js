@@ -159,6 +159,11 @@ export class CollectionView {
   /** Genau dieses Exemplar, wie es jetzt eingetragen ist, um es später zurückzuholen */
   copyOf(id, card, at) { const e = (this.trial ?? this.collection).holding(id, card, at); return e?.card === card ? { ...structuredClone(e), count: 1, scans: [stampScan(card, at)] } : null; }
   returnCopy(copy) { const into = this.trial ?? this.collection; into.putBack(copy, 1); if (!this.trial) this.save(); return into.holding(copy.id, copy.card, readScan(copy.card, copy.scans[0]).at)?.id ?? copy.id; }
+  /** Nach der Korrektur einer Karte: Zustand, Prüfung und Schäden gelten für dasselbe Stück weiter. Gibt dessen Eintrag zurück oder null. */
+  keepState(id, card, at, before) {
+    const values = Object.fromEntries(["condition", "check", "damage"].filter(k => before[k]).map(k => [k, before[k]])), into = this.trial ?? this.collection, e = Object.keys(values).length ? into.holding(id, card, at) : null; if (!e || e.card !== card) return null;
+    const own = e.count > 1 ? into.split(e.id, values, at) : into.change(e.id, values); if (!this.trial) this.save(); return own?.id ?? null;
+  }
   /** Ausführungen, die es von einer gescannten Karte gibt, mit Preis je Stück */
   kinds(id, card, at) {
     const e = this.#scanned(id, card, at), info = this.cards.info(card); if (!e || !info) return [];

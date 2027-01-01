@@ -654,8 +654,9 @@ function showTrouble() {
 /** Hält die Sammlung passend zur Scan-Liste: genau ein Exemplar je Scan, auch nach einer Korrektur. */
 function book(item) {
   if (item.booked === item.card) return;
-  const at = Date.parse(item.at); if (item.booked) collection.remove(item.entry, item.booked, at);
+  const at = Date.parse(item.at), before = item.booked && item.card ? collection.copyOf(item.entry, item.booked, at) : null; if (item.booked) collection.remove(item.entry, item.booked, at);
   item.booked = item.card; item.entry = item.card ? collection.add(item.card, item.language, settings.finish, item.guessed, at) : null;
+  if (before && item.entry) item.entry = collection.keepState(item.entry, item.card, at, before) ?? item.entry; // der Zustand gehört zur Karte in der Hand, nicht zum Namen
 }
 /** Eine Entscheidung von Hand, die sich zehn Sekunden lang zurücknehmen lässt: Scan, Sammlung und Gelerntes stehen dann wieder wie vorher. */
 function byHand(item, text, change) {
@@ -853,7 +854,7 @@ function nextReview() {
   $("reviewCount").textContent = left.length === 1 ? "Letzte Karte" : `Noch ${left.length} Karten`;
   const scan = item.image ? element("img", { src: item.image, alt: "Dein Scan" }) : element("div", { className: "nopicture", textContent: "Kein Bild gespeichert" });
   const original = id => { // Kartendaten kommen notfalls erst aus dem Netz
-    const box = element("div"), put = info => box.replaceChildren(info?.image || id.startsWith("energie-") ? collection.picture({ card: id }, info, false) : element("div", { className: "nopicture", textContent: label(id).name }));
+    const box = element("div"), put = info => box.replaceChildren(collection.picture({ card: id, language: item.language }, info, false));
     put(collection.cards.info(id)); if (!collection.cards.info(id)) collection.cards.load(id).then(put).catch(() => {});
     return box;
   };
