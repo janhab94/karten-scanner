@@ -22,7 +22,7 @@ import { catalogPicture } from "./lib/cards.js";
 import { Reports } from "./lib/reports.js";
 import { Live, steps } from "./lib/live.js";
 import { offer } from "./lib/peer.js";
-import { Pictures } from "./lib/pictures.js";
+import { Pictures, lighten } from "./lib/pictures.js";
 import { parse } from "./lib/text.js";
 import { ASPECT, findCard, findLargerCards, findSmallerCards, fingerprint } from "./lib/vision.js";
 
@@ -38,6 +38,7 @@ const settings = { zoom: 1.6, sound: true, camera: "", finish: "", shiftX: 0, sh
 const listName = () => settings.test ? "testergebnisse" : "ergebnisse";
 const pictures = new Pictures();
 let items = stored(listName(), []), testLog = new TestLog(stored("testverlauf", null));
+lighten(items); // nur beim Start, damit der laufende Bericht vollständig bleibt
 const runLog = new TestLog(); // alles seit dem Start der Seite, nur für Fehlerberichte
 const note = (kind, text) => {
   if (!settings.test && !settings.report && !settings.live) return;
@@ -46,7 +47,8 @@ const note = (kind, text) => {
   if (settings.test) testLog.add(kind, line);
   if (settings.report) runLog.add(kind, line);
 };
-const reports = new Reports({ put: (...a) => collection.cloud.put(...a), text: () => report(runLog), ready: () => settings.report && Boolean(collection?.cloud.connected), changed: () => showReports() });
+let reported = []; // Scans im gerade gesendeten Bericht
+const reports = new Reports({ put: (...a) => collection.cloud.put(...a), text: () => { reported = [...items]; return report(runLog); }, sent: () => { for (const i of reported) i.sent = 1; reported = []; }, ready: () => settings.report && Boolean(collection?.cloud.connected), changed: () => showReports() });
 const live = new Live({
   store: { put: text => collection.cloud.live.put(text), answer: () => collection.cloud.live.answer(), remove: () => collection.cloud.live.remove() }, connect: self.RTCPeerConnection ? offer : null, ready: () => settings.live && Boolean(collection?.cloud.connected), changed: () => showReports(),
   status: () => ({ version: APP_VERSION.number, phase: tab === "scan" ? engine?.phase ?? null : null, lit, test: settings.test, stand: settings.stand, counted: items.filter(i => i.card).length, review: items.filter(i => i.reason && !i.card).length }),
@@ -61,8 +63,8 @@ function saveSettings() { try { localStorage.setItem("einstellungen", JSON.strin
 function save() {
   reports.touch();
   try { localStorage.setItem(listName(), JSON.stringify(pictures.slim(items))); if (settings.test) localStorage.setItem("testverlauf", JSON.stringify(testLog.export())); } catch {
-    // Speicher voll: Bilder der ältesten Karten opfern, nie die Ergebnisse.
-    if (!dropImages()) { setStatus("Speicher voll – bitte Protokoll teilen und löschen", "warn"); return; }
+    // Speicher voll: erst die Texte alter Scans opfern, dann die Bilder der ältesten, nie die Ergebnisse.
+    if (!lighten(items, 50, 50) && !dropImages()) { setStatus("Speicher voll – bitte Protokoll teilen und löschen", "warn"); return; }
     save();
   }
 }
@@ -816,7 +818,7 @@ function report(log = null) {
   const run = log ?? (settings.test ? testLog : null), lines = log ? log.lines.slice(-1500) : run?.lines, gone = run ? run.dropped + run.lines.length - lines.length : 0;
   const history = run ? ["\n=== VERLAUF ===", ...(gone ? [`(${gone} ältere Zeilen entfernt)`] : []), ...lines] : [];
   return [...head, ...test, ...[...items].reverse().map((i, k) => [`\n#${k + 1} ${i.verdict ?? "nicht bewertet"}: ${i.card ? `${i.card} ${label(i.card).name}` : "–"}${i.wrong ? ` (erkannt als ${i.wrong} ${label(i.wrong).name})` : ""}${i.reason ? ` [${i.reason}]` : ""}`,
-    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}${i.levels ? `, Karte ${i.levels[0]}, Umgebung ${i.levels[1] ?? "–"}` : ""}${i.ev ? `, Belichtung ${i.ev.toFixed(1)}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}${i.net ? `, Netz ${i.net.map(l => l.join(" ")).join(", ")}` : ""}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...(i.lamp ? [`  Lampe: ${i.lamp}`] : []), ...(i.more ? i.more.map(l => `  ${l}`) : []), ...(settings.test ? [`  Uhrzeit ${new Date(i.at).toLocaleTimeString("de-DE")}, Sprache ${i.language ?? "offen"}, Ausführung ${i.finish ?? "offen"}, Schutz ${shield(i) ?? "–"}`] : []), ...i.lines.map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n")), ...history].join("\n");
+    `  ${i.attempts} Aufnahmen, Lesen ${i.ms} ms, gesamt ${i.total} ms, Kartenbreite ${i.pixels} px${i.size ? `, Karte ${i.size} % des Rahmens` : ""}${i.loose ? ", nach Text ausgerichtet" : ""}${i.bright != null ? `, Helligkeit ${i.bright}${i.lit ? " mit Licht" : ""}` : ""}${i.levels ? `, Karte ${i.levels[0]}, Umgebung ${i.levels[1] ?? "–"}` : ""}${i.ev ? `, Belichtung ${i.ev.toFixed(1)}` : ""}`, `  Vorschläge: ${i.candidates.slice(0, 4).join(", ")}`, ...(i.looks ? [`  Bild: ${i.looks.map(l => l.join(" ")).join(", ")}${i.symbol ? ` · Symbol: ${i.symbol.map(l => l.join(" ")).join(", ")}${i.net ? `, Netz ${i.net.map(l => l.join(" ")).join(", ")}` : ""}` : ""}`] : []), ...(i.shine ? [`  Ausführung: ${i.shine}`] : []), ...(i.lamp ? [`  Lampe: ${i.lamp}`] : []), ...(i.more ? i.more.map(l => `  ${l}`) : []), ...(settings.test ? [`  Uhrzeit ${new Date(i.at).toLocaleTimeString("de-DE")}, Sprache ${i.language ?? "offen"}, Ausführung ${i.finish ?? "offen"}, Schutz ${shield(i) ?? "–"}`] : []), ...(i.lines ?? []).map(l => `  ${l[1]} ${l[2]} „${l[0]}“`)].join("\n")), ...history].join("\n");
 }
 $("share").onclick = async () => {
   const text = report(), file = new File([text], "scanner-protokoll.txt", { type: "text/plain" }), order = [...items].reverse();
@@ -937,8 +939,8 @@ $("test").onchange = () => { setTest($("test").checked); $("test").checked = set
 for (const b of document.querySelectorAll("#mode button")) b.onclick = () => setTest(b.dataset.mode === "test");
 /** Schafft Platz für die Sammlung: Bilder der älteren Hälfte der Scans weichen. @returns false, wenn es keine mehr gibt */
 function room() {
-  if (!settings.test) { if (!dropImages()) return false; save(); return true; }
-  const list = stored("ergebnisse", []), shown = list.filter(i => i.image); if (!shown.length) return false;
+  if (!settings.test) { if (!lighten(items, 50, 50) && !dropImages()) return false; save(); return true; }
+  const list = stored("ergebnisse", []), shown = list.filter(i => i.image); if (!lighten(list, 50, 50) && !shown.length) return false;
   shown.slice(-Math.ceil(shown.length / 2)).forEach(i => { i.image = ""; });
   try { localStorage.setItem("ergebnisse", JSON.stringify(list)); } catch { return false; } return true;
 }

@@ -1427,3 +1427,29 @@ test("Strahlende Karten: Hinweis, dass der Glanz im Textfeld kein Reverse Holo i
   const text = (rarity, type) => { const info = { id: "swsh12-120", set: { id: "swsh12" }, category: "Pokemon", rarity, variants_detailed: [{ type, size: "standard", variantId: "a" }] }, list = variants(info); return signsOf(list[0], list, info, "ganz").text.join(" "); };
   assert.match(text("Selten, Strahlend", "holo"), /Strahlende Karten/); assert.doesNotMatch(text("Selten", "holo"), /Strahlende/);
 });
+
+test("Speicher: Von gesendeten Scans bleibt auf dem Gerät nur das Nötige", async () => {
+  const { lighten } = await import("../lib/pictures.js"), scan = (k, x = {}) => ({ id: k, card: "a-1", lines: [["Text", .1, 1]], looks: [], mark: "m", candidates: ["a-1", "b-2"], tongues: { "a-1": ["de", false], "c-3": ["en", true] }, image: "bild", finish: "flach", ...x });
+  const list = [...Array(60)].map((_, k) => scan(k, k === 55 ? { card: null, sent: 1 } : k === 56 ? {} : { sent: 1 }));
+  assert.equal(lighten(list), 8); assert.ok(list[49].lines.length && list[55].lines.length && list[56].lines.length); // die neuesten, ein offener und ein noch nicht gesendeter
+  const { lines, looks, mark, image, finish, tongues } = list[57]; assert.deepEqual([lines, looks, mark, image, finish, tongues], [[], undefined, undefined, "bild", "flach", { "a-1": ["de", false] }]);
+  assert.equal(lighten(list), 0); assert.equal(lighten([...Array(402)].map((_, k) => scan(k))), 2); // ohne Berichte höchstens 400
+});
+
+test("Abgleich: Wird drüben eine andere Karte eingetragen, bleibt keine fremde Ausführung hängen", () => {
+  const base = { id: "a", card: "base1-4", language: "de", finish: "", variant: null, condition: "", count: 1, added: 5 }, mine = { ...base, variant: "unbegrenzt", condition: "EX" }, there = { ...base, card: "cel25cc-CC002", variant: "holo", finish: "glanz" };
+  const [one] = merge([mine], [there], [base]); assert.deepEqual([one.card, one.variant, one.finish, one.condition], ["cel25cc-CC002", "holo", "glanz", "EX"]);
+  const [two] = merge([there], [mine], [base]); assert.deepEqual([two.card, two.variant, two.finish, two.condition], ["cel25cc-CC002", "holo", "glanz", "EX"]);
+});
+
+test("Sammlung: Ein Zeitpunkt gehört zu einem Exemplar, und Entfernen trifft kein fremdes", () => {
+  const T = 1798719475966, s = stampScan("x-1", T), e = (id, variant) => ({ id, card: "x-1", language: "de", finish: "", variant, condition: "", count: 1, added: T, scans: [s] });
+  const list = Collection.parse({ app: "karten-scanner", format: 1, entries: [e("a", "h"), e("b", "r")] }); assert.deepEqual(list.map(x => x.scans?.length ?? 0), [1, 0]);
+  const c = new Collection(list); c.change("b", { variant: "h" }); assert.equal(c.count, 2);
+  const d = new Collection([{ ...e("a", "h") }]); assert.equal(d.remove("weg", "x-1", T + 1000), false); assert.equal(d.count, 1);
+});
+
+test("Preise: Fällt die Datenbank aus, gilt der letzte Preis weiter", async () => {
+  const { rememberPrices } = await import("../lib/cards.js"), info = trend => ({ variants_detailed: [{ type: "normal", variantId: "n", pricing: trend ? { cardmarket: { trend, idProduct: 1, updated: "2026-12-31" } } : null }] });
+  const now = info(null); rememberPrices(now, info(3)); assert.deepEqual([priceOf(now, "n").trend, priceOf(now, "n").updated], [3, "2026-12-31"]); const fresh = info(4); rememberPrices(fresh, info(3)); assert.equal(priceOf(fresh, "n").trend, 4);
+});
