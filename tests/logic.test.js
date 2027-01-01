@@ -1530,3 +1530,10 @@ test("Neue Version: bricht das Laden ab, bleibt die alte vollständig; sonst ist
   fails = () => false; const next = start("1.1.0"); await run(next, "install"); await run(next, "activate"); fails = () => true;
   assert.match(await get(next, "/app.js"), /1\.1\.0/); assert.equal(await get(next, "/lib/neu.js"), "/lib/neu.js 1.1.0"); assert.deepEqual([...stores.keys()], ["v1.1.0"]);
 });
+
+test("Mehrere Karten auf einmal: Sprache, Zustand und Bestätigung", () => {
+  const c = new Collection([{ id: "a", card: "x-1", language: "de", guess: true, count: 2, added: 1 }, { id: "b", card: "x-2", language: "en", count: 1, added: 1 }, { id: "c", card: "x-3", language: "de", count: 1, added: 1 }].map(e => ({ finish: "flach", variant: "n", condition: "", ...e })));
+  assert.deepEqual(c.setAll(["a", "b", "c"], { language: "en" }, e => e.card !== "x-3"), { changed: 2, left: 1 }); assert.equal(c.get("a").language, "en"); assert.equal(c.get("a").guess, undefined); assert.equal(c.get("c").language, "de"); assert.equal(c.count, 4);
+  assert.equal(c.setAll(["a", "b"], e => ({ condition: e.card === "x-1" ? "EX" : "NM" })).changed, 3); assert.equal(c.get("a").condition, "EX");
+  assert.deepEqual(c.setAll(["a"], { sure: true }), { changed: 2, left: 0 }); assert.deepEqual(c.setAll(["a"], { sure: true }), { changed: 0, left: 0 });
+});

@@ -101,6 +101,12 @@ export class CollectionView {
     $("choose").onclick = () => pick(!this.picking); $("chosenDone").onclick = () => pick(false);
     $("chosenAll").onclick = () => { const all = this.shown.every(id => this.picking.has(id)); this.picking = new Set(all ? [] : this.shown); this.render(); };
     for (const b of document.querySelectorAll("#chosenKinds button")) b.onclick = () => this.markAll([...this.picking], b.dataset.kind, b.textContent);
+    const menu = (id, title, list, apply) => { const s = $(id); s.replaceChildren(new Option(title, "-"), ...list.map(([v, t]) => new Option(t, v))); s.onchange = () => { const v = s.value, t = s.selectedOptions[0].text; s.value = "-"; if (v !== "-") apply(v, t); }; };
+    // Manche Sprachen haben zwei Kürzel. Es gilt das, in dem es die Karte gibt.
+    const as = (e, name) => Object.keys(this.languages).find(l => this.languages[l] === name && (e.card.startsWith("energie-") || this.matcher.byID.get(e.card)?.names[l]));
+    menu("chosenLanguage", "Sprache", [...new Set(Object.values(this.languages))].map(n => [n, n]), name => this.setAll(e => ({ language: as(e, name) }), name, { allowed: e => !!as(e, name), why: "weil es diese Karte in der Sprache nicht gibt" }));
+    menu("chosenCondition", "Zustand", CONDITIONS, (condition, name) => this.setAll(e => ({ condition, ...(e.damage ? { damage: { ...e.damage, seen: true } } : {}) }), name));
+    $("chosenSure").onclick = () => this.setAll({ sure: true }, "Ausführung stimmt", { allowed: e => !!e.variant, why: "weil die Ausführung noch offen ist" });
     $("plain").onclick = () => this.markAll(this.collection.entries.filter(e => this.row(e).open).map(e => e.id), "normal", "Normal");
     $("chosenDelete").onclick = () => this.discardChosen();
     $("wipeOpen").onclick = () => this.askWipe(); $("wipeSave").onclick = () => this.export();
@@ -359,7 +365,7 @@ export class CollectionView {
     this.shown = rows.map(r => r.entry.id);
     if (this.picking) for (const id of this.picking) if (!this.collection.get(id)) this.picking.delete(id);
     const chosen = this.picking ? this.collection.entries.filter(e => this.picking.has(e.id)).reduce((n, e) => n + e.count, 0) : 0;
-    document.body.classList.toggle("choosing", !!this.picking); $("choose").hidden = !!this.picking; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen; for (const b of document.querySelectorAll("#chosenKinds button")) b.disabled = !chosen;
+    document.body.classList.toggle("choosing", !!this.picking); $("choose").hidden = !!this.picking; $("chosen").hidden = !this.picking; $("chosenText").textContent = this.picking ? chosen ? `${chosen} ${chosen === 1 ? "Karte" : "Karten"} gewählt` : "Karten antippen" : ""; $("chosenDelete").disabled = !chosen; for (const b of document.querySelectorAll("#chosenKinds button, #chosenMore > *")) b.disabled = !chosen;
     // Vorhandene Kacheln behalten, damit Bilder beim Aktualisieren nicht flackern.
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
     $("cards").replaceChildren(...groups.slice(0, this.limit).map(({ rows, count, kind: same }) => {
@@ -487,9 +493,18 @@ export class CollectionView {
   markAll(ids, kind, name) {
     const many = n => n === 1 ? "1 Karte" : `${n.toLocaleString("de-DE")} Karten`, n = this.collection.entries.filter(e => ids.includes(e.id)).reduce((s, e) => s + e.count, 0);
     if (!n || !confirm(`${many(n)} auf „${name}“ stellen?`)) return;
-    const before = structuredClone(this.collection.entries), { changed, left } = this.collection.markAll(ids, kind, id => this.cards.info(id)), total = this.collection.count;
+    this.several(name, "weil es diese Ausführung nicht oder mehrfach gibt", () => this.collection.markAll(ids, kind, id => this.cards.info(id)));
+  }
+  /** Sprache, Zustand oder Bestätigung für alle gewählten Karten */
+  setAll(values, name, { allowed, why = "" } = {}) {
+    const ids = [...this.picking], n = this.collection.entries.filter(e => ids.includes(e.id)).reduce((s, e) => s + e.count, 0);
+    if (!n || !confirm(`${n === 1 ? "1 Karte" : `${n.toLocaleString("de-DE")} Karten`}: „${name}“ eintragen?`)) return;
+    this.several(name, why, () => this.collection.setAll(ids, values, allowed));
+  }
+  several(name, why, work) {
+    const many = n => n === 1 ? "1 Karte" : `${n.toLocaleString("de-DE")} Karten`, before = structuredClone(this.collection.entries), { changed, left } = work(), total = this.collection.count;
     this.picking = null; if (changed) this.save(); this.render();
-    if (left) alert(`${many(changed)} auf „${name}“ gestellt. Bei ${left === 1 ? "einer" : left} geht das nicht, weil es diese Ausführung nicht oder mehrfach gibt. ${left === 1 ? "Sie bleibt" : "Sie bleiben"}, wie ${left === 1 ? "sie ist" : "sie sind"}.`);
+    if (left) alert(`${many(changed)} auf „${name}“ gestellt. Bei ${left === 1 ? "einer" : left} geht das nicht, ${why}. ${left === 1 ? "Sie bleibt" : "Sie bleiben"}, wie ${left === 1 ? "sie ist" : "sie sind"}.`);
     if (changed) this.offerUndo(`${many(changed)}: ${name}`, () => { if (this.collection.count === total) this.collection.entries = before; else alert("Inzwischen sind Karten dazugekommen. Das lässt sich nicht mehr zurücknehmen."); });
   }
   discardChosen() {
