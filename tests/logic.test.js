@@ -1338,3 +1338,14 @@ test("FireRed & LeafGreen: Folie im Bild zählt nur, wenn sie klar zu sehen ist"
   assert.equal(finishOf({ foil, pattern: null }, info), "reverse"); for (const m of [matt, hard, null]) assert.equal(finishOf({ foil: m, pattern: null }, info), ""); // Kratzer und hartes Licht liegen auch auf dem Textfeld
   assert.equal(finishOf({ foil, pattern: null }, { ...info, set: { id: "ex4" } }), "");
 });
+
+test("EX-Serie: Set-Logo mit durchsichtigen Ecken wird gefunden, bei Energien bleibt die Ausführung offen, „Holo“ für alle klappt auch ohne Logo", async () => {
+  const { stampOf, finishOf } = await import("../lib/shine.js"), { Collection, variants } = await import("../lib/collection.js"), W = 360, H = 504, lw = 120, lh = 50;
+  const ring = (x, y) => ((x - 60) / 58) ** 2 + ((y - 25) / 23) ** 2 <= 1, ink = (x, y) => (x >> 3) + (y >> 3) & 1 ? 245 : 60, logo = { data: new Uint8ClampedArray(lw * lh * 4), width: lw, height: lh };
+  for (let y = 0; y < lh; y++) for (let x = 0; x < lw; x++) if (ring(x, y)) { logo.data.fill(ink(x, y), (y * lw + x) * 4, (y * lw + x) * 4 + 3); logo.data[(y * lw + x) * 4 + 3] = 255; } // außerhalb: schwarz und durchsichtig
+  const art = (x, y) => 150 + 40 * Math.sin(x / 9) * Math.cos(y / 7), target = Float32Array.from({ length: W * H }, (_, i) => art(i % W, i / W | 0)), card = on => { const data = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const u = x - 205, v = y - 178, a = on && u >= 0 && v >= 0 && u < lw && v < lh && ring(u, v) ? ink(u, v) * 0.7 + art(x, y) * 0.3 : art(x, y); data.fill(a, (y * W + x) * 4, (y * W + x) * 4 + 3); data[(y * W + x) * 4 + 3] = 255; } return { data, width: W, height: H }; };
+  const on = stampOf({ card: card(true), target }, logo).over, off = stampOf({ card: card(false), target }, logo).over, ex15 = { set: { id: "ex15" }, category: "Pokémon" };
+  assert.equal(finishOf({ stamp: on }, ex15), "reverse"); assert.equal(finishOf({ stamp: off }, ex15), "flach"); assert.equal(finishOf({ stamp: off }, { ...ex15, category: "Energie" }), "");
+  const info = { id: "ex6-3", set: { id: "ex6" }, variants_detailed: [{ type: "normal", variantId: "n" }, { type: "holo", foil: "energy", variantId: "r" }] }, v = variants(info).find(v => v.id === "r"); assert.ok(v.inPicture && v.type === "reverse"); // die Datenbank führt sie als „holo“
+  for (const type of ["holo", "reverse"]) { const c = new Collection([]), e = c.add({ card: "ex6-3", language: "de", at: 1 }); assert.deepEqual(c.markAll([e.id], type, () => info), { changed: 1, left: 0 }); }
+});

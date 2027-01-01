@@ -223,13 +223,14 @@ export class CollectionView {
     x.drawImage(picture, 0, 0, 600, 825); picture.close();
     const mark = stamped ? await load(`https://assets.tcgdex.net/en/ex/${info.set.id}/logo.webp`) : null; let logo = null;
     if (stamped && !mark?.ok) return { note: "offen, Logo des Sets nicht geladen" };
-    if (mark) { const p = await createImageBitmap(await mark.blob()), l = element("canvas", { width: p.width, height: p.height }), y = l.getContext("2d", { willReadFrequently: true }); y.drawImage(p, 0, 0); logo = { data: y.getImageData(0, 0, p.width, p.height).data, width: p.width, height: p.height }; p.close(); l.width = 0; }
+    if (mark) { const p = await createImageBitmap(await mark.blob()), l = element("canvas", { width: Math.min(200, p.width), height: Math.round(Math.min(200, p.width) * p.height / p.width) }), y = l.getContext("2d", { willReadFrequently: true }); y.imageSmoothingQuality = "high"; y.drawImage(p, 0, 0, l.width, l.height); logo = { data: y.getImageData(0, 0, l.width, l.height).data, width: l.width, height: l.height }; p.close(); l.width = 0; }
     const result = await compare({ data: x.getImageData(0, 0, 600, 825).data, width: 600, height: 825 }, { logo, foil: info.set?.id === "ex6" }), sure = finishOf(result, info), measured = /^(sv|me|swsh)\d/.test(card) && !/^(Energie|Energy)$/i.test(info.category ?? "");
     // Wo Reverse-Karten gemessen sind, gilt die Annahme nur im harten Licht und bei kleinem Preisunterschied.
     const finish = sure || (!stamped && !(info.set?.id === "ex6" && (result?.match < 0.8 || result?.foil?.left >= 5.8 || result?.foil?.same < 0.8)) && calm(result) && (!measured || result.base >= RAISED && assumed(info, language)) ? "annahme" : "");
     const number = v => v == null ? "–" : v.toFixed(2), note = `Zahnrad ${number(result?.wheel)}, Muster ${number(result?.pattern)}, Übereinstimmung ${number(result?.match)}, Schärfe ${number(result?.sharp)}${stamped ? `, Set-Logo ${number(result?.stamp)}` : ""}${result?.foil ? `, Folie im Bild ${number(result.foil.left)}/${number(result.foil.same)}/${number(result.foil.text)}` : ""}${result?.base >= RAISED ? `, Licht hebt alle auf ${number(result.base)}` : ""} → ${finish || "offen"}`;
-    if (!finish) return { note, reading: { ...result, info } };
-    return { ...enter(finish, note, result?.wheel >= WHEEL_SURE), reading: { ...result, info } };
+    const reading = stamped ? undefined : { ...result, info }; // verglichen mit dem englischen Bild: sagt nichts über das Licht
+    if (!finish) return { note, reading };
+    return { ...enter(finish, note, result?.wheel >= WHEEL_SURE), reading };
   }
 
   /** Lädt das Originalbild, möglichst in der Sprache der Karte. text: Schrift ist dieselbe */
@@ -328,7 +329,7 @@ export class CollectionView {
     for (const b of document.querySelectorAll("#filters button")) { const f = b.dataset.filter; const n = all.reduce((n, r) => fits(r, f) ? n + r.entry.count : n, 0); b.setAttribute("aria-pressed", f === this.filter); b.textContent = `${names[f]} ${n}`; b.hidden = !n && f !== this.filter && ["steigt", "faellt", "sprache", "premium", "schaden"].includes(f); }
     const worth = [count, total, loaded, all.length].join("|"); if (all.length && this.worthShown !== worth && (!this.updating || !this.worthShown)) { this.worthShown = worth; this.renderWorth(); } // nicht bei jedem Buchstaben der Suche neu rechnen
     const rows = all.filter(r => fits(r, this.filter) && (!$("bySet").value || r.card.set.id === $("bySet").value)
-      && fitsWords(words, [...Object.values(r.card.names), r.card.name, r.card.set.name, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? ""].map(keyOf), r.card.local));
+      && fitsWords(words, [...Object.values(r.card.names), r.card.name, r.card.set.name, `${r.card.local}${r.card.set.official}`, rarityOf(r.info) ?? "", this.variantName(r) ?? "", variants(r.info).find(v => v.id === r.entry.variant)?.inPicture ? "Reverse Holo" : ""].map(keyOf), r.card.local));
     const order = { neu: (a, b) => b.entry.added - a.entry.added, wert: (a, b) => (b.worth ?? -1) - (a.worth ?? -1), name: (a, b) => byName.compare(a.card.name, b.card.name), nummer: (a, b) => byName.compare(a.card.set.name, b.card.set.name) || byName.compare(a.card.set.id, b.card.set.id) || byNumber.compare(a.card.local, b.card.local) }[$("sort").value];
     rows.sort(order);
     const assumed = this.filter === "sprache" ? rows.filter(r => r.entry.guess) : [], tongues = [...new Set(assumed.map(r => this.languages[r.entry.language]))];
