@@ -747,7 +747,7 @@ test("Stempel der 1. Auflage: finden, eintragen, Preis zuordnen", async () => {
   const e = c.judge(a.id, "x", "stempel", blitza); assert.deepEqual([e.variant, e.count, c.count], ["e", 1, 2]); assert.equal(Collection.parse(c.export()).find(x => x.variant).finish, "stempel");
 });
 test("Datenbank nennt pauschal nur Normal: Ausführungen vom US-Markt, gespeicherte Karten bleiben zugeordnet", () => {
-  const card = (keys, more = {}) => ({ set: { id: "sm8" }, category: "Pokémon", variants_detailed: [{ type: "normal", variantId: "generated" }], pricing: { cardmarket: { idProduct: 5, trend: .11, "trend-holo": .38 }, tcgplayer: keys && Object.fromEntries([["unit", "USD"], ["updated", "x"], ...keys.map(k => [k, { marketPrice: 1 }])]) }, ...more }), look = i => variants(i).map(v => `${v.name}/${v.id}`);
+  const card = (keys, more = {}) => ({ set: { id: "sm8" }, category: "Pokémon", variants_detailed: [{ type: "normal", variantId: "generated" }], pricing: { cardmarket: { idProduct: 5, trend: .11, "trend-holo": .38 }, tcgplayer: keys && Object.fromEntries([["unit", "USD"], ["updated", "x"], ...keys.map(k => [k, { marketPrice: 1 }])]) }, ...more }), look = i => variants(i).filter(v => !v.extra).map(v => `${v.name}/${v.id}`);
   const common = card(["normal", "reverse-holofoil"]);
   assert.deepEqual(look(common), ["Normal/generated", "Reverse Holo/generated-reverse"]); assert.equal(settledVariant(common), null);
   assert.deepEqual(["generated", "generated-reverse"].map(v => priceOf(common, v).trend), [.11, .38]); assert.equal(settledVariant(common, "reverse"), "generated-reverse");
@@ -1355,4 +1355,15 @@ test("Ein Aufdruck, den jede Ausführung trägt, ist kein Sonderdruck: 30er-Kart
   assert.deepEqual(settled({ id: "30th-001", set: { id: "30th" }, variants_detailed: [{ type: "Normal", size: "Standard", stamp: ["30th-anniversary"], variantId: "a", pricing: price(0.04) }] }), ["Normal", 0.04]);
   assert.deepEqual(settled({ id: "mep-001", set: { id: "mep" }, variants_detailed: [{ type: "holo", stamp: ["set-logo"], variantId: "a", pricing: price(23) }, { type: "holo", stamp: ["set-logo", "staff"], variantId: "b", pricing: price(90) }] }), ["Holo", 23]);
   assert.deepEqual(settled({ id: "sv01-001", set: { id: "sv01" }, variants_detailed: [{ type: "normal", variantId: "a", pricing: price(1) }, { type: "normal", stamp: ["staff"], variantId: "b", pricing: price(50) }] }), ["Normal", 1]); // gibt es sie auch ohne, bleibt der Aufdruck etwas Besonderes
+});
+
+test("Holo aus einer Kollektion: von Hand wählbar, nie von selbst eingetragen, ohne Preis", async () => {
+  const { Collection, EXTRA, variants, priceOf, valueOf, settledVariant, assumed } = await import("../lib/collection.js"), m = { cardmarket: { trend: 0.07, "trend-holo": 0.11, idProduct: 1 } };
+  const info = { id: "sv01-036", set: { id: "sv01" }, pricing: m, variants_detailed: [{ type: "reverse", variantId: "r" }, { type: "normal", variantId: "n" }] }, names = i => variants(i).map(v => v.name);
+  assert.deepEqual(names(info), ["Reverse Holo", "Normal", "Holo · Sonderauflage"]); assert.equal(priceOf(info, EXTRA), null); assert.equal(assumed(info), "n");
+  for (const f of ["glanz", "normal", "reverse", "flach", "annahme", ""]) assert.notEqual(settledVariant(info, f), EXTRA);
+  const c = new Collection([]), e = c.add({ card: "sv01-036", language: "de", at: 1 }); c.change(e.id, { variant: EXTRA }); assert.equal(valueOf(info, c.entries[0]).value, null);
+  const back = Collection.parse(JSON.parse(JSON.stringify(c.export()))); assert.equal(back[0].variant, EXTRA); // übersteht die Sicherung
+  const only = { id: "x-1", set: { id: "x" }, variants_detailed: [{ type: "normal", variantId: "n" }] }, d = new Collection([]); d.add({ card: "x-1", language: "de", at: 1 }); d.settle("x-1", only); assert.equal(d.entries[0].variant, "n"); // die einzige Ausführung steht weiter von selbst fest
+  assert.deepEqual(names({ id: "y-1", set: { id: "y" }, variants_detailed: [{ type: "holo", variantId: "h" }, { type: "reverse", variantId: "r" }] }), ["Holo", "Reverse Holo"]); // gibt es sie ohnehin als Holo, kommt nichts dazu
 });

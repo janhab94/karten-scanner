@@ -160,7 +160,7 @@ export class CollectionView {
   /** Ausführungen, die es von einer gescannten Karte gibt, mit Preis je Stück */
   kinds(id, card, at) {
     const e = this.#scanned(id, card, at), info = this.cards.info(card); if (!e || !info) return [];
-    return variants(info).filter(v => !v.special || v.id === e.variant).map(v => { const value = priceOf(info, v.id)?.trend; return { id: v.id, name: v.name, now: v.id === e.variant, price: value == null ? "kein Preis" : euro(value) }; });
+    return variants(info).filter(v => !v.special || v.extra || v.id === e.variant).map(v => { const value = priceOf(info, v.id)?.trend; return { id: v.id, name: v.name, now: v.id === e.variant, price: value == null ? "kein Preis" : euro(value) }; });
   }
   setKind(id, card, at, variant) { const e = (this.trial ?? this.collection).setVariant(id, card, at, variant); if (e && !this.trial) this.save(); return e?.id ?? null; }
 
@@ -270,7 +270,7 @@ export class CollectionView {
   card(id) { return this.matcher.byID.get(id) ?? { id, name: id, local: "", set: { name: "", official: 0, id: "" }, names: {} }; }
   row(entry) {
     const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry), worth = worthOf(price.value, entry, this.shares());
-    return { entry, card, info, price, worth, cut: worth !== price.value, wear: wearOf(entry), move: moveOf(info, entry), guard: protection(price, this.limits(), shinyOf(info, entry)), options: variants(info), open: !entry.variant && variants(info).length > 1 };
+    return { entry, card, info, price, worth, cut: worth !== price.value, wear: wearOf(entry), move: moveOf(info, entry), guard: protection(price, this.limits(), shinyOf(info, entry)), options: variants(info), open: !entry.variant && variants(info).filter(v => !v.extra).length > 1 };
   }
   /** Bild mit nachgestelltem Glanz der Ausführung. */
   shiny(entry, info, variant, large = false) {
