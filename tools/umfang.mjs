@@ -12,6 +12,7 @@ const areas = [
   [/^analyse\/|^lib\/(live|peer)\.js$/, ["analyse"]],
   [/^app\.js$/, ["startseite", "sammlung", "handgriffe", "zustand", "scanner", "stapel", "rueckkehr", "glanz", "ausschnitt", "verrutscht", "rand", "testmodus", "lernen", "analyse"]],
   [/^lib\/(engine|framing|light|pile|tones)\.js$/, ["scanner", "stapel", "ausschnitt", "verrutscht", "rand", "glanz", "testmodus"]],
+  [/^lib\/tilt\.js$/, ["sammlung"]],
   [/^lib\/(foil|picture-foil|shine|wheel|stamp)\.js$/, ["glanz", "scanner"]],
   [/^(training|lib\/learned)\.js$/, ["lernen"]],
   [/^(damage-check|damage-worker|check-worker)\.js$|^lib\/(damage|creases|edgenet|condition)\.js$|^data\/(damage|edge|side)\.onnx$/, ["schaeden", "sammlung"]],

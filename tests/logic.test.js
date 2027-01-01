@@ -228,11 +228,19 @@ test("Sammlung: Sicherung und Tagesstände", () => {
   assert.equal(variants({ variants: { holo: true, normal: false } })[0].name, "Holo");
 });
 
-const { shineOf, windowOf } = await import("../lib/foil.js");
-test("Der Glanz sitzt auf dem Bild: Trainerkarten haben es tiefer", () => {
-  const top = (id, category) => windowOf({ set: { id }, category })[1];
-  assert.deepEqual([top("sv02", "Trainer"), top("sv02", "Pokémon"), top("base1", "Trainer"), top("base1", "Pokemon"), top("ex6", "Pokemon"), top("SV7", "Pokemon"), windowOf(null)[1]], [14.3, 9.7, 22.7, 11.4, 9.3, 9.7, 9.7]);
+const { fullArt, labelOf, shineOf } = await import("../lib/foil.js");
+test("Vollbild nur, wo Set und Seltenheit es sicher sagen", () => {
+  const card = (id, rarity, official = 198) => { const [set, localId] = id.split(/-(?=[^-]+$)/); return fullArt({ id, localId, rarity, set: { id: set, cardCount: { official } } }); };
+  assert.deepEqual([card("30th-c-021", "Keine", 30), card("sv01-227", "Ultra Selten"), card("sv01-206", "Selten, Illustration"), card("swsh12-172", "Ultra Selten", 195), card("swsh12tg-TG26", "Vollkunsttrainer", 30), card("swsh9-174", "Versteckt Selten", 172), card("SV4a-327", "Shiny Ultra Rare", 190)], Array(7).fill(true));
+  assert.deepEqual([card("30th-c-022", "Keine", 30), card("sv01-019", "Doppelselten"), card("swsh11-056", "Holografisch Selten V", 196), card("xy1-2", "Ultra Selten", 146), card("sm1-35", "Ultra Selten", 149), card("ex7-97", "Ultra Selten", 109), card("svp-001", "Promo"), fullArt(null)], Array(8).fill(false));
 });
+test("Etikett am Etui", () => {
+  const info = { id: "sv01-1", localId: "1", category: "Pokémon", rarity: "Selten", set: { id: "sv01", cardCount: { official: 198 } } }, say = (v, i = info) => { const l = labelOf(i, v); return l && `${l.text}/${l.tone}`; };
+  assert.deepEqual([say({ type: "normal" }), say({ type: "holo" }), say({ type: "reverse" }), say({ type: "reverse", foil: "Pokéball" }), say({ type: "reverse", foil: "Meisterball" }), say({ type: "holo", foil: "Kosmos" }), say({ type: "holo", foil: "Gold" }), say({ type: "metal" }), say(undefined), say({ type: "holo" }, { ...info, rarity: "Selten, Illustration" }), say({ type: "reverse", foil: "Energie" }, { ...info, category: "Energie" })],
+    ["Normal/normal", "Holo/holo", "Reverse Holo/reverse", "Pokéball/reverse", "Meisterball/reverse", "Kosmos/holo", "Gold/gold", "Metall/gold", null, "Vollbild/gold", "Energie/reverse"]);
+});
+const { place } = await import("../lib/tilt.js");
+test("Finger auf der Karte bleibt zwischen 0 und 1", () => { const box = { left: 100, top: 50, width: 200, height: 280 }; assert.deepEqual([place(200, 190, box), place(0, 999, box)], [[.5, .5], [0, 1]]); });
 test("Glanz: Bereich und Muster je Ausführung", () => {
   const info = { category: "Pokémon", rarity: "Selten" }, look = (i, v) => Object.values(shineOf(i, v)).join("/");
   assert.deepEqual([look(info, { type: "normal" }), look(info, { type: "holo" }), look(info, { type: "reverse", foil: "Pokéball" }), look(info, { type: "reverse", foil: "Meisterball" }), look({ ...info, rarity: "Selten, besondere Illustration" }, { type: "holo" }), look({ category: "Trainer", rarity: "Hyperselten" }, { type: "holo", foil: "Gold" }), look(info, undefined)],

@@ -7,7 +7,8 @@ import { useExtraPrices } from "./lib/extra-prints.js";
 import { assumed, Collection, CONDITIONS, dearer, facts, fitsWords, guardText, MOVE, moveOf, priceOf, PROTECTION, protection, rarityOf, readScan, sameKind, settledVariant, SHARES, shinyOf, smoothReverse, stampScan, together, valueOf, variants, wearOf, worthByDay, worthOf } from "./lib/collection.js";
 import { findings, grade } from "./lib/condition.js";
 import { areas, spots, suggestion } from "./lib/damage.js";
-import { shineOf, windowOf } from "./lib/foil.js";
+import { labelOf, shineOf } from "./lib/foil.js";
+import { Tilt } from "./lib/tilt.js";
 import { calm, finishOf, RAISED, WHEEL_SURE } from "./lib/shine.js";
 import { key } from "./lib/text.js";
 import { repair, repairOf } from "./lib/unstamp.js";
@@ -59,6 +60,7 @@ const gradeWord = g => CONDITIONS.find(c => c[0] === g)[1].match(/\((.+)\)/)[1],
 export class CollectionView {
   /** @param matcher Katalog @param languages Kürzel → Name @param photoOf card-ID → eigenes Bild aus der Scanliste */
   constructor(matcher, languages, photoOf, message, { analyse = null, pick = null, teach = null, limits = () => ({}), priced = () => {}, emptied = () => () => {}, room = () => false } = {}) {
+    this.tilt = new Tilt($("detail"));
     this.emptied = emptied; this.room = room;
     this.matcher = matcher; this.analyse = analyse; this.pick = pick; this.teach = teach; this.limits = limits; this.priced = priced; this.languages = languages; this.photoOf = photoOf; this.message = message;
     this.cards = new Cards(matcher.byID); this.filter = "alle"; this.failed = 0; this.visible = false; this.limit = 120;
@@ -299,10 +301,23 @@ export class CollectionView {
     const card = this.card(entry.card), info = this.cards.info(entry.card), price = valueOf(info, entry), worth = worthOf(price.value, entry, this.shares());
     return { entry, card, info, price, worth, cut: worth !== price.value, wear: wearOf(entry), move: moveOf(info, entry), guard: protection(price, this.limits(), shinyOf(info, entry)), options: variants(info), dearer: dearer(info, entry), open: !entry.variant && variants(info).filter(v => !v.extra).length > 1 };
   }
-  /** Bild mit nachgestelltem Glanz der Ausführung. */
-  shiny(entry, info, variant, large = false) {
+  /** Was auf dem Etikett steht. Nur Feststehendes: Ist die Ausführung offen, steht das da. */
+  label(r, variant = r.options.find(v => v.id === r.entry.variant)) {
+    return labelOf(r.info, variant) ?? (r.entry.finish === "stempel" && !r.entry.variant ? { text: "1. Auflage", tone: "normal" } : r.open ? { text: "Offen", tone: "open" } : { text: "", tone: "normal" });
+  }
+  /** Karte im Etui: Das Etikett nennt die Ausführung. Mit `film` schillern dazu die hellen Stellen des Kartenbilds. */
+  encased(r, variant, { film = false, large = false } = {}) {
+    const { text, tone } = this.label(r, variant), card = this.shiny(r.entry, r.info, variant, large, film);
+    return element("div", { className: `case ${tone}` }, element("span", { className: "label", textContent: text }), card);
+  }
+  /** Kartenbild mit Folie. Als Maske dient das Bild selbst, deshalb kann nichts verrutschen. */
+  shiny(entry, info, variant, large, film) {
     const box = element("div", { className: "foil" }, this.picture(entry, info, large, variant)), { area, pattern } = shineOf(info, variant);
-    if (area) { const [l, t, r, b] = windowOf(info); box.append(element("i", { className: `shine ${area} ${pattern}`, style: `--l:${l}%;--t:${t}%;--r:${r}%;--b:${b}%` })); }
+    if (film && area) {
+      const img = box.querySelector("img:not(.own)"), put = () => { if (!img.naturalWidth || img.style.visibility) return; box.style.setProperty("--art", `url("${img.currentSrc || img.src}")`); box.classList.add("lit"); };
+      box.append(element("i", { className: `film ${area}` }, element("i", {}))); if (/^(kosmos|pokeball|meisterball)$/.test(pattern)) box.append(element("i", { className: `pattern ${pattern} ${area}` }));
+      img?.addEventListener("load", () => setTimeout(put)); // nach dem Ausbessern des Stempels, das an `onload` hängt
+    }
     if (logoReverse(info, variant)) box.append(element("img", { className: "logo", alt: "", crossOrigin: "anonymous", loading: "lazy", src: `https://assets.tcgdex.net/en/ex/${info.set.id}/logo.webp`, onerror: e => e.target.remove() }));
     return box;
   }
@@ -375,11 +390,11 @@ export class CollectionView {
     const old = new Map([...$("cards").children].map(li => [li.dataset.id, li]));
     $("cards").replaceChildren(...groups.slice(0, this.limit).map(({ rows, count, kind: same }) => {
       const r = rows[0], ids = rows.map(x => x.entry.id), values = rows.map(x => x.worth).filter(v => v != null), low = values.length ? Math.min(...values) : null, from = rows.some(x => x.price.value != null && !x.price.exact) || new Set(values).size > 1;
-      const variant = [...new Set(rows.map(x => this.variantName(x)).filter(Boolean))].join(", ") || null, wear = rows.some(x => x.wear === "?") ? "?" : Object.keys(SHARES).findLast(c => rows.some(x => x.wear === c)) ?? null, price = `${low == null ? "" : from ? "ab " : r.cut ? "ca. " : ""}${low == null ? "kein Preis" : euro(low)}`, picked = this.picking ? ids.every(id => this.picking.has(id)) : null, state = [picked, count, ids, variant, price, wear, r.move?.way && r.move.percent, r.info?.image, r.card.name].join("|");
+      const variant = [...new Set(rows.map(x => this.variantName(x)).filter(Boolean))].join(", ") || null, wear = rows.some(x => x.wear === "?") ? "?" : Object.keys(SHARES).findLast(c => rows.some(x => x.wear === c)) ?? null, price = `${low == null ? "" : from ? "ab " : r.cut ? "ca. " : ""}${low == null ? "kein Preis" : euro(low)}`, picked = this.picking ? ids.every(id => this.picking.has(id)) : null, tag = this.label(r), more = variant && ![tag.text, "Ausführung offen"].includes(variant) ? variant : null, state = [picked, count, ids, variant, tag.text, price, wear, r.move?.way && r.move.percent, r.info?.image, r.card.name].join("|");
       const before = old.get(same);
       if (before?.dataset.state === state) return before;
-      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } if (this.span) { this.pickSpan(ids[0]); return; } for (const id of ids) picked ? this.picking.delete(id) : this.picking.add(id); this.render(); } }, this.shiny(r.entry, r.info, r.options.find(v => v.id === r.entry.variant)), count > 1 ? element("span", { className: "times", textContent: `×${count}`, ariaLabel: `${count} Stück` }) : null, wear ? element("span", { className: `wear${wear === "?" ? " ask" : ""}`, textContent: wear, ariaLabel: wear === "?" ? "Möglicher Schaden, bitte anschauen" : `Zustand: ${gradeWord(wear)}` }) : null,
-        element("strong", { textContent: r.card.name }), element("small", { className: "set", textContent: setLine(r.card) }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, variant ? element("small", { className: rows.some(x => x.open) ? "open" : shineOf(r.info, r.options.find(v => v.id === r.entry.variant)).area ? "foiled" : "plain", textContent: variant }) : null));
+      const li = element("li", {}, element("button", { type: "button", ariaPressed: picked, onclick: () => { if (!this.picking) { this.show1(r.entry.id); return; } if (this.span) { this.pickSpan(ids[0]); return; } for (const id of ids) picked ? this.picking.delete(id) : this.picking.add(id); this.render(); } }, this.encased(r, r.options.find(v => v.id === r.entry.variant)), count > 1 ? element("span", { className: "times", textContent: `×${count}`, ariaLabel: `${count} Stück` }) : null, wear ? element("span", { className: `wear${wear === "?" ? " ask" : ""}`, textContent: wear, ariaLabel: wear === "?" ? "Möglicher Schaden, bitte anschauen" : `Zustand: ${gradeWord(wear)}` }) : null,
+        element("strong", { textContent: r.card.name }), element("small", { className: "set", textContent: setLine(r.card) }), element("span", { className: "price", textContent: price }), r.move?.way ? element("small", { className: r.move.way > 0 ? "up" : "down", textContent: `${r.move.way > 0 ? "▲" : "▼"} ${percent(r.move.percent)}` }) : null, more ? element("small", { className: rows.some(x => x.open) ? "open" : "kind", textContent: more }) : null));
       li.dataset.id = same; li.dataset.state = state;
       return li;
     }));
@@ -395,7 +410,7 @@ export class CollectionView {
   // MARK: Einzelansicht
 
   show1(id) {
-    this.open = id; this.renderDetail(); $("detail").showModal(); $("detail").scrollTop = 0;
+    this.open = id; this.renderDetail(); $("detail").showModal(); this.tilt.sweep(); $("detail").scrollTop = 0;
     const entry = this.collection.get(id), card = entry.card, again = () => { if (this.open && this.collection.get(this.open)?.card === card) this.renderDetail(); };
     (async () => {
       if (this.cards.isStale(card)) { const info = await this.cards.load(card); if (info && this.collection.settle(card, info)) this.save(); again(); }
@@ -623,10 +638,10 @@ export class CollectionView {
       if (entry.count === 1 && !confirm(`${card.name} aus der Sammlung entfernen?`)) return;
       this.collection.setCount(entry.id, entry.count - 1); this.save(); this.renderDetail();
     } }), element("output", { textContent: entry.count }), element("button", { type: "button", textContent: "+", ariaLabel: "Eine Karte mehr", onclick: () => { this.collection.more(entry.id); this.save(); this.renderDetail(); if (entry.check || entry.damage) alert("Die weitere Karte steht als eigener Eintrag in der Sammlung, weil der geprüfte Zustand nur für diese hier gilt."); } }));
-    const parts = [element("div", { className: "large" }, this.shiny(entry, info, options.find(v => v.id === entry.variant), true))];
+    const parts = [element("div", { className: "large" }, this.encased(r, options.find(v => v.id === entry.variant), { film: true, large: true }))];
     const title = element("div", { className: "title" }, element("h2", { textContent: card.name }),
       element("p", { className: "sub", textContent: setLine(card) })); parts.push(title);
-    const badges = [rarityOf(info), this.variantName(r)].filter(Boolean);
+    const rarity = rarityOf(info), badges = [/^(keine|none)$/i.test(rarity ?? "") ? null : rarity, this.variantName(r)].filter(Boolean);
     if (badges.length) title.append(element("p", { className: "badges" }, ...badges.map(t => element("span", { textContent: t, className: t === "Ausführung offen" ? "open" : "" }))));
 
     // Mehrere Einträge derselben Karte in derselben Ausführung, etwa in zwei Sprachen: hier umschalten. Normal, Holo und Reverse sind eigene Karten.
@@ -692,8 +707,8 @@ export class CollectionView {
     if (["reverse", "flach", "stempel", "ohne"].includes(entry.finish) && entry.variant && entry.variant === settledVariant(info, entry.finish, entry.guess ? null : entry.language, true)) parts.push(element("p", { className: "hint", textContent: `Ausführung von der Kamera erkannt. ${options.some(v => v.foil && !v.special) ? "Seltene Sonderdrucke mit eigenem Muster erkennt sie noch nicht. " : ""}Stimmt sie nicht, ändere sie oben.` }));
 
     const german = isGerman(pictureSources(entry.card, info, false, entry.language).find(u => !gone.has(u)) ?? "");
-    if (options.length) parts.push(element("h3", { textContent: options.length > 1 ? "Daran erkennst du die Ausführung" : "Ausführung" }), element("div", { className: "box looks" }, ...options.map(v => { const picture = this.shiny(entry, info, v), sign = signsOf(v, options, info, shineOf(info, v).area, german); if (sign.spot && info.image) picture.append(element("i", { className: `spot ${sign.has ? "" : "none"}`, style: `left:${sign.spot[0] * 100}%;top:${sign.spot[1] * 100}%` })); return element("figure", {}, picture, element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("ul", {}, ...sign.text.map(t => element("li", { textContent: t }))), sign.missing ? element("small", { textContent: sign.missing }) : null)); })),
-      element("p", { className: "hint", textContent: `Die Datenbank hat je Karte nur ein Foto. ${options.some(v => v.type !== "normal") ? "Der Glanz ist nachgestellt und sieht in echt je nach Licht anders aus. " : ""}${options.some(v => v.first) && repairOf(entry.card, true, german) ? "Der gestrichelte Kreis zeigt, wo der Stempel fehlt." : ""}`.trim() }));
+    if (options.length) parts.push(element("h3", { textContent: options.length > 1 ? "Daran erkennst du die Ausführung" : "Ausführung" }), element("div", { className: "box looks" }, ...options.map(v => { const picture = this.encased(r, v, { film: true }), sign = signsOf(v, options, info, shineOf(info, v).area, german); if (sign.spot && info.image) picture.lastChild.append(element("i", { className: `spot ${sign.has ? "" : "none"}`, style: `left:${sign.spot[0] * 100}%;top:${sign.spot[1] * 100}%` })); return element("figure", {}, picture, element("figcaption", {}, element("strong", { textContent: v.name }), v.id === entry.variant ? element("em", { textContent: "Deine Karte" }) : null, element("span", { textContent: euro(priceOf(info, v.id)?.trend) }), element("ul", {}, ...sign.text.map(t => element("li", { textContent: t }))), sign.missing ? element("small", { textContent: sign.missing }) : null)); })),
+      element("p", { className: "hint", textContent: `Die Datenbank hat je Karte nur ein Foto. ${options.some(v => v.type !== "normal") ? "Etikett und Glanz ergänzt die App. In echt sieht der Glanz je nach Licht anders aus. " : ""}${options.some(v => v.first) && repairOf(entry.card, true, german) ? "Der gestrichelte Kreis zeigt, wo der Stempel fehlt." : ""}`.trim() }));
 
     const list = facts(info, set);
     if (list.length) parts.push(element("h3", { textContent: "Karteninfos" }), element("dl", { className: "box" }, ...list.map(([k, v]) => line(k, v))));
