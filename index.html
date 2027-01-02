@@ -89,6 +89,37 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
 </main>
 </div>
 
+<section id="searchView" hidden aria-label="Suchen">
+  <div id="searchMain">
+    <h1>Suchen</h1>
+    <label class="seek"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="seek" type="search" placeholder="Name, Nummer oder Set" aria-label="Alle Karten durchsuchen" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+    <p id="seekOffline" class="note" hidden>Kein Internet. Suchen geht trotzdem, neue Preise und Bilder kommen wieder, sobald du online bist.</p>
+    <div id="seekStart">
+      <div id="recent" hidden><header><h2>Zuletzt gesucht</h2><button id="recentClear" type="button">Leeren</button></header><div class="chips"></div></div>
+      <h2>Sets</h2>
+      <div id="setKinds" class="chips"><button type="button" data-kind="new">Neueste</button><button type="button" data-kind="mine">Aus deiner Sammlung</button><button type="button" data-kind="all">Alle</button></div>
+      <ul id="sets" class="lines"></ul>
+      <button id="allSets" type="button"></button>
+    </div>
+    <div id="hits" hidden>
+      <div id="hitOrder" class="chips"><button type="button" data-order="best">Beste Treffer</button><button type="button" data-order="cheap">Günstigste</button><button type="button" data-order="dear">Teuerste</button><button type="button" data-order="new">Neueste</button></div>
+      <ul id="hitSets" class="lines" hidden></ul>
+      <p id="hitCount" class="note" role="status"></p>
+      <ul id="hitCards" class="lines"></ul>
+      <button id="hitMore" type="button" hidden>Mehr anzeigen</button>
+    </div>
+  </div>
+  <div id="setPage" hidden>
+    <button id="setBack" type="button" class="round">‹ Suchen</button>
+    <header id="setHead"></header>
+    <label class="seek"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="setSeek" type="search" placeholder="In diesem Set suchen" aria-label="In diesem Set suchen" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="search"></label>
+    <div id="setShow" class="chips"><button type="button" data-show="all">Alle</button><button type="button" data-show="missing">Fehlen mir</button><button type="button" data-show="mine">Habe ich</button></div>
+    <ul id="setCards" class="grid"></ul>
+    <p id="setNone" class="note" hidden></p>
+    <button id="setMore" type="button" hidden>Mehr anzeigen</button>
+  </div>
+</section>
+
 <section id="collectionView" hidden aria-label="Sammlung">
   <header><h1>Sammlung</h1><button id="cloudChip" type="button"></button></header>
   <div id="welcome" hidden><p>Noch leer hier. Zeit für die erste Karte.</p><button id="firstScan" type="button" class="main">Erste Karte scannen</button></div>
@@ -188,7 +219,7 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
 
 <div id="chosen" role="status" hidden><strong id="chosenText"></strong><select id="chosenRange" aria-label="Karten auswählen"></select><button id="chosenDelete" type="button" class="danger">Löschen</button><button id="chosenDone" type="button">Fertig</button><div id="chosenKinds" role="group" aria-label="Ausführung der gewählten Karten"><button type="button" data-kind="normal">Normal</button><button type="button" data-kind="holo">Holo</button><button type="button" data-kind="reverse">Reverse Holo</button></div><div id="chosenMore" role="group" aria-label="Weitere Angaben der gewählten Karten"><select id="chosenLanguage" aria-label="Sprache der gewählten Karten"></select><select id="chosenCondition" aria-label="Zustand der gewählten Karten"></select><select id="chosenOther" aria-label="Weitere Aktionen"></select></div></div>
 
-<nav id="tabs" aria-label="Bereiche"><button type="button" data-tab="home" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Start</button><button type="button" data-tab="scan"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg>Scannen</button><button type="button" data-tab="collection"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="10" height="14" rx="1.5"/><path d="M9 6V4.500a1 1 0 0 1 1.200-1l9 1.800a1 1 0 0 1 .8 1.200l-2.200 11a1 1 0 0 1-1.200.8l-3-.6"/></svg>Sammlung</button><button type="button" data-tab="settings" id="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Einstellungen</button></nav>
+<nav id="tabs" aria-label="Bereiche"><button type="button" data-tab="home" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/></svg>Start</button><button type="button" data-tab="search"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>Suchen</button><button type="button" data-tab="scan"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><rect x="8.5" y="7" width="7" height="10" rx="1"/></svg>Scannen</button><button type="button" data-tab="collection"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6" width="10" height="14" rx="1.5"/><path d="M9 6V4.500a1 1 0 0 1 1.200-1l9 1.800a1 1 0 0 1 .8 1.200l-2.200 11a1 1 0 0 1-1.200.8l-3-.6"/></svg>Sammlung</button><button type="button" data-tab="settings" id="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.500"/><circle cx="8" cy="17" r="2.500"/></svg>Mehr</button></nav>
 
 <dialog id="wipe" aria-label="Sammlung leeren">
   <form method="dialog">
@@ -206,6 +237,10 @@ addEventListener("keydown", () => { delete document.documentElement.dataset.touc
   <div id="reviewActions"></div>
 </dialog>
 
+<dialog id="offer" aria-label="Karte aus der Suche">
+  <form method="dialog"><button>‹ Zurück</button></form>
+  <div id="offerBody"></div>
+</dialog>
 <dialog id="detail" aria-label="Karte">
   <form method="dialog"><button>‹ Sammlung</button></form>
   <div id="detailBody"></div>

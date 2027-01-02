@@ -44,6 +44,7 @@ const steps = {
   handgriffe: () => page("p_hand.mjs", [app], t => /ALLES GUT/.test(t) && !/✗/.test(t)),
   glanz: () => page("p_shine.mjs", ["f3", "8396"], t => /sv04-134 \| Reverse/.test(t) && /swsh6-86 \| Normal/.test(t) && !/PRÜFEN/.test(t)),
   startseite: () => page("heim.mjs", [], t => (t.match(/Breite ok true/g) ?? []).length === 6 && ["Einzelansicht true", "Kamera läuft [ true, true ]", "Prüfen true", "Prüfdialog true", "Tipps true", "Kopf true", "Alle true true"].every(x => t.includes(x)) && !t.includes("FEHLER")),
+  suche: () => page("p_suche.mjs", [app], t => /ALLES GUT/.test(t) && !/✗/.test(t)),
   sammlung: () => page("p_ui.mjs", ["390"], t => { const [, n, m] = t.match(/gewählt gelöscht (\d+) → (\d+)/) ?? []; return n > 2 && n - m === 2 && t.includes(`zurück ${n}\n`) && /geleert \[ 0, 0, \d+ \]/.test(t) && /Breite ok: true/.test(t); }),
   doppelte: () => page("p_doppelt.mjs", [], t => /×2 \| Felori/.test(t) && /Karten gesamt 6/.test(t) && /zurück 2/.test(t)),
   testmodus: () => page("p_testmodus.mjs", ["auto"], t => /echt: 0, test: \d/.test(t) && !/echt: 0, test: 0,/.test(t) && /danach \{ sammlung: false/.test(t)),
@@ -59,7 +60,7 @@ const steps = {
 const old = version(git("show", "origin/main:version.js")), size = sizeOf(old, mine), files = [...new Set([...git("diff", "--name-only", "origin/main").split("\n"), ...git("ls-files", "--others", "--exclude-standard").split("\n")])].filter(Boolean);
 const plan = scope(size, files, Object.keys(steps)), full = !only || only === "alles";
 if (full) console.log(`Version ${mine} (${size}, bisher ${old}), geändert: ${files.join(", ") || "nichts"}${plan.unknown.length ? `\nNicht zugeordnet, deshalb alles: ${plan.unknown.join(", ")}` : ""}`);
-const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "stapel", "rueckkehr", "handgriffe", "glanz", "startseite", "sammlung", "doppelte", "testmodus", "analyse", "lernen", "ausschnitt", "verrutscht", "rand", "zustand", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = !only ? plan.steps : only === "alles" ? Object.keys(steps) : Object.keys(steps).filter(k => only.split(",").includes(k)), result = [];
+const needs = new Set(["aufnahmen1", "aufnahmen2", "neueKarten", "scanner", "stapel", "rueckkehr", "handgriffe", "glanz", "startseite", "suche", "sammlung", "doppelte", "testmodus", "analyse", "lernen", "ausschnitt", "verrutscht", "rand", "zustand", "preise", "sicherung1", "sicherung2", "sicherung3"]), chosen = !only ? plan.steps : only === "alles" ? Object.keys(steps) : Object.keys(steps).filter(k => only.split(",").includes(k)), result = [];
 // Ein vergessener Testserver würde still eine andere Fassung der App ausliefern
 let stale = ""; try { stale = execFileSync("pgrep", ["-af", "node sv[0-9]+\\.mjs"]).toString().trim(); } catch { /* keiner da */ }
 if (stale) { console.log(`Es laufen noch Testserver, erst beenden:\n${stale}`); process.exit(1); }

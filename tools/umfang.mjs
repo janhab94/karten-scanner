@@ -3,14 +3,15 @@ export const BASIS = ["version", "programm", "privat", "start", "regeln"];
 const recognition = ["katalog", "aufnahmen1", "aufnahmen2", "scanner"], backup = ["sicherung1", "sicherung2", "sicherung3"];
 const areas = [
   [/^(README|PRUEFPROTOKOLL)\.md$|^tests\/|^tools\/|^version\.js$|^package\.json$|^\.gitignore$|LICENSE|^sw\.js$|^manifest|^icon/, []], // dafür genügt die Basis
-  [/^(style\.css|index\.html)$/, ["startseite", "sammlung", "scanner"]],
+  [/^(style\.css|index\.html)$/, ["startseite", "suche", "sammlung", "scanner"]],
+  [/^(search-view|lib\/find)\.js$/, ["startseite", "suche"]],
   [/^home-view\.js$/, ["startseite"]],
-  [/^collection-view\.js$/, ["startseite", "sammlung", "handgriffe", "zustand", "doppelte", "preise", ...backup]],
-  [/^lib\/(collection|cards|pictures|unstamp|variant-signs|variant-rules|proof|extra-prints|asia-pictures)\.js$/, ["startseite", "sammlung", "doppelte", "preise", ...backup]],
+  [/^collection-view\.js$/, ["startseite", "suche", "sammlung", "handgriffe", "zustand", "doppelte", "preise", ...backup]],
+  [/^lib\/(collection|cards|pictures|unstamp|variant-signs|variant-rules|proof|extra-prints|asia-pictures)\.js$/, ["startseite", "suche", "sammlung", "doppelte", "preise", ...backup]],
   [/^lib\/(cloud|archive)\.js$/, [...backup, "analyse"]],
   [/^lib\/(reports|testlog)\.js$/, ["testmodus"]],
   [/^analyse\/|^lib\/(live|peer)\.js$/, ["analyse"]],
-  [/^app\.js$/, ["startseite", "sammlung", "handgriffe", "zustand", "scanner", "stapel", "rueckkehr", "glanz", "ausschnitt", "verrutscht", "rand", "testmodus", "lernen", "analyse"]],
+  [/^app\.js$/, ["startseite", "suche", "sammlung", "handgriffe", "zustand", "scanner", "stapel", "rueckkehr", "glanz", "ausschnitt", "verrutscht", "rand", "testmodus", "lernen", "analyse"]],
   [/^lib\/(engine|framing|light|pile|tones)\.js$/, ["scanner", "stapel", "ausschnitt", "verrutscht", "rand", "glanz", "testmodus"]],
   [/^lib\/tilt\.js$/, ["sammlung"]],
   [/^lib\/(foil|picture-foil|shine|wheel|stamp)\.js$/, ["glanz", "scanner"]],

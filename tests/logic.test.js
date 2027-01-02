@@ -1204,7 +1204,7 @@ test("Kartenbilder der Energien: Katalog, zweite Quelle, sonst das eigene Foto",
   assert.equal(catalogPicture("energie-metall", null), "https://assets.tcgdex.net/de/swsh/swsh12.5/159/low.webp"); assert.equal(catalogPicture("energie-fee", null), null);
   assert.equal(catalogPicture("sve-002", { image: undefined }), "https://images.scrydex.com/pokemon/sve-2/small"); assert.equal(catalogPicture("sve-016", null, true), "https://images.scrydex.com/pokemon/sve-16/large");
   assert.equal(catalogPicture("neo1-107", { image: "https://x/neo1/107" }, true), "https://x/neo1/107/high.webp"); assert.equal(catalogPicture("SC1a-098", null), null);
-  const at = (l, p) => `https://assets.tcgdex.net/${l}/${p}`, fossil = { image: at("en", "base/base3/54") }, of = (...a) => pictureSources(...a).map(u => u.slice(26));
+  const at = (l, p) => `https://assets.tcgdex.net/${l}/${p}`, fossil = { image: at("en", "base/base3/54") }, of = (...a) => pictureSources(...a).filter(u => u.includes("tcgdex")).map(u => u.slice(26)); // die zweite Quelle hat einen eigenen Test
   assert.deepEqual(of("base3-54", fossil, false, "de"), ["de/base/base3/54/low.webp", "en/base/base3/54/low.webp"]); assert.deepEqual(of("base3-54", fossil, false, "en"), ["en/base/base3/54/low.webp"]);
   assert.deepEqual(of("base1-58", { image: at("en", "base/base1/58") }, false, "de"), ["en/base/base1/58/low.webp"], "vom Grundset gibt es kein deutsches Bild");
   assert.deepEqual(of("sv04-022", { image: at("de", "sv/sv04/022") }, false, "de"), ["de/sv/sv04/022/low.webp", "en/sv/sv04/022/low.webp"]); assert.deepEqual(pictureSources("SC1a-098", null), []);
@@ -1594,4 +1594,21 @@ test("Verlesene Ziffer: zeigt das Bild klar eine andere Karte aus demselben Set,
   const six = { "30th-045": .45, "30th-046": .65 };
   assert.deepEqual(see(["24/30", "045/128"], six), ["confident", "30th-046"]); assert.equal(see(["045/128"], six)[0], "ambiguous");
   assert.deepEqual(see(["23/30", "045/128"], { "30th-045": .65, "30th-046": .5 }), ["confident", "30th-045"]); assert.deepEqual(see(["24/30", "046/128"], six), ["confident", "30th-046"]);
+});
+
+test("Suche im Katalog: Name, Nummer, Set und Tippfehler", async () => {
+  const { find, meant, span, compare, newest } = await import("../lib/find.js"), m = new Matcher(catalog), ids = (t, s) => find(m, t, s).cards.map(c => c.id);
+  assert.deepEqual(ids("Glurak 151").sort(), ["sv03.5-006", "sv03.5-183", "sv03.5-199"]); assert.deepEqual(ids("Charizard 006/165").filter(i => !/^SV/.test(i)).sort(), ["ecard1-6", "sv03.5-006"]); assert.ok(ids("4/102").includes("base1-4")); assert.ok(!ids("4/102").some(i => i.startsWith("base4")));
+  const all = find(m, "Glurak"); assert.ok(all.cards.length > 90); assert.ok(all.cards[0].name === "Glurak"); assert.ok(all.cards.every(c => c.keys.some(k => /glurak/.test(k.key))));
+  const set = find(m, "151"); assert.equal(set.sets[0].id, "sv03.5"); assert.ok(set.cards.every(c => c.number === "151")); assert.equal(find(m, "Grundset").sets[0].id, "base1");
+  assert.deepEqual(ids("Glurak", set.sets[0]).sort(), ["sv03.5-006", "sv03.5-183", "sv03.5-199"]); assert.deepEqual(find(m, "  "), { cards: [], sets: [] }); assert.deepEqual(find(m, "!?"), { cards: [], sets: [] });
+  assert.equal(meant(m, "Glurack"), "Glurak"); assert.equal(meant(m, "xyzabc"), null); assert.ok(newest({ year: 2026, id: "me05" }, { year: 2026, id: "me04" }) < 0);
+  assert.equal(span(null), null); assert.equal(compare(null), null); assert.equal(compare({ trend: 8.67, avg30: 8.42 }), "Etwa so teuer wie im letzten Monat"); assert.equal(compare({ trend: 15, avg30: 10 }), "50\u00a0% teurer als im letzten Monat"); assert.equal(compare({ trend: 5, avg30: 10 }), "50\u00a0% günstiger als im letzten Monat"); assert.equal(compare({ trend: 0.04, avg30: 0.02 }), "Etwa so teuer wie im letzten Monat");
+});
+test("Zweite Bildquelle: gleiche Karte, und nie die Kartenrückseite", async () => {
+  const { spare, setLogo, pictureSources } = await import("../lib/cards.js"), at = i => spare(i)?.replace("https://images.scrydex.com/pokemon/", "");
+  assert.deepEqual(["sv03.5-006", "base1-4", "lc-3", "sv10.5w-001", "swsh9-018", "bwp-BW04", "bwp-BW05", "bwp-BW12", "dpp-DP09", "sma-SV1", "30th-020"].map(at), ["sv3pt5-6/small", "base1-4/small", "base6-3/small", "rsv10pt5-1/small", "swsh9-18/small", "bwp-BW004/small", "bwp-BW005/small", "bwp-BW12/small", "dpp-DP09/small", "sma-SV1/small", "me55-20/small"]);
+  for (const id of ["sv10.5b-060", "sv10.5b-080", "fut2020-1", "xya-1"]) assert.equal(spare(id), null, id);
+  const list = pictureSources("sv03.5-006", { image: "https://assets.tcgdex.net/de/sv/sv03.5/006" }, true, "de"); assert.match(list[0], /tcgdex.*de.*high/); assert.equal(list.at(-1), "https://images.scrydex.com/pokemon/sv3pt5-6/large"); assert.deepEqual(pictureSources("sv03.5-006", null), []);
+  assert.match(setLogo("sv03.5"), /sv3pt5-logo\/logo$/); assert.match(setLogo("SV2a"), /sv2a_ja-logo/); assert.equal(setLogo("E1"), null); assert.equal(setLogo("fut2020"), null);
 });

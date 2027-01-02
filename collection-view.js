@@ -17,6 +17,7 @@ import { logoReverse, signsOf } from "./lib/variant-signs.js";
 const $ = id => document.getElementById(id);
 const element = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children.filter(c => c != null)); return e; };
 const gone = new Set(); // Bildadressen, die es nicht gibt. Sonst würde jede bei jedem Anzeigen neu gefragt
+let broken = 0; const first = u => u.startsWith("https://assets.tcgdex.net/"); // Fehlschläge der ersten Bildquelle in Folge. Fällt sie ganz aus, kommt die zweite zuerst dran, und keine Adresse gilt als verschwunden
 export const euro = v => v == null ? "–" : v.toLocaleString("de-DE", { style: "currency", currency: "EUR" });
 const percent = v => `${v < 0 ? "−" : "+"}${Math.abs(v).toLocaleString("de-DE", { maximumFractionDigits: 0 })}\u00a0%`;
 const keys = new Map(), keyOf = t => { let k = keys.get(t); if (k == null) keys.set(t, k = key(t)); return k; }; // sonst rechnet jeder Buchstabe der Suche alle Namen neu um
@@ -324,13 +325,14 @@ export class CollectionView {
   picture(entry, info, large = false, variant = variants(info).find(v => v.id === entry.variant)) {
     const own = entry.photo ?? this.photoOf(entry.card), name = this.card(entry.card).name;
     const fallback = () => own ? element("img", { className: "own", src: own, alt: name }) : element("div", { className: "nopicture", textContent: name });
-    const all = pictureSources(entry.card, info, large, entry.language), urls = all.filter(u => !gone.has(u)); if (!urls.length) return fallback();
+    const all = pictureSources(entry.card, info, large, entry.language), urls = all.filter(u => !gone.has(u)); if (!urls.length) return fallback(); if (broken >= 8) urls.sort((a, b) => first(a) - first(b));
     const img = element("img", { crossOrigin: "anonymous", loading: large ? "eager" : "lazy", alt: name });
     const bare = variant ? !variant.first : entry.finish === "ohne";
     const load = () => {
-      const url = urls.shift(), german = isGerman(url), kind = repairOf(entry.card, bare, german); // das Katalogbild trägt den Stempel, dieses Exemplar nicht
+      const url = urls.shift(), german = isGerman(url), kind = first(url) ? repairOf(entry.card, bare, german) : ""; // das Katalogbild trägt den Stempel, dieses Exemplar nicht
       img.style.visibility = kind ? "hidden" : ""; img.onload = kind ? () => { img.onload = null; const fixed = repair(img, entry.card, kind, german); if (fixed) img.src = fixed; img.style.visibility = ""; } : null;
-      img.onerror = () => { if (navigator.onLine) gone.add(url); if (urls.length) load(); else img.replaceWith(fallback()); };
+      if (first(url)) img.addEventListener("load", () => { if (img.src === url) broken = 0; }, { once: true });
+      img.onerror = () => { if (navigator.onLine) { if (first(url)) broken++; if (broken < 8) gone.add(url); } if (urls.length) load(); else img.replaceWith(fallback()); };
       img.src = url;
     };
     load();

@@ -9,6 +9,7 @@ import { Matcher } from "./lib/matcher.js";
 import { Accumulator, ScanEngine } from "./lib/engine.js";
 import { CollectionView } from "./collection-view.js";
 import { HomeView } from "./home-view.js";
+import { SearchView } from "./search-view.js";
 import { DamageCheck } from "./damage-check.js";
 import { spots } from "./lib/damage.js";
 import { summary, TestLog } from "./lib/testlog.js";
@@ -87,7 +88,7 @@ async function loadImages() { const list = items; await pictures.fill(list); awa
 
 // MARK: Start
 
-let collection, home, tab = "home", lastFound = null, foundAt = 0, calmSince = 0, matcher, engine, worker, threads = 1, isReady = false, nextID = 0;
+let collection, home, search, tab = "home", lastFound = null, foundAt = 0, calmSince = 0, matcher, engine, worker, threads = 1, isReady = false, nextID = 0;
 const waiting = new Map();
 
 function startWorker(count) {
@@ -243,7 +244,7 @@ async function prepare() {
     if (settings.test) collection.trial = trial;
     matcher.habit = () => collection.collection.spoken; collection.onCloud = () => { if (tab === "settings") showReports(); showTrouble(); };
     $("homeTrouble").onclick = $("scanTrouble").onclick = () => collection.showCloud(); showTrouble();
- home = new HomeView({ collection, open: () => items.filter(i => !i.card && i.verdict !== "unbekannt").length, review: () => $("review").onclick(), goTo });
+ search = new SearchView(collection); home = new HomeView({ collection, open: () => items.filter(i => !i.card && i.verdict !== "unbekannt").length, review: () => $("review").onclick(), goTo });
     collection.changed = () => { if (tab === "home") home.render(); }; $("reviewDialog").addEventListener("close", collection.changed); collection.ready?.then?.(collection.changed);
     home.render();
     note("Start", () => `Version ${APP_VERSION.number}, ${settings.test ? "Testmodus" : "echte Scans"}, Kartenständer ${settings.stand ? "an" : "aus"}`);
@@ -1195,17 +1196,17 @@ async function watchExposure(levels) {
 
 // MARK: Bereiche
 
-const views = { home: "homeView", scan: "scanView", collection: "collectionView", settings: "settingsView" };
+const views = { home: "homeView", search: "searchView", scan: "scanView", collection: "collectionView", settings: "settingsView" };
 function goTo(name) {
-  if (tab === name) return;
-  if (!collection && name === "collection") return; // Karten laden noch
+  if (tab === name) { if (name === "search") search?.home(); return; }
+  if (!collection && (name === "collection" || name === "search")) return; // Karten laden noch
   const before = tab; tab = name;
   for (const o of document.querySelectorAll("#tabs button")) if (o.dataset.tab === name) o.setAttribute("aria-current", "page"); else o.removeAttribute("aria-current");
   for (const [key, id] of Object.entries(views)) $(id).hidden = key !== name;
   scrollTo(0, 0); if (name !== "home") $("mini").hidden = true;
   if (before === "collection") collection.hide();
   if (name === "scan") { if (unseen) { unseen = false; render(); } if (stream) restartCamera(); else if (!$("start").disabled && (items.length || collection.collection.count)) $("start").onclick(); } else stream?.getTracks().forEach(t => t.stop()); // Kamera aus, spart Akku
-  if (name === "home") home?.render(); else if (name === "collection") { offerOld(); collection.show(); } else if (name === "settings") { shareState(); showSettings(); }
+  if (name === "home") home?.render(); else if (name === "search") search.show(); else if (name === "collection") { offerOld(); collection.show(); } else if (name === "settings") { shareState(); showSettings(); }
 }
 for (const b of document.querySelectorAll("#tabs button")) b.onclick = () => goTo(b.dataset.tab);
 $("scanNow").onclick = $("miniScan").onclick = () => goTo("scan"); $("miniWorth").onclick = () => goTo("collection"); $("firstScan").onclick = () => goTo("scan");
